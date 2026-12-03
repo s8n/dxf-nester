@@ -101,41 +101,69 @@ export class CanvasView {
   }
 }
 
-function tracePoly(ctx: CanvasRenderingContext2D, view: View, pts: Pt[], close: boolean, map?: (p: Pt) => Pt): void {
-  for (let i = 0; i < pts.length; i++) {
-    const q = map ? map(pts[i]) : pts[i]
-    const sx = view.x + view.k * q.x
-    const sy = view.y - view.k * q.y
-    if (i === 0) ctx.moveTo(sx, sy)
-    else ctx.lineTo(sx, sy)
+/** Where a part is drawn: world = R(theta) * Mirror(local) + (tx, ty). */
+export interface PartPose {
+  theta: number
+  mirror: boolean
+  tx: number
+  ty: number
+}
+
+interface PartPaths {
+  rings: Path2D | null
+  opens: Path2D | null
+}
+
+// A part's outline in its own coordinates, built once. Drawing a placement is
+// then a canvas transform plus a fill, instead of mapping every point of every
+// copy on every frame.
+const pathCache = new WeakMap<Part, PartPaths>()
+
+function partPaths(part: Part): PartPaths {
+  let paths = pathCache.get(part)
+  if (paths) return paths
+  const build = (polys: Pt[][], close: boolean): Path2D | null => {
+    if (polys.length === 0) return null
+    const path = new Path2D()
+    for (const pts of polys) {
+      pts.forEach((p, i) => (i === 0 ? path.moveTo(p.x, p.y) : path.lineTo(p.x, p.y)))
+      if (close) path.closePath()
+    }
+    return path
   }
-  if (close) ctx.closePath()
+  paths = { rings: build(part.rings, true), opens: build(part.opens, false) }
+  pathCache.set(part, paths)
+  return paths
 }
 
 export function drawPartShape(
   ctx: CanvasRenderingContext2D,
   view: View,
   part: Part,
-  map: (p: Pt) => Pt,
+  pose: PartPose,
   fill: string,
   stroke: string,
 ): void {
-  if (part.rings.length) {
-    ctx.beginPath()
-    for (const ring of part.rings) tracePoly(ctx, view, ring, true, map)
+  const { rings, opens } = partPaths(part)
+  const k = view.k
+  const c = Math.cos(pose.theta)
+  const s = Math.sin(pose.theta)
+  const m = pose.mirror ? -1 : 1
+  ctx.save()
+  // local -> world (mirror, rotate, translate) -> screen (scale, y up).
+  ctx.transform(k * c * m, -k * s * m, -k * s, -k * c, view.x + k * pose.tx, view.y - k * pose.ty)
+  ctx.strokeStyle = stroke
+  if (rings) {
     ctx.fillStyle = fill
-    ctx.fill('evenodd')
-    ctx.strokeStyle = stroke
-    ctx.lineWidth = 1.2
-    ctx.stroke()
+    ctx.fill(rings, 'evenodd')
+    ctx.lineWidth = 1.2 / k // constant on screen
+    ctx.stroke(rings)
   }
-  if (part.opens.length) {
-    ctx.beginPath()
-    for (const open of part.opens) tracePoly(ctx, view, open, false, map)
-    ctx.strokeStyle = stroke
-    ctx.lineWidth = 1
-    ctx.stroke()
+  if (opens) {
+    ctx.lineWidth = 1 / k
+    ctx.stroke(opens)
   }
+  ctx.restore()
 }
 
 export interface SheetLayout {

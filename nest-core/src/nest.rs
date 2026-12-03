@@ -144,6 +144,8 @@ pub struct NestContext {
     instances: Vec<usize>,
     parts: Vec<NestPart>,
     mask_cache: HashMap<(i32, u64, bool), Option<usize>>,
+    /// The distinct masks built so far for each part id (see get_mask).
+    part_masks: HashMap<i32, Vec<usize>>,
     masks: Vec<Mask>,
 }
 
@@ -243,6 +245,7 @@ impl NestContext {
             instances,
             parts: usable,
             mask_cache: HashMap::new(),
+            part_masks: HashMap::new(),
             masks: Vec::new(),
         })
     }
@@ -262,13 +265,33 @@ impl NestContext {
                 built = None;
             }
         }
+        // An orientation whose mask and size repeat an earlier one of the same
+        // part would find the same fit and lose the tie: drop it (see nester.ts).
+        let id = self.parts[pi].id;
+        if let Some(m) = &built {
+            let dup = self.part_masks.get(&id).map_or(false, |v| v.iter().any(|&o| same_mask(&self.masks[o], m)));
+            if dup {
+                built = None;
+            }
+        }
         let idx = built.map(|m| {
             self.masks.push(m);
             self.masks.len() - 1
         });
+        if let Some(i) = idx {
+            self.part_masks.entry(id).or_default().push(i);
+        }
         self.mask_cache.insert(key, idx);
         idx
     }
+}
+
+fn same_mask(a: &Mask, b: &Mask) -> bool {
+    a.w == b.w
+        && a.h == b.h
+        && (a.w_px - b.w_px).abs() <= PX_EPS
+        && (a.h_px - b.h_px).abs() <= PX_EPS
+        && a.grid.data == b.grid.data
 }
 
 fn auto_resolution(inner_w_u: f64, min_part_dim: f64) -> f64 {

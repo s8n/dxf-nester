@@ -142,6 +142,24 @@ describe('dxf parser', () => {
     ])
   })
 
+  it('gives block entities on layer 0 the layer of their INSERT', () => {
+    const text = [
+      '0', 'SECTION', '2', 'BLOCKS',
+      '0', 'BLOCK', '2', 'B', '10', '0', '20', '0',
+      '0', 'LINE', '8', '0', '10', '0', '20', '0', '11', '2', '21', '1',
+      '0', 'LINE', '8', 'ENGRAVE', '10', '0', '20', '0', '11', '1', '21', '1',
+      '0', 'ENDBLK',
+      '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'ENTITIES',
+      '0', 'INSERT', '8', 'CUT', '2', 'B', '10', '10', '20', '5',
+      '0', 'INSERT', '8', '0', '2', 'B', '10', '20', '20', '5', '41', '2', '42', '3',
+      '0', 'ENDSEC', '0', 'EOF',
+    ].join('\n')
+    const { entities } = parseDxf(text)
+    // Layer 0 follows the insert (CUT, then 0 itself); an explicit layer stays.
+    expect(entities.map((e) => e.layer)).toEqual(['CUT', 'ENGRAVE', '0', 'ENGRAVE'])
+  })
+
   it('roundtrips through the writer', () => {
     const entities: Entity[] = [
       { type: 'LINE', layer: 'a', a: { x: 0, y: 0 }, b: { x: 5, y: 5 } },

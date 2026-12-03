@@ -1,16 +1,18 @@
-import { createNestContext, runPassSpec } from './nester'
-import type { NestContext, NestOptions, NestPart, PassResult, PassSpec } from './nester'
+import { createNestContext, finalizeNest, runPassSpec } from './nester'
+import type { NestContext, NestOptions, NestPart, NestResult, PassResult, PassSpec } from './nester'
 import initWasm, { NestSession } from '../../nest-core/pkg/nest_core'
 import wasmUrl from '../../nest-core/pkg/nest_core_bg.wasm?url'
 
 export type WorkerRequest =
   | { kind: 'init'; parts: NestPart[]; opts: NestOptions }
   | { kind: 'pass'; seq: number; spec: PassSpec }
+  | { kind: 'finalize'; pass: PassResult }
 
 export type WorkerResponse =
   | { type: 'ready'; engine: 'wasm' | 'ts' }
   | { type: 'pass-progress'; seq: number; done: number; total: number }
   | { type: 'pass-done'; seq: number; pass: PassResult }
+  | { type: 'final'; result: NestResult }
   | { type: 'error'; message: string }
 
 const post = (msg: WorkerResponse): void => self.postMessage(msg)
@@ -18,10 +20,13 @@ const post = (msg: WorkerResponse): void => self.postMessage(msg)
 // The Rust/WASM engine is the fast path; the TypeScript engine below is the
 // fallback if the wasm module fails to load or instantiate. Either way the
 // session state (context + rasterized mask cache) lives for the worker's
-// lifetime and is shared across passes. Both engines produce identical results
-// (see tests/wasm.test.ts), so the choice is invisible to the caller.
+// session state (context + rasterized mask cache) lives until the next 'init'
+// and is shared across passes. Both engines produce identical results (see
+// tests/wasm.test.ts), so the choice is invisible to the caller. Workers are
+// kept between nests: a later 'init' reuses the already compiled wasm module.
 let session: NestSession | null = null
 let ctx: NestContext | null = null
+let job: { parts: NestPart[]; opts: NestOptions } | null = null
 
 // Message handling is chained so a 'pass' never starts while the async wasm
 // init from a preceding 'init' message is still in flight.
@@ -34,6 +39,10 @@ async function handle(msg: WorkerRequest): Promise<void> {
   try {
     if (msg.kind === 'init') {
       let engine: 'wasm' | 'ts' = 'ts'
+      session?.free()
+      session = null
+      ctx = null
+      job = { parts: msg.parts, opts: msg.opts }
       try {
         await initWasm({ module_or_path: wasmUrl })
         session = new NestSession(JSON.stringify(msg.parts), JSON.stringify(msg.opts))
@@ -44,6 +53,15 @@ async function handle(msg: WorkerRequest): Promise<void> {
         ctx = createNestContext(msg.parts, msg.opts)
       }
       post({ type: 'ready', engine })
+      return
+    }
+    if (msg.kind === 'finalize') {
+      // The exact-geometry compaction is plain TypeScript whichever engine ran
+      // the passes; it needs the (cheap, deterministic) TS context.
+      if (!job) throw new Error('nest worker received a finalize before init')
+      ctx ??= createNestContext(job.parts, job.opts)
+      if (!ctx) throw new Error('nothing to nest')
+      post({ type: 'final', result: finalizeNest(ctx, msg.pass) })
       return
     }
     let lastPost = 0

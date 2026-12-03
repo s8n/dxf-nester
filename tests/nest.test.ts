@@ -584,4 +584,31 @@ describe('nest', () => {
     const res = nest([rectPart(1, 20, 10, 2), bad], { ...baseOpts, sheetWidth: 100 })
     expect(res.placements.filter((p) => p.partId === 1)).toHaveLength(2)
   })
+
+  it('scans each distinct orientation of a symmetric part only once', () => {
+    const lShape: NestPart = {
+      id: 2,
+      rings: [[{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 8 }, { x: 8, y: 8 }, { x: 8, y: 22 }, { x: 0, y: 22 }]],
+      opens: [],
+      width: 30,
+      height: 22,
+      area: 30 * 8 + 14 * 8,
+      count: 3,
+    }
+    const parts = [rectPart(1, 40, 20, 4), lShape]
+    const opts = { ...baseOpts, gap: 1, resolution: 0.5, sheetWidth: 200, rotationStep: 90, mirror: true }
+    const ctx = createNestContext(parts, opts)!
+    const pass = runPassSpec(ctx, planStage1(ctx)[0])
+    // A rectangle looks the same at 0/180 and 90/270, mirrored or not: 2 of 8.
+    expect(ctx.partMasks.get(1)).toHaveLength(2)
+    // The L has no symmetry: all 8 orientations are different.
+    expect(ctx.partMasks.get(2)).toHaveLength(8)
+    // Every rectangle is still placed, in the first orientation of its kind.
+    const rects = pass.placements.filter((p) => p.partId === 1)
+    expect(rects).toHaveLength(4)
+    for (const p of rects) {
+      expect(p.mirror).toBe(false)
+      expect([0, Math.PI / 2]).toContain(p.theta)
+    }
+  })
 })

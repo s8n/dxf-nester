@@ -402,19 +402,23 @@ function expandInto(out: Entity[], list: ParsedEntity[], blocks: Map<string, Blo
         const t = { x: e.at.x + ox * cos - oy * sin, y: e.at.y + ox * sin + oy * cos }
         const conformal = Math.abs(Math.abs(e.sx) - Math.abs(e.sy)) < 1e-9 && e.sx !== 0
         for (const child of inner) {
+          let placed: Entity
           if (conformal) {
             const scale = Math.abs(e.sx)
             const mirror = e.sx < 0 !== e.sy < 0
             const theta = e.rotation + (e.sy < 0 ? Math.PI : 0)
-            out.push(transformEntity(child, { pre: block.base, mirror, theta, scale, t }, CURVE_TOL))
+            placed = transformEntity(child, { pre: block.base, mirror, theta, scale, t }, CURVE_TOL)
           } else {
             const map = (p: Pt): Pt => {
               const x = (p.x - block.base.x) * e.sx
               const y = (p.y - block.base.y) * e.sy
               return { x: t.x + x * cos - y * sin, y: t.y + x * sin + y * cos }
             }
-            out.push(transformEntityAffine(child, map, CURVE_TOL))
+            placed = transformEntityAffine(child, map, CURVE_TOL)
           }
+          // Layer 0 inside a block means "the layer of whatever inserts me".
+          if (placed.layer === '0') placed.layer = e.layer
+          out.push(placed)
         }
       }
     }

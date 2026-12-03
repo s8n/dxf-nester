@@ -166,6 +166,8 @@ export interface NestContext {
   /** Candidate placement orders as indices into `instances`. */
   orders: number[][]
   maskCache: Map<string, Mask | null>
+  /** The distinct masks built so far for each part id (see getMask). */
+  partMasks: Map<number, Mask[]>
 }
 
 /** Build the shared per-nest context; null when there is nothing to place. */
@@ -271,6 +273,7 @@ export function createNestContext(parts: NestPart[], opts: NestOptions): NestCon
     instances,
     orders,
     maskCache: new Map(),
+    partMasks: new Map(),
   }
 }
 
@@ -280,6 +283,16 @@ function getMask(ctx: NestContext, p: NestPart, rot: number, mir: boolean): Mask
   if (m !== undefined) return m
   m = buildMask(p, (rot * Math.PI) / 180, mir, ctx.scale)
   if (m && (m.wPx > ctx.innerWPx + PX_EPS || (ctx.innerHPx != null && m.hPx > ctx.innerHPx + PX_EPS))) m = null
+  if (m) {
+    // A symmetric part looks the same in several orientations (a rectangle at
+    // 0 and 180 degrees, a disc at any angle). An orientation whose mask and
+    // size repeat an earlier one would find the same fit with the same score
+    // and lose the tie to it, so it is dropped here and never scanned.
+    let built = ctx.partMasks.get(p.id)
+    if (!built) ctx.partMasks.set(p.id, (built = []))
+    if (built.some((o) => sameMask(o, m!))) m = null
+    else built.push(m)
+  }
   ctx.maskCache.set(key, m)
   return m
 }
@@ -586,6 +599,14 @@ export function nest(parts: NestPart[], opts: NestOptions, onProgress?: Progress
     if (betterPass(pass, best)) best = pass
   }
   return finalizeNest(ctx, best)
+}
+
+function sameMask(a: Mask, b: Mask): boolean {
+  if (a.w !== b.w || a.h !== b.h || Math.abs(a.wPx - b.wPx) > PX_EPS || Math.abs(a.hPx - b.hPx) > PX_EPS) return false
+  const da = a.grid.data
+  const db = b.grid.data
+  for (let i = 0; i < da.length; i++) if (da[i] !== db[i]) return false
+  return true
 }
 
 function autoResolution(innerWU: number, minPartDim: number): number {

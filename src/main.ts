@@ -1,5 +1,4 @@
 import './style.css'
-import type { Pt } from './geom'
 import { parseDxf } from './dxf/parse'
 import type { Entity } from './dxf/types'
 import { writeDxf } from './dxf/write'
@@ -187,12 +186,34 @@ async function addFiles(files: FileList | File[]): Promise<void> {
         message(`${f.name}: no supported entities found`, 'error')
         continue
       }
-      state.files.push({ name: f.name.replace(/\.dxf$/i, ''), entities })
+      state.files.push({ name: uniqueFileName(f.name.replace(/\.dxf$/i, '')), entities })
     } catch (err) {
       message(`${f.name}: ${err instanceof Error ? err.message : String(err)}`, 'error')
     }
   }
   rebuildParts()
+}
+
+/** Two files with the same name would give their parts identical names. */
+function uniqueFileName(name: string): string {
+  const taken = new Set(state.files.map((f) => f.name))
+  let out = name
+  for (let n = 2; taken.has(out); n++) out = `${name} (${n})`
+  return out
+}
+
+// A part is "the same part" after a rebuild if it is made of the same source
+// entities; its quantity then carries over. Entity objects live as long as
+// their file is loaded, so they can be numbered once and used as a key.
+const entityIds = new WeakMap<Entity, number>()
+let nextEntityId = 1
+function partKey(part: Part): string {
+  const ids = part.entities.map((e) => {
+    let id = entityIds.get(e)
+    if (id === undefined) entityIds.set(e, (id = nextEntityId++))
+    return id
+  })
+  return ids.sort((a, b) => a - b).join(',')
 }
 
 function loadDemo(): void {
@@ -203,12 +224,14 @@ function loadDemo(): void {
 }
 
 function rebuildParts(): void {
-  // Preserve counts across grouping changes where part shapes line up by name.
-  const oldCounts = new Map(state.parts.map((p) => [p.name, p.count]))
+  // Keep the quantity of every part that survives the rebuild unchanged (same
+  // entities, e.g. after a tolerance tweak or adding another file). Parts that
+  // a new grouping splits or merges differently start again at 1.
+  const oldCounts = new Map(state.parts.map((p) => [partKey(p), p.count]))
   resetPartIds()
   const opts = buildOpts()
   state.parts = state.files.flatMap((f) => buildParts(f.name, f.entities, opts))
-  for (const p of state.parts) p.count = oldCounts.get(p.name) ?? p.count
+  for (const p of state.parts) p.count = oldCounts.get(partKey(p)) ?? p.count
   state.result = null
   setTab('parts')
   syncUi()
@@ -298,8 +321,8 @@ function partSlots(): { slots: PartSlot[]; w: number; h: number } {
 function drawParts(ctx: CanvasRenderingContext2D, view: { k: number; x: number; y: number }): void {
   const { slots } = partSlots()
   for (const s of slots) {
-    const map = (p: Pt): Pt => ({ x: p.x + s.x, y: p.y + s.y })
-    drawPartShape(ctx, view, s.part, map, partColor(s.part.id, 0.45), partColor(s.part.id, 1))
+    const pose = { theta: 0, mirror: false, tx: s.x, ty: s.y }
+    drawPartShape(ctx, view, s.part, pose, partColor(s.part.id, 0.45), partColor(s.part.id, 1))
     if (s.part.count !== 1) {
       const c = canvasView.toScreen({ x: s.x + s.part.width / 2, y: s.y + s.part.height / 2 })
       ctx.fillStyle = '#e6edf3'
@@ -349,14 +372,8 @@ function drawNested(ctx: CanvasRenderingContext2D, view: { k: number; x: number;
   for (const pl of result.placements) {
     const part = partById.get(pl.partId)
     if (!part) continue
-    const cos = Math.cos(pl.theta)
-    const sin = Math.sin(pl.theta)
-    const ox = layout.offsets[pl.sheet] ?? 0
-    const map = (p: Pt): Pt => {
-      const x = pl.mirror ? -p.x : p.x
-      return { x: x * cos - p.y * sin + pl.tx + ox, y: x * sin + p.y * cos + pl.ty }
-    }
-    drawPartShape(ctx, view, part, map, partColor(part.id, 0.45), partColor(part.id, 1))
+    const pose = { theta: pl.theta, mirror: pl.mirror, tx: pl.tx + (layout.offsets[pl.sheet] ?? 0), ty: pl.ty }
+    drawPartShape(ctx, view, part, pose, partColor(part.id, 0.45), partColor(part.id, 1))
   }
 }
 
@@ -417,12 +434,14 @@ function startNest(): void {
   }
   const stage1 = planStage1(ctx)
   const pool: Worker[] = []
-  // Workers are spawned per stage as needed: stage 2 can plan more passes than
-  // stage 1, and each worker holds its own mask cache, so don't start idle ones.
+  // Workers join per stage as needed: stage 2 can plan more passes than stage
+  // 1, and each worker holds its own mask cache, so don't start idle ones.
+  // Workers left over from the previous nest are reused before new ones start.
   const growPool = (specs: number): void => {
     const want = Math.max(1, Math.min(maxWorkers(), specs))
     while (pool.length < want) {
-      const w = new NestWorker()
+      const w = idleWorkers.pop() ?? new NestWorker()
+      w.onerror = null
       w.onmessage = (ev: MessageEvent<WorkerResponse>) => {
         if (ev.data.type === 'ready') state.engine = ev.data.engine
       }
@@ -439,6 +458,9 @@ function startNest(): void {
   els.progress.value = 0
   void orchestrateNest(ctx, stage1, pool, growPool, performance.now())
 }
+
+/** Workers that finished a nest cleanly, kept (with their compiled wasm) for the next one. */
+const idleWorkers: Worker[] = []
 
 function maxWorkers(): number {
   return Math.max(1, Math.min((navigator.hardwareConcurrency || 4) - 1, 8))
@@ -474,12 +496,28 @@ async function orchestrateNest(
       if (state.pool !== pool) return
       for (const pass of r2) if (betterPass(pass, best)) best = pass
     }
-    finishNest(finalizeNest(ctx, best), performance.now() - t0, ctx.opts.resolution)
+    // Compacting a big nest takes a moment: do it off the main thread.
+    const result = await finalizeOnWorker(pool[0], ctx, best)
+    if (state.pool !== pool) return
+    finishNest(result, performance.now() - t0, ctx.opts.resolution)
   } catch (err) {
     if (state.pool !== pool) return
     message(`Nesting failed: ${err instanceof Error ? err.message : String(err)}`, 'error')
-    stopPool()
+    stopPool(false)
   }
+}
+
+function finalizeOnWorker(w: Worker, ctx: NestContext, best: PassResult): Promise<NestResult> {
+  return new Promise((resolve) => {
+    // Any trouble in the worker: fall back to doing it here.
+    const local = (): void => resolve(finalizeNest(ctx, best))
+    w.onmessage = (ev: MessageEvent<WorkerResponse>) => {
+      if (ev.data.type === 'final') resolve(ev.data.result)
+      else if (ev.data.type === 'error') local()
+    }
+    w.onerror = local
+    w.postMessage({ kind: 'finalize', pass: best } satisfies WorkerRequest)
+  })
 }
 
 /** Dispatch specs across the pool, feeding each worker a new spec as it finishes. */
@@ -524,8 +562,18 @@ function runSpecsOnPool(
   })
 }
 
-function stopPool(): void {
-  if (state.pool) for (const w of state.pool) w.terminate()
+/** End the running nest. Workers that finished their work are kept for the
+ * next one; after a cancel or failure they may be mid-pass and are discarded. */
+function stopPool(keepWorkers: boolean): void {
+  for (const w of state.pool ?? []) {
+    if (keepWorkers && idleWorkers.length < maxWorkers()) {
+      w.onmessage = null
+      w.onerror = null
+      idleWorkers.push(w)
+    } else {
+      w.terminate()
+    }
+  }
   state.pool = null
   els.cancelBtn.hidden = true
   els.busy.hidden = true
@@ -534,7 +582,7 @@ function stopPool(): void {
 }
 
 function finishNest(result: NestResult, elapsedMs: number, askedResolution: number | null): void {
-  stopPool()
+  stopPool(true)
   state.result = result
   syncUi()
   showStats(result, elapsedMs)
@@ -689,7 +737,7 @@ els.sheetMode.dispatchEvent(new Event('change'))
 
 els.nestBtn.addEventListener('click', startNest)
 els.cancelBtn.addEventListener('click', () => {
-  stopPool()
+  stopPool(false)
   message('Nesting cancelled.', 'warn')
 })
 els.downloadBtn.addEventListener('click', download)
