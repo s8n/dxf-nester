@@ -10,6 +10,7 @@ import {
 } from '../src/nest/nester'
 import type { NestPart, Placement } from '../src/nest/nester'
 import { compactPlacements } from '../src/nest/compact'
+import { gridPass } from './grid-pass'
 import { BitGrid, bandMask, collide, overlapCount, rasterize } from '../src/nest/raster'
 import type { Pt } from '../src/geom'
 
@@ -430,11 +431,11 @@ describe('nest', () => {
     const parts = [rectPart(1, 37.3, 21.7, 12)]
     const opts = { ...baseOpts, gap: 0, resolution: 0.5, sheetWidth: 160, rotationStep: 0 }
     const ctx = createNestContext(parts, opts)!
-    const best = runPassSpec(ctx, planStage1(ctx)[0])
-    const rawXs = [...new Set(best.placements.map((p) => p.tx))].sort((a, b) => a - b)
+    const spec = planStage1(ctx)[0]
+    const rawXs = [...new Set(gridPass(ctx, spec).map((p) => p.tx))].sort((a, b) => a - b)
     expect(rawXs[1] - rawXs[0]).toBeGreaterThan(37.3 + 0.1) // the grid gap being fixed
 
-    const res = finalizeNest(ctx, best)
+    const res = finalizeNest(ctx, runPassSpec(ctx, spec))
     const boxes = res.placements.map((pl) => placedBBox(parts[0], pl))
     // A 4 x 3 block: every part sits exactly on a multiple of its own size.
     for (const b of boxes) {
@@ -506,11 +507,11 @@ describe('nest', () => {
     const parts = [rectPart(1, 37.3, 21.7, 12)]
     const opts = { ...baseOpts, gap: 1.3, resolution: 0.5, sheetWidth: 160, rotationStep: 0 }
     const ctx = createNestContext(parts, opts)!
-    const best = runPassSpec(ctx, planStage1(ctx)[0])
-    const rawXs = [...new Set(best.placements.map((p) => p.tx))].sort((a, b) => a - b)
+    const spec = planStage1(ctx)[0]
+    const rawXs = [...new Set(gridPass(ctx, spec).map((p) => p.tx))].sort((a, b) => a - b)
     expect(rawXs[1] - rawXs[0]).toBeGreaterThan(37.3 + 1.3 + 0.1) // grid slack on top of the gap
 
-    const res = finalizeNest(ctx, best)
+    const res = finalizeNest(ctx, runPassSpec(ctx, spec))
     const boxes = res.placements.map((pl) => placedBBox(parts[0], pl))
     // A 4 x 3 block on an exact (size + gap) pitch.
     for (const b of boxes) {
@@ -609,6 +610,34 @@ describe('nest', () => {
     for (const p of rects) {
       expect(p.mirror).toBe(false)
       expect([0, Math.PI / 2]).toContain(p.theta)
+    }
+  })
+
+  it('does not lose a row or column to grid rounding', () => {
+    // None of these part sizes is a whole number of grid cells, so on the grid
+    // alone every part carries a fraction of a cell of slack, and across a
+    // sheet that adds up to a part. Each case fills its sheet exactly.
+    const cases: [w: number, h: number, gap: number, sheetW: number, sheetH: number, res: number | null, perSheet: number][] = [
+      [295, 95, 5, 1200, 600, null, 24], // 4 x 6, with 5 to spare in height
+      [37.3, 21.7, 0, 1200, 600, null, 864], // 32 x 27
+      [37.3, 21.7, 1.3, 1200, 600, null, 806], // 31 x 26
+      [59.5, 59.5, 0.5, 600, 600, null, 100], // 10 x 10, 0.5 to spare
+      [300, 130, 0, 1200, 650, 0.7, 20], // 4 x 5, nothing to spare, sheet not whole cells
+    ]
+    for (const [w, h, gap, sheetWidth, sheetHeight, resolution, perSheet] of cases) {
+      const parts = [rectPart(1, w, h, perSheet + 3)]
+      const res = nest(parts, { ...baseOpts, gap, resolution, sheetWidth, sheetHeight, rotationStep: 0 })
+      const label = `${w} x ${h}, gap ${gap}`
+      expect(res.failures, label).toHaveLength(0)
+      expect(res.sheets.map((s) => s.placed), label).toEqual([perSheet, 3])
+      // ...and every part is really on its sheet, the gap apart from its neighbours.
+      const boxes = res.placements.filter((pl) => pl.sheet === 0).map((pl) => placedBBox(parts[0], pl))
+      for (const b of boxes) {
+        expect(b.maxX, label).toBeLessThanOrEqual(sheetWidth + 1e-6)
+        expect(b.maxY, label).toBeLessThanOrEqual(sheetHeight + 1e-6)
+        expect(b.minX / (w + gap), label).toBeCloseTo(Math.round(b.minX / (w + gap)), 6)
+        expect(b.minY / (h + gap), label).toBeCloseTo(Math.round(b.minY / (h + gap)), 6)
+      }
     }
   })
 })

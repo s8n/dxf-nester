@@ -3,7 +3,8 @@ import caseDxf from './fixtures/case.dxf?raw'
 import { parseDxf } from '../src/dxf/parse'
 import { compactPlacements } from '../src/nest/compact'
 import { buildParts, resetPartIds } from '../src/parts'
-import { betterPass, createNestContext, finalizeNest, nest, planStage1, runPassSpec } from '../src/nest/nester'
+import { createNestContext, nest, planStage1, runPassSpec } from '../src/nest/nester'
+import { gridPass } from './grid-pass'
 import type { NestPart, Placement } from '../src/nest/nester'
 import { polygonArea } from '../src/geom'
 import type { Pt } from '../src/geom'
@@ -208,35 +209,45 @@ describe('compaction', () => {
         mirror: trial % 5 === 0,
       }
       const ctx = createNestContext(parts, opts)!
-      let best = runPassSpec(ctx, planStage1(ctx)[0])
-      for (const spec of planStage1(ctx).slice(1)) {
-        const pass = runPassSpec(ctx, spec)
-        if (betterPass(pass, best)) best = pass
-      }
-      const res = finalizeNest(ctx, best)
+      const spec = planStage1(ctx)[0]
+      const raw = gridPass(ctx, spec) // on the grid
+      const pass = runPassSpec(ctx, spec) // the same, compacted at the end
+      const settled = runPassSpec(ctx, { ...spec, settle: true }) // positioned exactly as it goes
 
-      const before = audit(parts, best.placements)
-      const after = audit(parts, res.placements)
-      // The grid nest is conservative, so nothing overlaps before or after.
+      const before = audit(parts, raw)
+      const after = audit(parts, pass.placements)
+      // The grid nest is conservative, so nothing overlaps at any stage.
       expect(before.overlaps, `trial ${trial}: raster nest overlaps`).toBe(0)
       expect(after.overlaps, `trial ${trial}: compacted nest overlaps`).toBe(0)
+      expect(audit(parts, settled.placements).overlaps, `trial ${trial}: settled nest overlaps`).toBe(0)
       touchingBefore += before.touching
       touchingAfter += after.touching
 
-      const byId = new Map(parts.map((p) => [p.id, p]))
-      let low = Infinity
       let drift = -Infinity
-      let grown = -Infinity
-      res.placements.forEach((pl, i) => {
-        drift = Math.max(drift, pl.tx - best.placements[i].tx, pl.ty - best.placements[i].ty)
-        for (const p of placed(byId.get(pl.partId)!, pl).pts) low = Math.min(low, p.x, p.y)
-        const now = res.sheets[pl.sheet]
-        const was = best.sheets[pl.sheet]
-        grown = Math.max(grown, now.usedW - was.usedW, now.usedH - was.usedH)
+      pass.placements.forEach((pl, i) => {
+        drift = Math.max(drift, pl.tx - raw[i].tx, pl.ty - raw[i].ty)
       })
       expect(drift, `trial ${trial}: moved up or right`).toBeLessThanOrEqual(0)
-      expect(low, `trial ${trial}: crossed the margin`).toBeGreaterThanOrEqual(opts.margin - TOL)
-      expect(grown, `trial ${trial}: used area grew`).toBeLessThanOrEqual(TOL)
+
+      // Everything stays on the sheet, inside the margin.
+      const byId = new Map(parts.map((p) => [p.id, p]))
+      for (const [name, placements] of [['compacted', pass.placements], ['settled', settled.placements]] as const) {
+        let low = Infinity
+        let right = -Infinity
+        let top = -Infinity
+        for (const pl of placements) {
+          for (const p of placed(byId.get(pl.partId)!, pl).pts) {
+            low = Math.min(low, p.x, p.y)
+            right = Math.max(right, p.x)
+            top = Math.max(top, p.y)
+          }
+        }
+        expect(low, `trial ${trial} ${name}: crossed the near margin`).toBeGreaterThanOrEqual(opts.margin - TOL)
+        expect(right, `trial ${trial} ${name}: past the far edge`).toBeLessThanOrEqual(opts.sheetWidth - opts.margin + TOL)
+        if (opts.sheetHeight != null) {
+          expect(top, `trial ${trial} ${name}: past the top edge`).toBeLessThanOrEqual(opts.sheetHeight - opts.margin + TOL)
+        }
+      }
     }
     // On the grid only parts that happen to be pixel-aligned touch; after
     // compaction nearly every part touches something.
@@ -261,20 +272,24 @@ describe('compaction', () => {
         mirror: trial % 5 === 0,
       }
       const ctx = createNestContext(parts, opts)!
-      const best = runPassSpec(ctx, planStage1(ctx)[0])
-      const res = finalizeNest(ctx, best)
-      const before = clearance(parts, best.placements, gap, 1e-6)
-      const after = clearance(parts, res.placements, gap, 1e-6)
+      const spec = planStage1(ctx)[0]
+      const raw = gridPass(ctx, spec)
+      const pass = runPassSpec(ctx, spec)
+      const settled = runPassSpec(ctx, { ...spec, settle: true })
+      const before = clearance(parts, raw, gap, 1e-6)
+      const after = clearance(parts, pass.placements, gap, 1e-6)
       expect(before.min, `trial ${trial}: raster nest closer than the gap`).toBeGreaterThanOrEqual(gap - 1e-6)
       expect(after.min, `trial ${trial}: compacted nest closer than the gap`).toBeGreaterThanOrEqual(gap - 1e-6)
-      expect(audit(parts, res.placements).overlaps, `trial ${trial}`).toBe(0)
+      expect(clearance(parts, settled.placements, gap, 1e-6).min, `trial ${trial}: settled nest closer than the gap`).toBeGreaterThanOrEqual(gap - 1e-6)
+      expect(audit(parts, pass.placements).overlaps, `trial ${trial}`).toBe(0)
+      expect(audit(parts, settled.placements).overlaps, `trial ${trial}`).toBe(0)
       atGapBefore += before.atGap
       atGapAfter += after.atGap
-      pairs += res.placements.length
+      pairs += pass.placements.length
 
       let drift = -Infinity
-      res.placements.forEach((pl, i) => {
-        drift = Math.max(drift, pl.tx - best.placements[i].tx, pl.ty - best.placements[i].ty)
+      pass.placements.forEach((pl, i) => {
+        drift = Math.max(drift, pl.tx - raw[i].tx, pl.ty - raw[i].ty)
       })
       expect(drift, `trial ${trial}: moved up or right`).toBeLessThanOrEqual(0)
     }

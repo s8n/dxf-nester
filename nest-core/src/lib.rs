@@ -1,6 +1,8 @@
 //! WASM bindings for the nesting core. A NestSession mirrors one worker's
 //! NestContext on the TS side: built once from (parts, opts), then any number
-//! of passes run against it so the rasterized mask cache warms up once.
+//! of passes run against it so the rasterized mask cache warms up once. It
+//! exposes the grid half of a pass (RasterEngine in nester.ts); the pass itself
+//! is driven from TypeScript.
 
 pub mod grid;
 pub mod nest;
@@ -30,17 +32,48 @@ impl NestSession {
         self.ctx.instance_count()
     }
 
-    /// Run one pass; spec_json is a PassSpec. Returns a PassResult as JSON.
-    /// `progress` (optional) is called with (done, total) after each instance.
-    #[wasm_bindgen(js_name = runPass)]
-    pub fn run_pass(&mut self, spec_json: &str, progress: Option<js_sys::Function>) -> Result<String, JsError> {
-        let spec: nest::PassSpec =
-            serde_json::from_str(spec_json).map_err(|e| JsError::new(&format!("bad spec: {e}")))?;
-        let result = nest::run_pass(&mut self.ctx, &spec, |done, total| {
-            if let Some(f) = &progress {
-                let _ = f.call2(&JsValue::NULL, &JsValue::from_f64(done as f64), &JsValue::from_f64(total as f64));
-            }
-        });
-        serde_json::to_string(&result).map_err(|e| JsError::new(&format!("serialize: {e}")))
+    /// Start a pass: policy is "bl" or "contact", with `pool` sheets open.
+    #[wasm_bindgen(js_name = beginPass)]
+    pub fn begin_pass(&mut self, policy: &str, pool: usize) -> Result<(), JsError> {
+        let policy = match policy {
+            "bl" => nest::Policy::Bl,
+            "contact" => nest::Policy::Contact,
+            other => return Err(JsError::new(&format!("bad policy: {other}"))),
+        };
+        self.ctx.begin_pass(policy, pool);
+        Ok(())
+    }
+
+    /// Best free position for an instance (target < 0: no preferred sheet).
+    /// Returns [sheet, mask, x, y, partId, theta, mirror, offX, offY, wU, hU],
+    /// or an empty array if the part fits no sheet. Does not stamp.
+    pub fn place(&mut self, instance: usize, target: i32, overhang: bool) -> Vec<f64> {
+        let target = if target < 0 { None } else { Some(target as usize) };
+        match self.ctx.place(instance, target, overhang) {
+            None => Vec::new(),
+            Some(f) => vec![
+                f.sheet as f64,
+                f.mask as f64,
+                f.x as f64,
+                f.y as f64,
+                f.part_id as f64,
+                f.theta,
+                if f.mirror { 1.0 } else { 0.0 },
+                f.off_x,
+                f.off_y,
+                f.w_u,
+                f.h_u,
+            ],
+        }
+    }
+
+    /// Mark a placed part as occupied (see RasterEngine.stamp in nester.ts).
+    pub fn stamp(&mut self, sheet: usize, mask: usize, x: usize, y: usize, span_x: bool, span_y: bool) {
+        self.ctx.stamp(sheet, mask, x, y, span_x, span_y);
+    }
+
+    #[wasm_bindgen(js_name = sheetCount)]
+    pub fn sheet_count(&self) -> usize {
+        self.ctx.sheet_count()
     }
 }

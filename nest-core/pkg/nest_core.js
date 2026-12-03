@@ -12,6 +12,19 @@ export class NestSession {
         wasm.__wbg_nestsession_free(ptr, 0);
     }
     /**
+     * Start a pass: policy is "bl" or "contact", with `pool` sheets open.
+     * @param {string} policy
+     * @param {number} pool
+     */
+    beginPass(policy, pool) {
+        const ptr0 = passStringToWasm0(policy, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.nestsession_beginPass(this.__wbg_ptr, ptr0, len0, pool);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
      * @returns {number}
      */
     instanceCount() {
@@ -37,31 +50,38 @@ export class NestSession {
         return this;
     }
     /**
-     * Run one pass; spec_json is a PassSpec. Returns a PassResult as JSON.
-     * `progress` (optional) is called with (done, total) after each instance.
-     * @param {string} spec_json
-     * @param {Function | null} [progress]
-     * @returns {string}
+     * Best free position for an instance (target < 0: no preferred sheet).
+     * Returns [sheet, mask, x, y, partId, theta, mirror, offX, offY, wU, hU],
+     * or an empty array if the part fits no sheet. Does not stamp.
+     * @param {number} instance
+     * @param {number} target
+     * @param {boolean} overhang
+     * @returns {Float64Array}
      */
-    runPass(spec_json, progress) {
-        let deferred3_0;
-        let deferred3_1;
-        try {
-            const ptr0 = passStringToWasm0(spec_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            const len0 = WASM_VECTOR_LEN;
-            const ret = wasm.nestsession_runPass(this.__wbg_ptr, ptr0, len0, isLikeNone(progress) ? 0 : addToExternrefTable0(progress));
-            var ptr2 = ret[0];
-            var len2 = ret[1];
-            if (ret[3]) {
-                ptr2 = 0; len2 = 0;
-                throw takeFromExternrefTable0(ret[2]);
-            }
-            deferred3_0 = ptr2;
-            deferred3_1 = len2;
-            return getStringFromWasm0(ptr2, len2);
-        } finally {
-            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-        }
+    place(instance, target, overhang) {
+        const ret = wasm.nestsession_place(this.__wbg_ptr, instance, target, overhang);
+        var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v1;
+    }
+    /**
+     * @returns {number}
+     */
+    sheetCount() {
+        const ret = wasm.nestsession_sheetCount(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * Mark a placed part as occupied (see RasterEngine.stamp in nester.ts).
+     * @param {number} sheet
+     * @param {number} mask
+     * @param {number} x
+     * @param {number} y
+     * @param {boolean} span_x
+     * @param {boolean} span_y
+     */
+    stamp(sheet, mask, x, y, span_x, span_y) {
+        wasm.nestsession_stamp(this.__wbg_ptr, sheet, mask, x, y, span_x, span_y);
     }
 }
 if (Symbol.dispose) NestSession.prototype[Symbol.dispose] = NestSession.prototype.free;
@@ -74,15 +94,6 @@ function __wbg_get_imports() {
         },
         __wbg___wbindgen_throw_344f42d3211c4765: function(arg0, arg1) {
             throw new Error(getStringFromWasm0(arg0, arg1));
-        },
-        __wbg_call_e3b662382210db98: function() { return handleError(function (arg0, arg1, arg2, arg3) {
-            const ret = arg0.call(arg1, arg2, arg3);
-            return ret;
-        }, arguments); },
-        __wbindgen_cast_0000000000000001: function(arg0) {
-            // Cast intrinsic for `F64 -> Externref`.
-            const ret = arg0;
-            return ret;
         },
         __wbindgen_init_externref_table: function() {
             const table = wasm.__wbindgen_externrefs;
@@ -104,10 +115,17 @@ const NestSessionFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_nestsession_free(ptr, 1));
 
-function addToExternrefTable0(obj) {
-    const idx = wasm.__externref_table_alloc();
-    wasm.__wbindgen_externrefs.set(idx, obj);
-    return idx;
+function getArrayF64FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getFloat64ArrayMemory0().subarray(ptr / 8, ptr / 8 + len);
+}
+
+let cachedFloat64ArrayMemory0 = null;
+function getFloat64ArrayMemory0() {
+    if (cachedFloat64ArrayMemory0 === null || cachedFloat64ArrayMemory0.byteLength === 0) {
+        cachedFloat64ArrayMemory0 = new Float64Array(wasm.memory.buffer);
+    }
+    return cachedFloat64ArrayMemory0;
 }
 
 function getStringFromWasm0(ptr, len) {
@@ -120,19 +138,6 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
-}
-
-function handleError(f, args) {
-    try {
-        return f.apply(this, args);
-    } catch (e) {
-        const idx = addToExternrefTable0(e);
-        wasm.__wbindgen_exn_store(idx);
-    }
-}
-
-function isLikeNone(x) {
-    return x === undefined || x === null;
 }
 
 function passStringToWasm0(arg, malloc, realloc) {
@@ -212,6 +217,7 @@ function __wbg_finalize_init(instance, module) {
     wasmInstance = instance;
     wasm = instance.exports;
     wasmModule = module;
+    cachedFloat64ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;
     wasm.__wbindgen_start();
     return wasm;

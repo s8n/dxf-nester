@@ -86,6 +86,9 @@ pub struct PassResult {
     pub failures: Vec<i32>,
 }
 
+/// Pixels past the sheet's far edges an overhang search may reach (OVERHANG in nester.ts).
+const OVERHANG: usize = 2;
+
 /// Most grid cells along either side of the sheet (MAX_GRID in nester.ts).
 const MAX_GRID: f64 = 8000.0;
 
@@ -118,9 +121,25 @@ struct Sheet {
     top_nest: usize,
     /// Last find_fit() result per mask index (see `fits` in nester.ts).
     fits: HashMap<usize, Option<(usize, usize)>>,
-    used_w_u: f64,
-    used_h_u: f64,
-    placed: u32,
+    /// The same for searches that may overhang the sheet's far edges.
+    fits_over: HashMap<usize, Option<(usize, usize)>>,
+}
+
+/// Where the grid search put a part (RasterFit in nester.ts).
+#[derive(Clone, Copy)]
+pub struct Fit {
+    pub sheet: usize,
+    /// Orientation handle to pass back to stamp().
+    pub mask: usize,
+    pub x: usize,
+    pub y: usize,
+    pub part_id: i32,
+    pub theta: f64,
+    pub mirror: bool,
+    pub off_x: f64,
+    pub off_y: f64,
+    pub w_u: f64,
+    pub h_u: f64,
 }
 
 pub struct NestContext {
@@ -147,6 +166,9 @@ pub struct NestContext {
     /// The distinct masks built so far for each part id (see get_mask).
     part_masks: HashMap<i32, Vec<usize>>,
     masks: Vec<Mask>,
+    /// The pass in progress (begin_pass / place / stamp).
+    policy: Policy,
+    sheets: Vec<Sheet>,
 }
 
 impl NestContext {
@@ -247,6 +269,8 @@ impl NestContext {
             mask_cache: HashMap::new(),
             part_masks: HashMap::new(),
             masks: Vec::new(),
+            policy: Policy::Bl,
+            sheets: Vec::new(),
         })
     }
 
@@ -429,24 +453,26 @@ fn scan_row(occ: &BitGrid, mask: &Mask, max_x: usize, pad: usize, y: usize, x0: 
 /// over positions proven to collide, so narrow slots are never skipped over.
 /// Row top_nest is always free at x = 0, so the scan ends there at the latest.
 /// Resumes from the mask's previous fit on this sheet (see `Sheet::fits`).
+/// With `overhang` the position may reach OVERHANG pixels past the far edges.
 fn find_fit(
     sheet: &mut Sheet,
     mi: usize,
     mask: &Mask,
-    inner_w: usize,
     inner_w_px: f64,
     inner_h_px: Option<f64>,
     pad: usize,
+    overhang: bool,
 ) -> Option<(usize, usize)> {
+    let over = if overhang { OVERHANG as f64 } else { 0.0 };
     // Positions are whole pixels, but the part's far edge is checked exactly.
-    let max_x = (inner_w as i64 - mask.w as i64).min((inner_w_px - mask.w_px + PX_EPS).floor() as i64);
-    if max_x < 0 {
+    let max_x = (inner_w_px - mask.w_px + PX_EPS).floor() + over;
+    if max_x < 0.0 {
         return None;
     }
     let max_x = max_x as usize;
     let y_limit: Option<usize> = match inner_h_px {
         Some(ih) => {
-            let yl = (ih - mask.h_px + PX_EPS).floor();
+            let yl = (ih - mask.h_px + PX_EPS).floor() + over;
             if yl < 0.0 {
                 return None;
             }
@@ -454,7 +480,8 @@ fn find_fit(
         }
         None => None,
     };
-    let prev = match sheet.fits.get(&mi) {
+    let fits = if overhang { &mut sheet.fits_over } else { &mut sheet.fits };
+    let prev = match fits.get(&mi) {
         Some(None) => return None,
         Some(Some(p)) => Some(*p),
         None => None,
@@ -489,26 +516,28 @@ fn find_fit(
         }
         y = end + 1;
     }
-    sheet.fits.insert(mi, found);
+    if overhang {
+        sheet.fits_over.insert(mi, found);
+    } else {
+        sheet.fits.insert(mi, found);
+    }
     found
 }
 
 fn new_sheet(ctx: &NestContext) -> Sheet {
-    let mut occ_c = BitGrid::new(ctx.inner_w + 2 * ctx.pad_c, (ctx.pad_c + 1).max(128));
+    let mut occ_c = BitGrid::new(ctx.inner_w + 2 * ctx.pad_c + OVERHANG + 1, (ctx.pad_c + 1).max(128));
     // Sheet floor counts as contact.
     for y in 0..=ctx.pad_c {
         let w = occ_c.w;
         occ_c.fill_span(y, 0, w as i64 - 1);
     }
     Sheet {
-        occ: BitGrid::new(ctx.inner_w + 2 * ctx.pad, 128),
+        occ: BitGrid::new(ctx.inner_w + 2 * ctx.pad + OVERHANG + 1, 128),
         occ_c,
         contact_rows: 0,
         top_nest: 0,
         fits: HashMap::new(),
-        used_w_u: 0.0,
-        used_h_u: 0.0,
-        placed: 0,
+        fits_over: HashMap::new(),
     }
 }
 
@@ -525,86 +554,74 @@ fn ensure_contact(sheet: &mut Sheet, rows: usize, pad_c: usize, inner_w: usize) 
     }
 }
 
-/// Run one greedy placement pass. Pure w.r.t. (ctx's parts+opts, spec).
-pub fn run_pass<F: FnMut(usize, usize)>(ctx: &mut NestContext, spec: &PassSpec, mut on_progress: F) -> PassResult {
-    let order = spec.order.clone();
-    let total = order.len();
-    let policy = spec.policy;
-
-    struct PlacedItem {
-        pi: usize,
-        mask: usize,
-        x: usize,
-        y: usize,
-        sheet: usize,
-    }
-
-    let mut sheets: Vec<Sheet> = Vec::new();
-    if let Some(assign) = &spec.assign {
-        let mut pool = 0usize;
-        for &si in assign {
-            pool = pool.max(si + 1);
-        }
-        while sheets.len() < pool {
-            sheets.push(new_sheet(ctx));
-        }
-    }
-    let mut items: Vec<PlacedItem> = Vec::new();
-    let mut failures: Vec<i32> = Vec::new();
-    let mut placed_area = 0.0f64;
-    let mut done = 0usize;
-
-    // Best position for any allowed orientation of the part on one sheet.
-    // (Free function to appease the borrow checker: needs &mut ctx for masks.)
-    fn best_on_sheet(
-        ctx: &mut NestContext,
-        pi: usize,
-        sheet: &mut Sheet,
-        policy: Policy,
-    ) -> Option<(usize, usize, usize)> {
-        let mut sheet_best: Option<(usize, usize, usize)> = None; // (mask, x, y)
-        let mut best_contact: i64 = -1;
-        for mir_i in 0..ctx.mirrors.len() {
-            let mir = ctx.mirrors[mir_i];
-            for rot_i in 0..ctx.rotations.len() {
-                let rot = ctx.rotations[rot_i];
-                let Some(mi) = ctx.get_mask(pi, rot, mir) else { continue };
-                let (inner_w, pad, pad_c) = (ctx.inner_w, ctx.pad, ctx.pad_c);
-                let (inner_w_px, inner_h_px) = (ctx.inner_w_px, ctx.inner_h_px);
-                let mask = &ctx.masks[mi];
-                let Some((x, y)) = find_fit(sheet, mi, mask, inner_w, inner_w_px, inner_h_px, pad) else { continue };
-                if policy == Policy::Contact {
-                    ensure_contact(sheet, y + pad_c + mask.h, pad_c, inner_w);
-                    let c = overlap_count(&sheet.occ_c, &mask.grid, x + pad_c, y + pad_c) as i64;
-                    let better = match sheet_best {
-                        None => true,
-                        Some((_, bx, by)) => c > best_contact || (c == best_contact && (y < by || (y == by && x < bx))),
-                    };
-                    if better {
-                        sheet_best = Some((mi, x, y));
-                        best_contact = c;
-                    }
-                } else {
-                    let better = match sheet_best {
-                        None => true,
-                        Some((_, bx, by)) => y < by || (y == by && x < bx),
-                    };
-                    if better {
-                        sheet_best = Some((mi, x, y));
-                    }
+/// Best position for any allowed orientation of the part on one sheet: the
+/// policy picks among each orientation's lowest-left fit. Returns (mask, x, y).
+fn best_on_sheet(ctx: &mut NestContext, pi: usize, sheet: &mut Sheet, overhang: bool) -> Option<(usize, usize, usize)> {
+    let policy = ctx.policy;
+    let mut sheet_best: Option<(usize, usize, usize)> = None;
+    let mut best_contact: i64 = -1;
+    for mir_i in 0..ctx.mirrors.len() {
+        let mir = ctx.mirrors[mir_i];
+        for rot_i in 0..ctx.rotations.len() {
+            let rot = ctx.rotations[rot_i];
+            let Some(mi) = ctx.get_mask(pi, rot, mir) else { continue };
+            let (inner_w, pad, pad_c) = (ctx.inner_w, ctx.pad, ctx.pad_c);
+            let (inner_w_px, inner_h_px) = (ctx.inner_w_px, ctx.inner_h_px);
+            let mask = &ctx.masks[mi];
+            let Some((x, y)) = find_fit(sheet, mi, mask, inner_w_px, inner_h_px, pad, overhang) else { continue };
+            if policy == Policy::Contact {
+                ensure_contact(sheet, y + pad_c + mask.h, pad_c, inner_w);
+                let c = overlap_count(&sheet.occ_c, &mask.grid, x + pad_c, y + pad_c) as i64;
+                let better = match sheet_best {
+                    None => true,
+                    Some((_, bx, by)) => c > best_contact || (c == best_contact && (y < by || (y == by && x < bx))),
+                };
+                if better {
+                    sheet_best = Some((mi, x, y));
+                    best_contact = c;
+                }
+            } else {
+                let better = match sheet_best {
+                    None => true,
+                    Some((_, bx, by)) => y < by || (y == by && x < bx),
+                };
+                if better {
+                    sheet_best = Some((mi, x, y));
                 }
             }
         }
-        sheet_best
+    }
+    sheet_best
+}
+
+/// The grid half of a placement pass (RasterEngine in nester.ts): must give
+/// the same answers as tsRaster() there.
+impl NestContext {
+    /// Start a pass with `pool` empty sheets already open.
+    pub fn begin_pass(&mut self, policy: Policy, pool: usize) {
+        self.policy = policy;
+        self.sheets = Vec::new();
+        while self.sheets.len() < pool {
+            let sheet = new_sheet(self);
+            self.sheets.push(sheet);
+        }
     }
 
-    for (oi, &ii) in order.iter().enumerate() {
-        let pi = ctx.instances[ii];
+    pub fn sheet_count(&self) -> usize {
+        self.sheets.len()
+    }
+
+    /// Best free position for an instance: on sheet `target` if it fits there,
+    /// else on the first sheet with room, else on a new sheet. Does not stamp.
+    pub fn place(&mut self, instance: usize, target: Option<usize>, overhang: bool) -> Option<Fit> {
+        let pi = self.instances[instance];
+        // The sheets are taken out while searching: masks are built on demand,
+        // which needs the rest of the context mutably.
+        let mut sheets = std::mem::take(&mut self.sheets);
         let mut best: Option<(usize, usize, usize, usize)> = None; // (sheet, mask, x, y)
-        let target = spec.assign.as_ref().map(|a| a[oi]);
         if let Some(t) = target {
             if t < sheets.len() {
-                if let Some((mi, x, y)) = best_on_sheet(ctx, pi, &mut sheets[t], policy) {
+                if let Some((mi, x, y)) = best_on_sheet(self, pi, &mut sheets[t], overhang) {
                     best = Some((t, mi, x, y));
                 }
             }
@@ -612,7 +629,7 @@ pub fn run_pass<F: FnMut(usize, usize)>(ctx: &mut NestContext, spec: &PassSpec, 
         let mut si = 0usize;
         while si < sheets.len() && best.is_none() {
             if Some(si) != target {
-                if let Some((mi, x, y)) = best_on_sheet(ctx, pi, &mut sheets[si], policy) {
+                if let Some((mi, x, y)) = best_on_sheet(self, pi, &mut sheets[si], overhang) {
                     best = Some((si, mi, x, y));
                 }
             }
@@ -620,93 +637,129 @@ pub fn run_pass<F: FnMut(usize, usize)>(ctx: &mut NestContext, spec: &PassSpec, 
         }
         if best.is_none() {
             let mut fits_empty = false;
-            for mir_i in 0..ctx.mirrors.len() {
-                for rot_i in 0..ctx.rotations.len() {
-                    let (mir, rot) = (ctx.mirrors[mir_i], ctx.rotations[rot_i]);
-                    if ctx.get_mask(pi, rot, mir).is_some() {
+            for mir_i in 0..self.mirrors.len() {
+                for rot_i in 0..self.rotations.len() {
+                    let (mir, rot) = (self.mirrors[mir_i], self.rotations[rot_i]);
+                    if self.get_mask(pi, rot, mir).is_some() {
                         fits_empty = true;
                     }
                 }
             }
             if fits_empty {
-                sheets.push(new_sheet(ctx));
+                sheets.push(new_sheet(self));
                 let si = sheets.len() - 1;
-                if let Some((mi, x, y)) = best_on_sheet(ctx, pi, &mut sheets[si], policy) {
+                if let Some((mi, x, y)) = best_on_sheet(self, pi, &mut sheets[si], overhang) {
                     best = Some((si, mi, x, y));
                 }
             }
-            if best.is_none() {
+        }
+        self.sheets = sheets;
+        best.map(|(sheet, mi, x, y)| {
+            let m = &self.masks[mi];
+            Fit {
+                sheet,
+                mask: mi,
+                x,
+                y,
+                part_id: self.parts[pi].id,
+                theta: m.theta,
+                mirror: m.mirror,
+                off_x: m.off_x,
+                off_y: m.off_y,
+                w_u: m.w_u,
+                h_u: m.h_u,
+            }
+        })
+    }
+
+    /// Mark a placed part as occupied. (x, y) is the pixel its bounding-box min
+    /// falls into; span_x / span_y say it sits between pixels on that axis and
+    /// so also reaches into the pixels one further.
+    pub fn stamp(&mut self, sheet: usize, mask: usize, x: usize, y: usize, span_x: bool, span_y: bool) {
+        let gap_px = self.gap_px;
+        let (pad_c, inner_w) = (self.pad_c, self.inner_w);
+        let contact = self.policy == Policy::Contact;
+        if self.masks[mask].dilated.is_none() {
+            self.masks[mask].dilated = Some(dilate(&self.masks[mask].grid, gap_px));
+        }
+        if contact && self.masks[mask].dilated_c.is_none() {
+            self.masks[mask].dilated_c = Some(dilate(&self.masks[mask].grid, gap_px + 1));
+        }
+        let m = &self.masks[mask];
+        let sheet = &mut self.sheets[sheet];
+        // A part between pixels is covered by its whole-pixel mask at both
+        // neighbouring positions.
+        for dy in 0..=(span_y as usize) {
+            for dx in 0..=(span_x as usize) {
+                or_into(&mut sheet.occ, m.dilated.as_ref().unwrap(), x + dx, y + dy);
+                if contact {
+                    let dc = m.dilated_c.as_ref().unwrap();
+                    ensure_contact(sheet, y + dy + dc.h, pad_c, inner_w);
+                    or_into(&mut sheet.occ_c, dc, x + dx, y + dy);
+                }
+            }
+        }
+        sheet.top_nest = sheet.top_nest.max(y + span_y as usize + m.h + gap_px);
+    }
+}
+
+/// A grid-only placement pass, for using the crate without the TypeScript
+/// driver: every part stays at the pixel position the search gives it (the
+/// app's runPassSpec() additionally slides parts on their exact geometry).
+pub fn run_pass<F: FnMut(usize, usize)>(ctx: &mut NestContext, spec: &PassSpec, mut on_progress: F) -> PassResult {
+    let total = spec.order.len();
+    let pool = spec.assign.as_ref().map_or(0, |a| a.iter().map(|&si| si + 1).max().unwrap_or(0));
+    ctx.begin_pass(spec.policy, pool);
+
+    let mut fits: Vec<Fit> = Vec::new();
+    let mut failures: Vec<i32> = Vec::new();
+    let mut placed_area = 0.0f64;
+    for (oi, &ii) in spec.order.iter().enumerate() {
+        let pi = ctx.instances[ii];
+        let target = spec.assign.as_ref().map(|a| a[oi]);
+        match ctx.place(ii, target, false) {
+            Some(fit) => {
+                ctx.stamp(fit.sheet, fit.mask, fit.x, fit.y, false, false);
+                fits.push(fit);
+                placed_area += ctx.parts[pi].area;
+            }
+            None => {
                 let id = ctx.parts[pi].id;
                 if !failures.contains(&id) {
                     failures.push(id);
                 }
-                done += 1;
-                on_progress(done, total);
-                continue;
             }
         }
-
-        let (bsheet, bmask, bx, by) = best.unwrap();
-        // stamp()
-        {
-            let gap_px = ctx.gap_px;
-            let (pad_c, inner_w) = (ctx.pad_c, ctx.inner_w);
-            if ctx.masks[bmask].dilated.is_none() {
-                ctx.masks[bmask].dilated = Some(dilate(&ctx.masks[bmask].grid, gap_px));
-            }
-            let sheet = &mut sheets[bsheet];
-            or_into(&mut sheet.occ, ctx.masks[bmask].dilated.as_ref().unwrap(), bx, by);
-            sheet.top_nest = sheet.top_nest.max(by + ctx.masks[bmask].h + gap_px);
-            if policy == Policy::Contact {
-                if ctx.masks[bmask].dilated_c.is_none() {
-                    ctx.masks[bmask].dilated_c = Some(dilate(&ctx.masks[bmask].grid, gap_px + 1));
-                }
-                let dc_h = ctx.masks[bmask].dilated_c.as_ref().unwrap().h;
-                ensure_contact(sheet, by + dc_h, pad_c, inner_w);
-                or_into(&mut sheet.occ_c, ctx.masks[bmask].dilated_c.as_ref().unwrap(), bx, by);
-            }
-        }
-        items.push(PlacedItem { pi, mask: bmask, x: bx, y: by, sheet: bsheet });
-        placed_area += ctx.parts[pi].area;
-        done += 1;
-        on_progress(done, total);
+        on_progress(oi + 1, total);
     }
 
-    // Derive per-sheet stats and placements from the final item list.
-    for it in &items {
-        let sheet = &mut sheets[it.sheet];
-        let mask = &ctx.masks[it.mask];
-        sheet.used_w_u = sheet.used_w_u.max(ctx.margin + it.x as f64 * ctx.res + mask.w_u);
-        sheet.used_h_u = sheet.used_h_u.max(ctx.margin + it.y as f64 * ctx.res + mask.h_u);
-        sheet.placed += 1;
+    // Per-sheet stats; sheets that ended up empty (possible with `assign`) are
+    // dropped and the rest renumbered.
+    let mut used: Vec<(f64, f64, u32)> = vec![(0.0, 0.0, 0); ctx.sheet_count()];
+    for f in &fits {
+        let u = &mut used[f.sheet];
+        u.0 = u.0.max(ctx.margin + f.x as f64 * ctx.res + f.w_u);
+        u.1 = u.1.max(ctx.margin + f.y as f64 * ctx.res + f.h_u);
+        u.2 += 1;
     }
-    // Drop sheets that ended up empty (possible with `assign`) and renumber.
     let mut remap: HashMap<usize, usize> = HashMap::new();
-    let mut live: Vec<&Sheet> = Vec::new();
-    for (i, s) in sheets.iter().enumerate() {
-        if s.placed > 0 {
-            remap.insert(i, live.len());
-            live.push(s);
+    let mut sheet_infos: Vec<SheetInfo> = Vec::new();
+    for (i, u) in used.iter().enumerate() {
+        if u.2 > 0 {
+            remap.insert(i, sheet_infos.len());
+            sheet_infos.push(SheetInfo { used_w: u.0 + ctx.margin, used_h: u.1 + ctx.margin, placed: u.2 });
         }
     }
-    let placements: Vec<Placement> = items
+    let placements: Vec<Placement> = fits
         .iter()
-        .map(|it| {
-            let mask = &ctx.masks[it.mask];
-            Placement {
-                part_id: ctx.parts[it.pi].id,
-                sheet: remap[&it.sheet],
-                theta: mask.theta,
-                mirror: mask.mirror,
-                tx: ctx.margin + it.x as f64 * ctx.res - mask.off_x,
-                ty: ctx.margin + it.y as f64 * ctx.res - mask.off_y,
-            }
+        .map(|f| Placement {
+            part_id: f.part_id,
+            sheet: remap[&f.sheet],
+            theta: f.theta,
+            mirror: f.mirror,
+            tx: ctx.margin + f.x as f64 * ctx.res - f.off_x,
+            ty: ctx.margin + f.y as f64 * ctx.res - f.off_y,
         })
-        .collect();
-
-    let sheet_infos: Vec<SheetInfo> = live
-        .iter()
-        .map(|s| SheetInfo { used_w: s.used_w_u + ctx.margin, used_h: s.used_h_u + ctx.margin, placed: s.placed })
         .collect();
     let mut stock_area = 0.0f64;
     let mut used_area = 0.0f64;

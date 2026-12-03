@@ -86,69 +86,67 @@ interface Item {
   visits: number
 }
 
-/** Uniform grid over one sheet's parts (by bounding box) for neighbour lookups. */
+/**
+ * Uniform grid over one sheet's parts (by bounding box) for neighbour lookups.
+ * Cells are created as parts arrive, so the sheet can grow without bound.
+ */
 class ItemGrid {
-  readonly cell: number
-  private readonly nx: number
-  private readonly ny: number
-  private readonly cells: Item[][]
+  private readonly cells = new Map<number, Item[]>()
+  private maxCx = 0
+  private maxCy = 0
   private stamp = 0
 
-  constructor(items: Item[]) {
-    let maxX = 1
-    let maxY = 1
-    let size = 0
-    for (const it of items) {
-      maxX = Math.max(maxX, it.tx + it.shape.maxX)
-      maxY = Math.max(maxY, it.ty + it.shape.maxY)
-      size += it.shape.maxX - it.shape.minX + it.shape.maxY - it.shape.minY
+  constructor(readonly cell: number) {}
+
+  private at(v: number): number {
+    return Math.max(0, Math.min(CELL_SPAN - 1, Math.floor(v / this.cell)))
+  }
+
+  insert(it: Item): void {
+    it.cx0 = this.at(it.tx + it.shape.minX)
+    it.cx1 = this.at(it.tx + it.shape.maxX)
+    it.cy0 = this.at(it.ty + it.shape.minY)
+    it.cy1 = this.at(it.ty + it.shape.maxY)
+    if (it.cx1 > this.maxCx) this.maxCx = it.cx1
+    if (it.cy1 > this.maxCy) this.maxCy = it.cy1
+    for (let y = it.cy0; y <= it.cy1; y++) {
+      for (let x = it.cx0; x <= it.cx1; x++) {
+        const key = y * CELL_SPAN + x
+        const c = this.cells.get(key)
+        if (c) c.push(it)
+        else this.cells.set(key, [it])
+      }
     }
-    // About one average part per cell, capped so huge sheets of tiny parts stay cheap.
-    this.cell = Math.max(size / (2 * Math.max(items.length, 1)), Math.max(maxX, maxY) / 256, 1e-9)
-    this.nx = Math.floor(maxX / this.cell) + 1
-    this.ny = Math.floor(maxY / this.cell) + 1
-    this.cells = Array.from({ length: this.nx * this.ny }, () => [])
-    for (const it of items) this.insert(it)
-  }
-
-  private cx(x: number): number {
-    return Math.max(0, Math.min(this.nx - 1, Math.floor(x / this.cell)))
-  }
-
-  private cy(y: number): number {
-    return Math.max(0, Math.min(this.ny - 1, Math.floor(y / this.cell)))
-  }
-
-  private insert(it: Item): void {
-    it.cx0 = this.cx(it.tx + it.shape.minX)
-    it.cx1 = this.cx(it.tx + it.shape.maxX)
-    it.cy0 = this.cy(it.ty + it.shape.minY)
-    it.cy1 = this.cy(it.ty + it.shape.maxY)
-    for (let y = it.cy0; y <= it.cy1; y++) for (let x = it.cx0; x <= it.cx1; x++) this.cells[y * this.nx + x].push(it)
   }
 
   move(it: Item, tx: number, ty: number): void {
+    this.remove(it)
+    it.tx = tx
+    it.ty = ty
+    this.insert(it)
+  }
+
+  remove(it: Item): void {
     for (let y = it.cy0; y <= it.cy1; y++) {
       for (let x = it.cx0; x <= it.cx1; x++) {
-        const c = this.cells[y * this.nx + x]
+        const c = this.cells.get(y * CELL_SPAN + x)!
         c[c.indexOf(it)] = c[c.length - 1]
         c.pop()
       }
     }
-    it.tx = tx
-    it.ty = ty
-    this.insert(it)
   }
 
   /** Every part whose bounding box may reach into the given box. */
   query(x0: number, y0: number, x1: number, y1: number): Item[] {
     const out: Item[] = []
     const stamp = ++this.stamp
-    const cx1 = this.cx(x1)
-    const cy1 = this.cy(y1)
-    for (let y = this.cy(y0); y <= cy1; y++) {
-      for (let x = this.cx(x0); x <= cx1; x++) {
-        for (const it of this.cells[y * this.nx + x]) {
+    const cx1 = Math.min(this.at(x1), this.maxCx)
+    const cy1 = Math.min(this.at(y1), this.maxCy)
+    for (let y = this.at(y0); y <= cy1; y++) {
+      for (let x = this.at(x0); x <= cx1; x++) {
+        const c = this.cells.get(y * CELL_SPAN + x)
+        if (!c) continue
+        for (const it of c) {
           if (it.seen !== stamp) {
             it.seen = stamp
             out.push(it)
@@ -159,6 +157,9 @@ class ItemGrid {
     return out
   }
 }
+
+/** Grid cells per axis an ItemGrid can address (cell keys are y * CELL_SPAN + x). */
+const CELL_SPAN = 1 << 20
 
 function buildDirGeom(shape: Shape, swap: boolean, eps: number): DirGeom {
   const su0: number[] = []
@@ -726,6 +727,139 @@ function buildShape(part: NestPart, theta: number, mirror: boolean): Shape {
   return shape
 }
 
+/**
+ * Placed parts as exact geometry, sheet by sheet, with the two operations the
+ * nester needs: add a part, and slide a part down and left until it is exactly
+ * `gap` from a neighbour (touching it, for gap 0) or reaches the sheet margin.
+ */
+export class ExactLayout {
+  private readonly partById: Map<number, NestPart>
+  private readonly shapes = new Map<string, Shape>()
+  private readonly grids = new Map<number, ItemGrid>()
+  /** A spacing too small to tell from float noise is treated as touching. */
+  private readonly spaced: boolean
+  private readonly pad: number
+
+  /**
+   * `eps`: tolerance, far above float noise at the drawing's scale and far
+   * below anything real. `cell`: neighbour-grid cell size, about one part.
+   */
+  constructor(
+    parts: NestPart[],
+    private readonly margin: number,
+    private readonly gap: number,
+    readonly eps: number,
+    private readonly cell: number
+  ) {
+    this.partById = new Map(parts.map((p) => [p.id, p]))
+    this.spaced = gap > 100 * eps
+    this.pad = this.spaced ? gap : 0
+  }
+
+  /** Register a placed part; null if it has no geometry. */
+  add(pl: Placement): ExactItem | null {
+    const part = this.partById.get(pl.partId)
+    if (!part) return null
+    const key = `${pl.partId}|${pl.theta}|${pl.mirror}`
+    let shape = this.shapes.get(key)
+    if (!shape) this.shapes.set(key, (shape = buildShape(part, pl.theta, pl.mirror)))
+    if (!Number.isFinite(shape.minX)) return null
+    const item: Item = { shape, tx: pl.tx, ty: pl.ty, sheet: pl.sheet, cx0: 0, cy0: 0, cx1: 0, cy1: 0, seen: 0, dirty: true, visits: 0 }
+    let grid = this.grids.get(pl.sheet)
+    if (!grid) this.grids.set(pl.sheet, (grid = new ItemGrid(this.cell)))
+    grid.insert(item)
+    return item
+  }
+
+  /** Take a part out again. */
+  remove(item: ExactItem): void {
+    this.grids.get(item.sheet)!.remove(item as Item)
+  }
+
+  /**
+   * Distance `a` can slide along one axis. Only parts within reach can stop
+   * it, so look at the nearby ones first and widen the search only while
+   * nothing closer than the search reach has turned up.
+   */
+  slide(a: Item, leftward: boolean): number {
+    const { eps, gap, pad } = this
+    const grid = this.grids.get(a.sheet)!
+    const s = a.shape
+    const au = leftward ? a.ty : a.tx
+    const av = leftward ? a.tx : a.ty
+    let d = av + (leftward ? s.minX : s.minY) - this.margin
+    for (let reach = grid.cell; d > eps; reach *= 4) {
+      const r = Math.min(reach, d)
+      // Everything that could come within the spacing while moving r.
+      const near = grid.query(
+        a.tx + s.minX - pad - (leftward ? r : 0),
+        a.ty + s.minY - pad - (leftward ? 0 : r),
+        a.tx + s.maxX + pad,
+        a.ty + s.maxY + pad
+      )
+      if (this.spaced) {
+        const ga = leftward ? (s.leftGap ??= buildGapGeom(s, true, eps)) : (s.downGap ??= buildGapGeom(s, false, eps))
+        const geom = (b: Item): GapGeom =>
+          leftward ? (b.shape.leftGap ??= buildGapGeom(b.shape, true, eps)) : (b.shape.downGap ??= buildGapGeom(b.shape, false, eps))
+        // A cheap probe of every neighbour first: a tight bound lets the full
+        // run stop almost at once.
+        for (const b of near) {
+          if (b !== a && d > eps) d = pairDistGap(ga, au, av, geom(b), leftward ? b.ty : b.tx, leftward ? b.tx : b.ty, gap, eps, d, true)
+        }
+        for (const b of near) {
+          if (b === a) continue
+          d = pairDistGap(ga, au, av, geom(b), leftward ? b.ty : b.tx, leftward ? b.tx : b.ty, gap, eps, d, false)
+          if (d <= eps) break
+        }
+      } else {
+        const ga = leftward ? (s.left ??= buildDirGeom(s, true, eps)) : (s.down ??= buildDirGeom(s, false, eps))
+        for (const b of near) {
+          if (b === a) continue
+          const gb = leftward ? (b.shape.left ??= buildDirGeom(b.shape, true, eps)) : (b.shape.down ??= buildDirGeom(b.shape, false, eps))
+          d = pairDist(ga, au, av, gb, leftward ? b.ty : b.tx, leftward ? b.tx : b.ty, eps, d)
+          if (d <= eps) break
+        }
+      }
+      if (d <= r) break
+    }
+    return d
+  }
+
+  /**
+   * Move a part. With `wake`, whatever was resting against it (and whatever it
+   * now rests against) is marked for another look: moving a part frees its
+   * neighbours.
+   */
+  moveTo(a: Item, tx: number, ty: number, wake: boolean): void {
+    const grid = this.grids.get(a.sheet)!
+    const reach = this.pad + this.eps
+    const mark = (): void => {
+      const s = a.shape
+      for (const b of grid.query(a.tx + s.minX - reach, a.ty + s.minY - reach, a.tx + s.maxX + reach, a.ty + s.maxY + reach)) {
+        if (b.visits < MAX_VISITS) b.dirty = true
+      }
+    }
+    if (wake) mark()
+    grid.move(a, tx, ty)
+    if (wake) mark()
+  }
+
+  /** Slide one part down and left until it rests, leaving the others alone. */
+  settle(item: ExactItem, wake = false): void {
+    const a = item as Item
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      const dy = this.slide(a, false)
+      if (dy > this.eps) this.moveTo(a, a.tx, a.ty - dy, wake)
+      const dx = this.slide(a, true)
+      if (dx > this.eps) this.moveTo(a, a.tx - dx, a.ty, wake)
+      if (dy <= this.eps && dx <= this.eps) break
+    }
+  }
+}
+
+/** A placed part inside an ExactLayout; tx/ty are its current translation. */
+export type ExactItem = Pick<Item, 'tx' | 'ty' | 'sheet'>
+
 export interface CompactResult {
   /** Same order as the input placements, with tx/ty moved. */
   placements: Placement[]
@@ -739,110 +873,37 @@ export interface CompactResult {
  * must be a valid nest: no overlaps, nothing closer than `gap`.
  */
 export function compactPlacements(parts: NestPart[], placements: Placement[], margin: number, gap = 0): CompactResult {
+  // Size the tolerance and the neighbour grid from what is actually placed.
   const partById = new Map(parts.map((p) => [p.id, p]))
-  const shapes = new Map<string, Shape>()
-  const items: (Item | null)[] = placements.map((pl) => {
-    const part = partById.get(pl.partId)
-    if (!part) return null
-    const key = `${pl.partId}|${pl.theta}|${pl.mirror}`
-    let shape = shapes.get(key)
-    if (!shape) shapes.set(key, (shape = buildShape(part, pl.theta, pl.mirror)))
-    return Number.isFinite(shape.minX)
-      ? { shape, tx: pl.tx, ty: pl.ty, sheet: pl.sheet, cx0: 0, cy0: 0, cx1: 0, cy1: 0, seen: 0, dirty: true, visits: 0 }
-      : null
-  })
-
-  // Tolerance: far above float noise at this drawing's scale, far below anything real.
   let extent = 1
-  let sheetCount = 0
-  for (const it of items) {
-    if (!it) continue
-    extent = Math.max(extent, Math.abs(it.tx + it.shape.maxX), Math.abs(it.ty + it.shape.maxY))
-    sheetCount = Math.max(sheetCount, it.sheet + 1)
+  let size = 0
+  let count = 0
+  for (const pl of placements) {
+    const part = partById.get(pl.partId)
+    if (!part) continue
+    const reach = Math.hypot(part.width, part.height)
+    extent = Math.max(extent, Math.abs(pl.tx) + reach, Math.abs(pl.ty) + reach)
+    size += (part.width + part.height) / 2
+    count++
   }
-  const eps = extent * 1e-9
-
-  const down = (s: Shape): DirGeom => (s.down ??= buildDirGeom(s, false, eps))
-  const left = (s: Shape): DirGeom => (s.left ??= buildDirGeom(s, true, eps))
-  const downGap = (s: Shape): GapGeom => (s.downGap ??= buildGapGeom(s, false, eps))
-  const leftGap = (s: Shape): GapGeom => (s.leftGap ??= buildGapGeom(s, true, eps))
-  // A spacing too small to tell from float noise is treated as touching.
-  const spaced = gap > 100 * eps
-  const pad = spaced ? gap : 0
+  const layout = new ExactLayout(parts, margin, gap, extent * 1e-9, Math.max(size / Math.max(count, 1), extent / 256, 1e-9))
+  const items = placements.map((pl) => layout.add(pl) as Item | null)
+  let sheetCount = 0
+  for (const pl of placements) sheetCount = Math.max(sheetCount, pl.sheet + 1)
 
   for (let si = 0; si < sheetCount; si++) {
     const sheet = items.filter((it): it is Item => it != null && it.sheet === si)
-    const grid = new ItemGrid(sheet)
-    // Distance `a` can slide along one axis. Only parts within reach can stop
-    // it, so look at the nearby ones first and widen the search only while
-    // nothing closer than the search reach has turned up.
-    const slide = (a: Item, leftward: boolean): number => {
-      const au = leftward ? a.ty : a.tx
-      const av = leftward ? a.tx : a.ty
-      let d = av + (leftward ? a.shape.minX : a.shape.minY) - margin
-      for (let reach = grid.cell; d > eps; reach *= 4) {
-        const r = Math.min(reach, d)
-        // Everything that could come within the spacing while moving r.
-        const near = grid.query(
-          a.tx + a.shape.minX - pad - (leftward ? r : 0),
-          a.ty + a.shape.minY - pad - (leftward ? 0 : r),
-          a.tx + a.shape.maxX + pad,
-          a.ty + a.shape.maxY + pad
-        )
-        if (spaced) {
-          const ga = leftward ? leftGap(a.shape) : downGap(a.shape)
-          for (const b of near) {
-            if (b === a || d <= eps) continue
-            const gb = leftward ? leftGap(b.shape) : downGap(b.shape)
-            d = pairDistGap(ga, au, av, gb, leftward ? b.ty : b.tx, leftward ? b.tx : b.ty, gap, eps, d, true)
-          }
-        }
-        for (const b of near) {
-          if (b === a) continue
-          const bu = leftward ? b.ty : b.tx
-          const bv = leftward ? b.tx : b.ty
-          if (spaced) {
-            const ga = leftward ? leftGap(a.shape) : downGap(a.shape)
-            d = pairDistGap(ga, au, av, leftward ? leftGap(b.shape) : downGap(b.shape), bu, bv, gap, eps, d, false)
-          } else {
-            const ga = leftward ? left(a.shape) : down(a.shape)
-            d = pairDist(ga, au, av, leftward ? left(b.shape) : down(b.shape), bu, bv, eps, d)
-          }
-          if (d <= eps) break
-        }
-        if (d <= r) break
-      }
-      return d
-    }
-    // Moving a part frees whatever was resting against it, so that and its
-    // neighbours get another look; parts nowhere near a change are settled.
-    const moveTo = (a: Item, tx: number, ty: number): void => {
-      const reach = pad + eps
-      const wake = (): void => {
-        for (const b of grid.query(a.tx + a.shape.minX - reach, a.ty + a.shape.minY - reach, a.tx + a.shape.maxX + reach, a.ty + a.shape.maxY + reach)) {
-          if (b.visits < MAX_VISITS) b.dirty = true
-        }
-      }
-      wake()
-      grid.move(a, tx, ty)
-      wake()
-    }
     // Bottom-left parts settle first so the ones resting on them follow in the
     // same pass; later passes pick up parts that were held by one settled after
-    // them (e.g. an arch over a part that then dropped).
+    // them (e.g. an arch over a part that then dropped). Parts nowhere near a
+    // change are left alone.
     for (let pass = 0; pass < 64; pass++) {
       const todo = sheet.filter((a) => a.dirty)
       if (todo.length === 0) break
       todo.sort((a, b) => a.ty + a.shape.minY - (b.ty + b.shape.minY) || a.tx + a.shape.minX - (b.tx + b.shape.minX))
       for (const a of todo) {
         a.visits++
-        for (let round = 0; round < MAX_ROUNDS; round++) {
-          const dy = slide(a, false)
-          if (dy > eps) moveTo(a, a.tx, a.ty - dy)
-          const dx = slide(a, true)
-          if (dx > eps) moveTo(a, a.tx - dx, a.ty)
-          if (dy <= eps && dx <= eps) break
-        }
+        layout.settle(a, true)
         // Settled as far as it goes for now; a neighbour moving wakes it again.
         a.dirty = false
       }

@@ -87,10 +87,13 @@ sheet count and stock consumed is kept.
 
 Positions are searched on a grid, the **nesting resolution** (auto-chosen from sheet
 and part sizes, overridable under *Advanced*). Each part is rasterized into exactly the
-cells it reaches into, so parts never overlap and never sit closer than the spacing,
-and parts that exactly fill the sheet (four 300-wide parts on a 1200 sheet) fit; parts
-that are not a whole number of cells wide are placed with up to a cell of slack between
-them, which a final pass on the exact geometry then closes. Finer resolution nests tighter but takes longer. This is a heuristic packer — it aims
+cells it reaches into, so parts never overlap and never sit closer than the spacing.
+The grid only finds a free spot; the position itself is exact: parts are slid on their
+real outlines until they are the spacing away from their neighbours, either as each one
+is placed or once per pass (both are tried, and the better nest is kept — the first
+packs rows and columns without losing parts to rounding, the second leaves the slack
+that lets interlocking parts drop over each other). Finer resolution nests tighter but
+takes longer. This is a heuristic packer — it aims
 for a very good nest quickly, not a provably optimal one.
 
 ## The Rust core

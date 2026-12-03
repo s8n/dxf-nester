@@ -4,16 +4,26 @@
 export class NestSession {
     free(): void;
     [Symbol.dispose](): void;
+    /**
+     * Start a pass: policy is "bl" or "contact", with `pool` sheets open.
+     */
+    beginPass(policy: string, pool: number): void;
     instanceCount(): number;
     /**
      * parts_json: NestPart[]; opts_json: NestOptions — the exact TS shapes.
      */
     constructor(parts_json: string, opts_json: string);
     /**
-     * Run one pass; spec_json is a PassSpec. Returns a PassResult as JSON.
-     * `progress` (optional) is called with (done, total) after each instance.
+     * Best free position for an instance (target < 0: no preferred sheet).
+     * Returns [sheet, mask, x, y, partId, theta, mirror, offX, offY, wU, hU],
+     * or an empty array if the part fits no sheet. Does not stamp.
      */
-    runPass(spec_json: string, progress?: Function | null): string;
+    place(instance: number, target: number, overhang: boolean): Float64Array;
+    sheetCount(): number;
+    /**
+     * Mark a placed part as occupied (see RasterEngine.stamp in nester.ts).
+     */
+    stamp(sheet: number, mask: number, x: number, y: number, span_x: boolean, span_y: boolean): void;
 }
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
@@ -21,11 +31,12 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_nestsession_free: (a: number, b: number) => void;
+    readonly nestsession_beginPass: (a: number, b: number, c: number, d: number) => [number, number];
     readonly nestsession_instanceCount: (a: number) => number;
     readonly nestsession_new: (a: number, b: number, c: number, d: number) => [number, number, number];
-    readonly nestsession_runPass: (a: number, b: number, c: number, d: number) => [number, number, number, number];
-    readonly __wbindgen_exn_store: (a: number) => void;
-    readonly __externref_table_alloc: () => number;
+    readonly nestsession_place: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly nestsession_sheetCount: (a: number) => number;
+    readonly nestsession_stamp: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

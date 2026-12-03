@@ -10,14 +10,15 @@ import {
   runPassSpec,
 } from '../src/nest/nester'
 import type { NestOptions, NestPart, PassResult, PassSpec } from '../src/nest/nester'
+import { wasmRaster } from '../src/nest/wasm-raster'
 import { parseDxf } from '../src/dxf/parse'
 import { buildParts, resetPartIds } from '../src/parts'
 import fancaseDxf from './fixtures/fancase.dxf?raw'
 
-// The Rust core must be a bit-exact port of the TS engine: same instance
-// ordering, same rasterization, same placements, same floats. Each scenario
-// runs every planned pass through both engines and compares the raw
-// PassResults structurally (JSON roundtrip normalizes -0 etc.).
+// The Rust core must be a bit-exact port of the TS raster engine: same instance
+// ordering, same rasterization, same fits. Each scenario runs every planned
+// pass (with and without exact settling) through the shared pass driver on
+// both engines and compares the PassResults.
 
 beforeAll(() => {
   const bytes = readFileSync(new URL('../nest-core/pkg/nest_core_bg.wasm', import.meta.url))
@@ -46,8 +47,8 @@ function compareEngines(parts: NestPart[], opts: NestOptions): { ts: PassResult;
   let passes = 0
   const runBoth = (spec: PassSpec): PassResult => {
     const ts = runPassSpec(ctx, spec)
-    const wasm = JSON.parse(session.runPass(JSON.stringify(spec), undefined)) as PassResult
-    expect(wasm).toEqual(JSON.parse(JSON.stringify(ts)))
+    const wasm = runPassSpec(ctx, spec, undefined, wasmRaster(session))
+    expect(wasm).toEqual(ts)
     passes++
     return ts
   }
@@ -178,6 +179,8 @@ describe('wasm engine equivalence', () => {
     for (const gap of [0, 1.3]) {
       compareEngines(parts, { gap, margin: 3, resolution: 0.37, sheetWidth: 150, sheetHeight: 121.7, rotationStep: 30, mirror: true })
     }
+    // A sheet filled with nothing to spare: settle passes search past the far edges.
+    compareEngines([rectPart(6, 59.5, 59.5, 103)], { gap: 0.5, margin: 0, resolution: null, sheetWidth: 600, sheetHeight: 600, rotationStep: 0, mirror: false })
     // A resolution finer than the grid cap: both engines must clamp it the same way.
     compareEngines([rectPart(5, 30, 15, 6)], { gap: 0.2, margin: 0, resolution: 0.001, sheetWidth: 150, sheetHeight: 400, rotationStep: 90, mirror: false })
   }, 240_000)
