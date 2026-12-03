@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { betterPass, createNestContext, finalizeNest, planStage1, runPassSpec } from '../src/nest/nester'
+import caseDxf from './fixtures/case.dxf?raw'
+import { parseDxf } from '../src/dxf/parse'
+import { compactPlacements } from '../src/nest/compact'
+import { buildParts, resetPartIds } from '../src/parts'
+import { betterPass, createNestContext, finalizeNest, nest, planStage1, runPassSpec } from '../src/nest/nester'
 import type { NestPart, Placement } from '../src/nest/nester'
 import { polygonArea } from '../src/geom'
 import type { Pt } from '../src/geom'
@@ -207,5 +211,84 @@ describe('zero-gap compaction', () => {
     }
     // Nearly nothing touches on the grid; after compaction nearly every part touches something.
     expect(touchingAfter).toBeGreaterThan(20 * Math.max(touchingBefore, 1))
+  }, 120_000)
+
+  it('lets a frame slide off a part resting against its inner wall', () => {
+    // The block touches the frame's inner left wall. Moving the frame left
+    // takes that wall away from the block, so the block must not hold it back.
+    const frame = part(1, [rect(100, 100), rect(80, 80, 10)], [], 1)
+    const block = part(2, [rect(20, 20)], [], 1)
+    const out = compactPlacements([frame, block], [
+      { partId: 1, sheet: 0, theta: 0, mirror: false, tx: 3, ty: 0 },
+      { partId: 2, sheet: 0, theta: 0, mirror: false, tx: 13, ty: 40 },
+    ], 0)
+    expect(out.placements[0]).toMatchObject({ tx: 0, ty: 0 })
+    expect(out.placements[1]).toMatchObject({ tx: 10, ty: 10 })
+  })
+
+  // Real-world regression: a case cut from a 1200 x 600 sheet with a 10 mm
+  // margin. Two pairs of 512 x 270 half-frames each enclose two 184 x 512
+  // panels, side by side. The right-hand group used to end up 0.64 mm off: the
+  // panel in it rested against the upper frame's inner wall, which pinned that
+  // frame (and with it both panels) short of its neighbours.
+  it('packs the case fixture into two identical groups in full contact', () => {
+    const { entities, warnings } = parseDxf(caseDxf)
+    expect(warnings).toHaveLength(0)
+    resetPartIds()
+    const parts = buildParts('case', entities, { mode: 'auto', joinTol: 0.01, curveTol: 0.05 })
+    expect(parts).toHaveLength(8)
+    const nestParts: NestPart[] = parts.map((p) => ({
+      id: p.id,
+      rings: p.rings,
+      opens: p.opens,
+      width: p.width,
+      height: p.height,
+      area: p.area,
+      count: p.count,
+    }))
+    const res = nest(nestParts, {
+      gap: 0,
+      margin: 10,
+      resolution: null,
+      sheetWidth: 1200,
+      sheetHeight: 600,
+      rotationStep: 90,
+      mirror: false,
+    })
+    expect(res.failures).toHaveLength(0)
+    expect(res.placements).toHaveLength(8)
+    expect(res.sheets).toHaveLength(1)
+
+    // Bounding boxes, sorted into reading order: the left group, then the right.
+    const byId = new Map(nestParts.map((p) => [p.id, p]))
+    const boxes = res.placements
+      .map((pl) => {
+        const pts = placed(byId.get(pl.partId)!, pl).pts
+        const xs = pts.map((p) => p.x)
+        const ys = pts.map((p) => p.y)
+        return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }
+      })
+      .sort((a, b) => Math.round(a.x - b.x) || a.y - b.y)
+    const expected = [
+      // lower frame at the margin, upper frame resting on it tip to tip
+      { x: 10, y: 10, w: 512, h: 270 },
+      { x: 10, y: 309, w: 512, h: 270 },
+      // panels against the frames' 28.5 mm side wall and on the 28.5 mm base, edge to edge
+      { x: 38.5, y: 38.5, w: 184, h: 512 },
+      { x: 222.5, y: 38.5, w: 184, h: 512 },
+    ]
+    // The right-hand group is the same layout exactly one frame width over.
+    for (const dx of [0, 512]) {
+      for (const e of expected) {
+        const b = boxes.shift()!
+        expect(b.x).toBeCloseTo(e.x + dx, 6)
+        expect(b.y).toBeCloseTo(e.y, 6)
+        expect(b.w).toBeCloseTo(e.w, 6)
+        expect(b.h).toBeCloseTo(e.h, 6)
+      }
+    }
+    expect(res.sheets[0].usedW).toBeCloseTo(10 + 1024 + 10, 6)
+    expect(res.sheets[0].usedH).toBeCloseTo(10 + 569 + 10, 6)
+    expect(audit(nestParts, res.placements).overlaps).toBe(0)
   }, 120_000)
 })

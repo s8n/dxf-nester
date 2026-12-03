@@ -1,3 +1,4 @@
+import { pointInPolygon, polygonArea } from '../geom'
 import type { Pt } from '../geom'
 import type { NestPart, Placement } from './nester'
 
@@ -30,6 +31,10 @@ interface DirGeom {
   sv0: Float64Array
   su1: Float64Array
   sv1: Float64Array
+  /** Which side of the segment the part's material is on: +1 = the +v side
+   * (the segment faces the direction of travel), -1 = the -v side, 0 = unknown
+   * (open profiles). */
+  sm: Int8Array
   /** Uniform bins over [uMin, uMax]; each lists the segments overlapping it. */
   bins: number
   binInv: number
@@ -44,10 +49,14 @@ interface DirGeom {
   tn: number
   tu: Float64Array
   tv: Float64Array
+  /** Material side at each such vertex, as in `sm`. */
+  tm: Int8Array
 }
 
 interface Shape {
-  polys: { pts: Pt[]; closed: boolean }[]
+  /** `inside`: +1 when material is to the left of the direction the points run
+   * in, -1 to the right, 0 for open profiles. */
+  polys: { pts: Pt[]; closed: boolean; inside: number }[]
   minX: number
   minY: number
   maxX: number
@@ -151,12 +160,16 @@ function buildDirGeom(shape: Shape, swap: boolean, eps: number): DirGeom {
   const du: number[] = []
   const dvLo: number[] = []
   const dvHi: number[] = []
-  const through: [number, number][] = []
+  const sm: number[] = []
+  const through: [number, number, number][] = []
   const U = (p: Pt) => (swap ? p.y : p.x)
   const V = (p: Pt) => (swap ? p.x : p.y)
-  for (const { pts, closed } of shape.polys) {
+  for (const { pts, closed, inside } of shape.polys) {
     const n = pts.length
     const segs = closed ? n : n - 1
+    // Material is left of travel for inside = +1; in this frame "left" of a
+    // segment running toward +u is +v when sliding down, -v when sliding left.
+    const facing = swap ? -inside : inside
     for (let i = 0; i < segs; i++) {
       const a = pts[i]
       const b = pts[(i + 1) % n]
@@ -167,16 +180,17 @@ function buildDirGeom(shape: Shape, swap: boolean, eps: number): DirGeom {
         dvLo.push(Math.min(V(a), V(b)))
         dvHi.push(Math.max(V(a), V(b)))
       } else if (ua < ub) {
-        su0.push(ua), sv0.push(V(a)), su1.push(ub), sv1.push(V(b))
+        su0.push(ua), sv0.push(V(a)), su1.push(ub), sv1.push(V(b)), sm.push(facing)
       } else {
-        su0.push(ub), sv0.push(V(b)), su1.push(ua), sv1.push(V(a))
+        su0.push(ub), sv0.push(V(b)), su1.push(ua), sv1.push(V(a)), sm.push(-facing)
       }
     }
     for (let i = closed ? 0 : 1; i < (closed ? n : n - 1); i++) {
       const u = U(pts[i])
       const p = U(pts[(i + n - 1) % n])
       const q = U(pts[(i + 1) % n])
-      if ((p < u - eps && q > u + eps) || (p > u + eps && q < u - eps)) through.push([u, V(pts[i])])
+      if (p < u - eps && q > u + eps) through.push([u, V(pts[i]), facing])
+      else if (p > u + eps && q < u - eps) through.push([u, V(pts[i]), -facing])
     }
   }
   through.sort((a, b) => a[0] - b[0])
@@ -205,6 +219,7 @@ function buildDirGeom(shape: Shape, swap: boolean, eps: number): DirGeom {
     sv0: Float64Array.from(sv0),
     su1: Float64Array.from(su1),
     sv1: Float64Array.from(sv1),
+    sm: Int8Array.from(sm),
     bins,
     binInv,
     binStart,
@@ -216,6 +231,7 @@ function buildDirGeom(shape: Shape, swap: boolean, eps: number): DirGeom {
     tn: through.length,
     tu: Float64Array.from(through, (t) => t[0]),
     tv: Float64Array.from(through, (t) => t[1]),
+    tm: Int8Array.from(through, (t) => t[2]),
   }
 }
 
@@ -251,6 +267,12 @@ function lowerBound(arr: Float64Array, n: number, u: number): number {
  * only where they meet the interior of a segment, or a vertex the other
  * outline passes straight through (so a lone line still lands on a flat edge
  * that happens to have a vertex right below it).
+ *
+ * Solid parts can only meet face to face: a leading face of A (material
+ * behind it) against a trailing face of B (material ahead of it). Pairs facing
+ * any other way are skipped — above all two coincident edges where A is the
+ * one backing away, e.g. a frame sliding off a panel that rests against its
+ * inner wall, which would otherwise read as a contact and pin both parts.
  */
 function pairDist(
   ga: DirGeom,
@@ -286,11 +308,12 @@ function pairDist(
     const a0 = Math.max(ga.su0[i] + au, lo)
     const a1 = Math.min(ga.su1[i] + au, hi)
     if (a1 - a0 <= eps) continue
-    if (Math.min(ga.sv0[i], ga.sv1[i]) + av - bTop >= best) continue
+    if (ga.sm[i] < 0 || Math.min(ga.sv0[i], ga.sv1[i]) + av - bTop >= best) continue
     const k1 = binHi(gb, a1 - bu)
     for (let k = binLo(gb, a0 - bu); k <= k1; k++) {
       for (let s = gb.binStart[k]; s < gb.binStart[k + 1]; s++) {
         const j = gb.binItems[s]
+        if (gb.sm[j] > 0) continue
         const l = Math.max(a0, gb.su0[j] + bu)
         const h = Math.min(a1, gb.su1[j] + bu)
         if (h - l <= eps) continue
@@ -311,12 +334,13 @@ function pairDist(
     for (let k = binLo(gb, cb); k <= k1; k++) {
       for (let s = gb.binStart[k]; s < gb.binStart[k + 1]; s++) {
         const j = gb.binItems[s]
-        if (cb <= gb.su0[j] + eps || cb >= gb.su1[j] - eps) continue
+        if (gb.sm[j] > 0 || cb <= gb.su0[j] + eps || cb >= gb.su1[j] - eps) continue
         const vb = vAt(gb, j, cb) + bv
         consider(aLo - vb, aHi - vb)
       }
     }
     for (let t = lowerBound(gb.tu, gb.tn, cb - eps); t < gb.tn && gb.tu[t] <= cb + eps; t++) {
+      if (gb.tm[t] > 0) continue
       const vb = gb.tv[t] + bv
       consider(aLo - vb, aHi - vb)
     }
@@ -332,12 +356,13 @@ function pairDist(
     for (let k = binLo(ga, ca); k <= k1; k++) {
       for (let s = ga.binStart[k]; s < ga.binStart[k + 1]; s++) {
         const i = ga.binItems[s]
-        if (ca <= ga.su0[i] + eps || ca >= ga.su1[i] - eps) continue
+        if (ga.sm[i] < 0 || ca <= ga.su0[i] + eps || ca >= ga.su1[i] - eps) continue
         const va = vAt(ga, i, ca) + av
         consider(va - bHi, va - bLo)
       }
     }
     for (let t = lowerBound(ga.tu, ga.tn, ca - eps); t < ga.tn && ga.tu[t] <= ca + eps; t++) {
+      if (ga.tm[t] < 0) continue
       const va = ga.tv[t] + av
       consider(va - bHi, va - bLo)
     }
@@ -349,7 +374,7 @@ function buildShape(part: NestPart, theta: number, mirror: boolean): Shape {
   const c = Math.cos(theta)
   const s = Math.sin(theta)
   const shape: Shape = { polys: [], minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity, down: null, left: null }
-  const add = (src: Pt[], closed: boolean): void => {
+  const add = (src: Pt[], closed: boolean): Pt[] => {
     const pts = src.map((pt) => {
       const px = mirror ? -pt.x : pt.x
       const x = px * c - pt.y * s
@@ -360,10 +385,22 @@ function buildShape(part: NestPart, theta: number, mirror: boolean): Shape {
       if (y > shape.maxY) shape.maxY = y
       return { x, y }
     })
-    shape.polys.push({ pts, closed })
+    shape.polys.push({ pts, closed, inside: 0 })
+    return pts
   }
-  for (const r of part.rings) add(r, true)
+  const rings = part.rings.map((r) => add(r, true))
   for (const o of part.opens) add(o, false)
+  // Even-odd fill, as the nester rasterizes it: a ring inside an even number of
+  // the part's other rings bounds material on its inside, otherwise it is a hole.
+  rings.forEach((ring, i) => {
+    const area = polygonArea(ring)
+    if (area === 0) return
+    let depth = 0
+    rings.forEach((other, j) => {
+      if (j !== i && pointInPolygon(ring[0], other)) depth++
+    })
+    shape.polys[i].inside = (area > 0 ? 1 : -1) * (depth % 2 === 0 ? 1 : -1)
+  })
   return shape
 }
 
