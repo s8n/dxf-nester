@@ -104,6 +104,60 @@ describe('dxf parser', () => {
     expect(back.filter((e) => e.type === 'LINE')).toHaveLength(2)
   })
 
+  it('merge option trims the shared stretch of partially overlapping lines', () => {
+    const write = (entities: Entity[]) =>
+      parseDxf(
+        writeDxf([{ entities, origin: { x: 0, y: 0 }, theta: 0, mirror: false, t: { x: 0, y: 0 } }], {
+          mergeLines: true,
+          mergeTol: 0.05,
+          curveTol: 0.05,
+        })
+      ).entities as Extract<Entity, { type: 'LINE' }>[]
+    const span = (l: Extract<Entity, { type: 'LINE' }>) => [l.a.y, l.b.y]
+
+    // A short edge lying on a longer, earlier one is dropped entirely.
+    let back = write([
+      { type: 'LINE', layer: 'a', a: { x: 100, y: 0 }, b: { x: 100, y: 50 } },
+      { type: 'LINE', layer: 'b', a: { x: 100, y: 30 }, b: { x: 100, y: 0 } },
+    ])
+    expect(back).toHaveLength(1)
+    expect(span(back[0])).toEqual([0, 50])
+
+    // A longer later edge keeps only its remainder, in its own direction and layer.
+    back = write([
+      { type: 'LINE', layer: 'a', a: { x: 100, y: 0 }, b: { x: 100, y: 30 } },
+      { type: 'LINE', layer: 'b', a: { x: 100, y: 50 }, b: { x: 100, y: 0 } },
+    ])
+    expect(back).toHaveLength(2)
+    expect(back[1].layer).toBe('b')
+    expect(span(back[1])).toEqual([50, 30])
+
+    // An earlier edge in the middle of a later one splits it in two.
+    back = write([
+      { type: 'LINE', layer: 'a', a: { x: 100, y: 20 }, b: { x: 100, y: 30 } },
+      { type: 'LINE', layer: 'b', a: { x: 100, y: 0 }, b: { x: 100, y: 50 } },
+    ])
+    expect(back.map(span)).toEqual([[20, 30], [0, 20], [30, 50]])
+
+    // Lines that only meet end to end, or run parallel beyond the tolerance, stay.
+    back = write([
+      { type: 'LINE', layer: 'a', a: { x: 100, y: 0 }, b: { x: 100, y: 30 } },
+      { type: 'LINE', layer: 'b', a: { x: 100, y: 30 }, b: { x: 100, y: 50 } },
+      { type: 'LINE', layer: 'b', a: { x: 100.2, y: 0 }, b: { x: 100.2, y: 50 } },
+    ])
+    expect(back.map(span)).toEqual([[0, 30], [30, 50], [0, 50]])
+
+    // Works along slanted lines too.
+    back = write([
+      { type: 'LINE', layer: 'a', a: { x: 0, y: 0 }, b: { x: 30, y: 40 } },
+      { type: 'LINE', layer: 'b', a: { x: 15, y: 20 }, b: { x: 60, y: 80 } },
+    ])
+    expect(back).toHaveLength(2)
+    expect(back[1].a.x).toBeCloseTo(30)
+    expect(back[1].a.y).toBeCloseTo(40)
+    expect(back[1].b).toMatchObject({ x: 60, y: 80 })
+  })
+
   it('remakes layers per group and declares them in a layer table', () => {
     // Two "parts" sharing source layer 0 (one also engraves on a second layer);
     // each group flattens onto its own part layer.

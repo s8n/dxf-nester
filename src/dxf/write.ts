@@ -16,7 +16,8 @@ export interface PlacedGroup {
 }
 
 export interface WriteOptions {
-  /** Explode polylines and drop duplicate coincident segments (for common-line cutting). */
+  /** Explode polylines and drop duplicate coincident segments, including the
+   * shared stretch of partially overlapping lines (for common-line cutting). */
   mergeLines: boolean
   /** Coordinate tolerance used when matching coincident segments. */
   mergeTol: number
@@ -33,7 +34,7 @@ export function writeDxf(groups: PlacedGroup[], opts: WriteOptions): string {
       entities.push(t)
     }
   }
-  if (opts.mergeLines) entities = mergeCoincident(explode(entities), opts.mergeTol)
+  if (opts.mergeLines) entities = trimCollinear(mergeCoincident(explode(entities), opts.mergeTol), opts.mergeTol)
 
   const out: string[] = []
   const push = (code: number, value: string | number) => {
@@ -243,4 +244,100 @@ function mergeCoincident(entities: Entity[], tol: number): Entity[] {
     out.push(e)
   }
   return out
+}
+
+/** Two lines count as parallel within this angle (radians): 1e-6 strays a
+ * thousandth of a unit over a 1000-unit edge, well inside any merge tolerance. */
+const ANGLE_TOL = 1e-6
+
+/**
+ * Cut every stretch of path only once: where a LINE runs along an earlier LINE
+ * (collinear within `tol`), the overlapping stretch is removed from the later
+ * one. Earlier lines stay whole, so a part keeps its full outline on its own
+ * layer and its neighbour contributes only what is not already there — e.g. a
+ * 30-unit edge resting against a 50-unit edge disappears, and the reverse
+ * leaves a 20-unit remainder. Lines that merely meet end to end are untouched.
+ */
+function trimCollinear(entities: Entity[], tol: number): Entity[] {
+  type Line = Extract<Entity, { type: 'LINE' }>
+  interface Rec {
+    idx: number
+    e: Line
+    angle: number
+    /** Offset of the line from the origin and its extent along the group direction. */
+    rho: number
+    t0: number
+    t1: number
+  }
+  const recs: Rec[] = []
+  entities.forEach((e, idx) => {
+    if (e.type !== 'LINE') return
+    let angle = Math.atan2(e.b.y - e.a.y, e.b.x - e.a.x)
+    if (angle < 0) angle += Math.PI
+    if (angle >= Math.PI - ANGLE_TOL / 2) angle -= Math.PI // keep near-horizontal lines together
+    recs.push({ idx, e, angle, rho: 0, t0: 0, t1: 0 })
+  })
+  // Replacement pieces per entity index; absent = keep as is.
+  const pieces = new Map<number, Line[]>()
+
+  recs.sort((p, q) => p.angle - q.angle)
+  for (let g0 = 0; g0 < recs.length; ) {
+    let g1 = g0 + 1
+    while (g1 < recs.length && recs[g1].angle - recs[g0].angle <= ANGLE_TOL) g1++
+    const group = recs.slice(g0, g1)
+    g0 = g1
+    if (group.length < 2) continue
+    const dx = Math.cos(group[0].angle)
+    const dy = Math.sin(group[0].angle)
+    for (const r of group) {
+      const ta = r.e.a.x * dx + r.e.a.y * dy
+      const tb = r.e.b.x * dx + r.e.b.y * dy
+      r.t0 = Math.min(ta, tb)
+      r.t1 = Math.max(ta, tb)
+      r.rho = ((r.e.a.y + r.e.b.y) * dx - (r.e.a.x + r.e.b.x) * dy) / 2
+    }
+    group.sort((p, q) => p.rho - q.rho)
+    for (let l0 = 0; l0 < group.length; ) {
+      let l1 = l0 + 1
+      while (l1 < group.length && group[l1].rho - group[l0].rho <= tol) l1++
+      const line = group.slice(l0, l1).sort((p, q) => p.idx - q.idx)
+      l0 = l1
+      // Intervals already cut along this line, kept sorted and disjoint.
+      let covered: [number, number][] = []
+      for (const r of line) {
+        let rest: [number, number][] = [[r.t0, r.t1]]
+        for (const [c0, c1] of covered) {
+          const next: [number, number][] = []
+          for (const [s0, s1] of rest) {
+            if (Math.min(s1, c1) - Math.max(s0, c0) <= tol) next.push([s0, s1])
+            else {
+              if (c0 - s0 > tol) next.push([s0, c0])
+              if (s1 - c1 > tol) next.push([c1, s1])
+            }
+          }
+          rest = next
+        }
+        if (rest.length !== 1 || rest[0][0] !== r.t0 || rest[0][1] !== r.t1) {
+          // Map the remaining stretches back onto the line's own endpoints.
+          const { a, b } = r.e
+          const ta = a.x * dx + a.y * dy
+          const tb = b.x * dx + b.y * dy
+          const at = (t: number): Pt => {
+            if (t === ta) return { x: a.x, y: a.y }
+            if (t === tb) return { x: b.x, y: b.y }
+            const k = (t - ta) / (tb - ta)
+            return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }
+          }
+          const [from, to] = ta <= tb ? [0, 1] : [1, 0]
+          pieces.set(
+            r.idx,
+            rest.map((s) => ({ type: 'LINE', layer: r.e.layer, a: at(s[from]), b: at(s[to]) }))
+          )
+        }
+        covered = [...covered, ...rest].sort((p, q) => p[0] - q[0])
+      }
+    }
+  }
+  if (pieces.size === 0) return entities
+  return entities.flatMap((e, idx) => pieces.get(idx) ?? [e])
 }

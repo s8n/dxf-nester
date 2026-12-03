@@ -22,9 +22,11 @@ drawing units of your DXF.
 ## Features
 
 - **Spacing between parts** — minimum clearance between adjacent parts. Set it to `0`
-  to let parts touch for common-line cutting; the optional **merge coincident cut
-  lines** switch then deduplicates shared edges in the exported DXF (export is exploded
-  to lines/arcs when enabled).
+  to let parts touch for common-line cutting: after nesting, parts are slid together
+  on their exact geometry so neighbouring edges really coincide (the nesting grid
+  alone leaves them up to a pixel apart). The optional **merge coincident cut lines**
+  switch then cuts every shared stretch only once in the exported DXF, including edges
+  that overlap only partly (export is exploded to lines/arcs when enabled).
 - **Part grouping switches**:
   - *Auto* — entities are chained into closed loops (endpoints joined within the join
     tolerance); a loop contained in another becomes a hole of that part, loops inside
@@ -114,6 +116,10 @@ its native tests) if you want nesting outside the browser.
 ## Limitations
 
 - 2D only; Z coordinates and 3D polylines are ignored/skipped.
-- Common-line placement at spacing 0 is approximate to the nesting resolution — check
-  the merged export before cutting.
+- At spacing 0, straight edges are brought into exact contact, but which edges end up
+  shared still depends on the nest — check the merged export before cutting. Slanted
+  and curved outlines can overlap by a fraction of a nesting pixel at spacing 0; use a
+  small spacing or a finer resolution if that matters.
+- Merging handles straight lines (full or partial overlap) and identical arcs/circles;
+  partly overlapping arcs are not trimmed.
 - No kerf compensation (apply it in CAM).

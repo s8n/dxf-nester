@@ -1,4 +1,5 @@
 import type { Pt } from '../geom'
+import { compactPlacements } from './compact'
 import { BitGrid, bandMask, collide, dilate, orInto, overlapCount, rasterize } from './raster'
 
 export interface NestPart {
@@ -499,26 +500,47 @@ export function runPassSpec(ctx: NestContext, spec: PassSpec, onProgress?: Progr
     usedH: s.usedHU + margin,
     placed: s.placed,
   }))
-  let stockArea = 0
+  const stockArea = sheetStockArea(ctx, sheetInfos)
   let usedArea = 0
-  for (const s of sheetInfos) {
-    stockArea += sheetH != null ? sheetW * sheetH : (opts.sheetWidth != null ? sheetW : s.usedW) * s.usedH
-    usedArea += s.usedW * s.usedH
-  }
+  for (const s of sheetInfos) usedArea += s.usedW * s.usedH
   return { placements, sheets: sheetInfos, placedArea, stockArea, usedArea, failures: [...failures] }
 }
 
-/** Build the final NestResult from the winning pass. */
+/**
+ * Build the final NestResult from the winning pass. Zero-gap nests are
+ * compacted on the exact part geometry first (see compact.ts): the grid leaves
+ * neighbours up to a pixel apart, and gap 0 means they should really touch.
+ */
 export function finalizeNest(ctx: NestContext, best: PassResult): NestResult {
+  let { placements, sheets, stockArea } = best
+  if (ctx.opts.gap <= 0 && placements.length > 0) {
+    const compact = compactPlacements(ctx.instances, placements, ctx.margin)
+    placements = compact.placements
+    sheets = sheets.map((s, i) => ({
+      usedW: compact.extents[i].maxX + ctx.margin,
+      usedH: compact.extents[i].maxY + ctx.margin,
+      placed: s.placed,
+    }))
+    stockArea = sheetStockArea(ctx, sheets)
+  }
   return {
-    placements: best.placements,
-    sheets: best.sheets,
+    placements,
+    sheets,
     sheetW: ctx.sheetW,
     sheetH: ctx.sheetH ?? null,
     resolution: ctx.res,
-    utilization: best.stockArea > 0 ? best.placedArea / best.stockArea : 0,
+    utilization: stockArea > 0 ? best.placedArea / stockArea : 0,
     failures: best.failures,
   }
+}
+
+/** Stock consumed: whole sheets when the size is fixed, else the used extent. */
+function sheetStockArea(ctx: NestContext, sheets: SheetInfo[]): number {
+  let area = 0
+  for (const s of sheets) {
+    area += ctx.sheetH != null ? ctx.sheetW * ctx.sheetH : (ctx.opts.sheetWidth != null ? ctx.sheetW : s.usedW) * s.usedH
+  }
+  return area
 }
 
 /** Sequential driver: plan, run every pass in order, keep the best, finalize.

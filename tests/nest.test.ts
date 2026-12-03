@@ -9,6 +9,7 @@ import {
   runPassSpec,
 } from '../src/nest/nester'
 import type { NestPart, Placement } from '../src/nest/nester'
+import { compactPlacements } from '../src/nest/compact'
 import { BitGrid, bandMask, collide, overlapCount } from '../src/nest/raster'
 import type { Pt } from '../src/geom'
 
@@ -392,5 +393,89 @@ describe('nest', () => {
     const b = placedBBox(parts[0], res.placements[0])
     expect(b.minX).toBeGreaterThanOrEqual(5 - 0.6)
     expect(b.minY).toBeGreaterThanOrEqual(5 - 0.6)
+  })
+
+  it('compacts zero-gap nests so neighbours touch exactly', () => {
+    // 37.3 x 21.7 never lands on the 0.5 grid, so the raster nest leaves gaps.
+    const parts = [rectPart(1, 37.3, 21.7, 12)]
+    const opts = { ...baseOpts, gap: 0, resolution: 0.5, sheetWidth: 160, rotationStep: 0 }
+    const ctx = createNestContext(parts, opts)!
+    const best = runPassSpec(ctx, planStage1(ctx)[0])
+    const rawXs = [...new Set(best.placements.map((p) => p.tx))].sort((a, b) => a - b)
+    expect(rawXs[1] - rawXs[0]).toBeGreaterThan(37.3 + 0.1) // the grid gap being fixed
+
+    const res = finalizeNest(ctx, best)
+    const boxes = res.placements.map((pl) => placedBBox(parts[0], pl))
+    // A 4 x 3 block: every part sits exactly on a multiple of its own size.
+    for (const b of boxes) {
+      expect(b.minX / 37.3).toBeCloseTo(Math.round(b.minX / 37.3), 9)
+      expect(b.minY / 21.7).toBeCloseTo(Math.round(b.minY / 21.7), 9)
+    }
+    expect(new Set(boxes.map((b) => `${Math.round(b.minX / 37.3)},${Math.round(b.minY / 21.7)}`)).size).toBe(12)
+    expect(res.sheets[0].usedW).toBeCloseTo(4 * 37.3, 9)
+    expect(res.sheets[0].usedH).toBeCloseTo(3 * 21.7, 9)
+    expect(res.utilization).toBeCloseTo((12 * 37.3 * 21.7) / (160 * 3 * 21.7), 9)
+  })
+
+  it('compaction keeps the margin, slides along walls and seats parts in holes', () => {
+    // A frame with a 60 x 40 window, a bar, and a block with no room left on the
+    // sheet floor, so it goes into the window.
+    const frame: NestPart = {
+      id: 1,
+      rings: [
+        [{ x: 0, y: 0 }, { x: 80.3, y: 0 }, { x: 80.3, y: 60.3 }, { x: 0, y: 60.3 }],
+        [{ x: 10.15, y: 10.15 }, { x: 70.15, y: 10.15 }, { x: 70.15, y: 50.15 }, { x: 10.15, y: 50.15 }],
+      ],
+      opens: [],
+      width: 80.3,
+      height: 60.3,
+      area: 80.3 * 60.3 - 60 * 40,
+      count: 1,
+    }
+    const parts = [frame, rectPart(2, 30.3, 20.3, 1), rectPart(3, 40.3, 60.3, 1)]
+    const res = nest(parts, { ...baseOpts, gap: 0, margin: 5, resolution: 0.5, sheetWidth: 135, rotationStep: 0 })
+    const box = (id: number) => placedBBox(parts[id - 1], res.placements.find((p) => p.partId === id)!)
+    expect(box(1).minX).toBeCloseTo(5, 9)
+    expect(box(1).minY).toBeCloseTo(5, 9)
+    // The block sits in the window's bottom-left corner, touching both walls.
+    expect(box(2).minX).toBeCloseTo(5 + 10.15, 9)
+    expect(box(2).minY).toBeCloseTo(5 + 10.15, 9)
+    // The bar slid down the frame's outer wall to the margin and touches it.
+    expect(box(3).minX).toBeCloseTo(5 + 80.3, 9)
+    expect(box(3).minY).toBeCloseTo(5, 9)
+  })
+
+  it('compaction brings slanted edges into full contact', () => {
+    const tri = (id: number): NestPart => ({
+      id,
+      rings: [[{ x: 0, y: 0 }, { x: 40.7, y: 0 }, { x: 0, y: 30.2 }]],
+      opens: [],
+      width: 40.7,
+      height: 30.2,
+      area: (40.7 * 30.2) / 2,
+      count: 1,
+    })
+    const a = tri(1)
+    const b = tri(2)
+    // b is a turned half a turn, placed a little up and right of where it would complete the rectangle.
+    const out = compactPlacements([a, b], [
+      { partId: 1, sheet: 0, theta: 0, mirror: false, tx: 0, ty: 0 },
+      { partId: 2, sheet: 0, theta: Math.PI, mirror: false, tx: 42, ty: 31 },
+    ], 0)
+    // b drops to the floor, then slides left until the hypotenuses coincide:
+    // together the two halves form the exact 40.7 x 30.2 rectangle.
+    expect(out.placements[1].tx).toBeCloseTo(40.7, 9)
+    expect(out.placements[1].ty).toBeCloseTo(30.2, 9)
+    expect(out.extents[0].maxX).toBeCloseTo(40.7, 9)
+    expect(out.extents[0].maxY).toBeCloseTo(30.2, 9)
+    expect(out.placements[0]).toMatchObject({ tx: 0, ty: 0 })
+  })
+
+  it('leaves nests with a gap untouched', () => {
+    const parts = [rectPart(1, 37.3, 21.7, 6)]
+    const opts = { ...baseOpts, gap: 1, sheetWidth: 160, rotationStep: 0 }
+    const ctx = createNestContext(parts, opts)!
+    const best = runPassSpec(ctx, planStage1(ctx)[0])
+    expect(finalizeNest(ctx, best).placements).toEqual(best.placements)
   })
 })
