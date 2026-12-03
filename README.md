@@ -21,10 +21,10 @@ drawing units of your DXF.
 
 ## Features
 
-- **Spacing between parts** — minimum clearance between adjacent parts. Set it to `0`
-  to let parts touch for common-line cutting: after nesting, parts are slid together
-  on their exact geometry so neighbouring edges really coincide (the nesting grid
-  alone leaves them up to a pixel apart). The optional **merge coincident cut lines**
+- **Spacing between parts** — minimum clearance between adjacent parts. After nesting,
+  parts are slid together on their exact geometry until neighbours are exactly that
+  far apart (the nesting grid alone leaves up to a cell of extra slack). Set it to `0`
+  to let parts touch for common-line cutting: neighbouring edges then really coincide. The optional **merge coincident cut lines**
   switch then cuts every shared stretch only once in the exported DXF, including edges
   that overlap only partly (export is exploded to lines/arcs when enabled).
 - **Part grouping switches**:
@@ -89,8 +89,8 @@ Positions are searched on a grid, the **nesting resolution** (auto-chosen from s
 and part sizes, overridable under *Advanced*). Each part is rasterized into exactly the
 cells it reaches into, so parts never overlap and never sit closer than the spacing,
 and parts that exactly fill the sheet (four 300-wide parts on a 1200 sheet) fit; parts
-that are not a whole number of cells wide can leave up to a cell of slack between
-them. Finer resolution nests tighter but takes longer. This is a heuristic packer — it aims
+that are not a whole number of cells wide are placed with up to a cell of slack between
+them, which a final pass on the exact geometry then closes. Finer resolution nests tighter but takes longer. This is a heuristic packer — it aims
 for a very good nest quickly, not a provably optimal one.
 
 ## The Rust core

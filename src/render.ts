@@ -50,7 +50,11 @@ export class CanvasView {
       ly = e.clientY
       this.request()
     })
-    canvas.addEventListener('pointerup', () => (dragging = false))
+    // A drag also ends when the browser takes the pointer away (touch scroll,
+    // a system gesture, losing capture), not only on a clean release.
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+      canvas.addEventListener(type, () => (dragging = false))
+    }
     canvas.addEventListener(
       'wheel',
       (e) => {

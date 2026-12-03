@@ -474,7 +474,7 @@ async function orchestrateNest(
       if (state.pool !== pool) return
       for (const pass of r2) if (betterPass(pass, best)) best = pass
     }
-    finishNest(finalizeNest(ctx, best), performance.now() - t0)
+    finishNest(finalizeNest(ctx, best), performance.now() - t0, ctx.opts.resolution)
   } catch (err) {
     if (state.pool !== pool) return
     message(`Nesting failed: ${err instanceof Error ? err.message : String(err)}`, 'error')
@@ -533,11 +533,14 @@ function stopPool(): void {
   els.nestBtn.disabled = state.parts.length === 0
 }
 
-function finishNest(result: NestResult, elapsedMs: number): void {
+function finishNest(result: NestResult, elapsedMs: number, askedResolution: number | null): void {
   stopPool()
   state.result = result
   syncUi()
   showStats(result, elapsedMs)
+  if (askedResolution != null && result.resolution > askedResolution * 1.000001) {
+    message(`Resolution ${askedResolution} is too fine for this sheet; used ${result.resolution.toFixed(3)} u/px instead.`, 'warn')
+  }
   if (result.failures.length) {
     const names = result.failures
       .map((id) => state.parts.find((p) => p.id === id)?.name ?? `#${id}`)

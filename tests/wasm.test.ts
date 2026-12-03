@@ -178,5 +178,7 @@ describe('wasm engine equivalence', () => {
     for (const gap of [0, 1.3]) {
       compareEngines(parts, { gap, margin: 3, resolution: 0.37, sheetWidth: 150, sheetHeight: 121.7, rotationStep: 30, mirror: true })
     }
+    // A resolution finer than the grid cap: both engines must clamp it the same way.
+    compareEngines([rectPart(5, 30, 15, 6)], { gap: 0.2, margin: 0, resolution: 0.001, sheetWidth: 150, sheetHeight: 400, rotationStep: 90, mirror: false })
   }, 240_000)
 })

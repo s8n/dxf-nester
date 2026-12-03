@@ -162,7 +162,36 @@ function audit(parts: NestPart[], placements: Placement[]): { overlaps: number; 
   return { overlaps, touching }
 }
 
-describe('zero-gap compaction', () => {
+/** Smallest distance between any two parts on the same sheet, and how many pairs sit within `near` of `gap`. */
+function clearance(parts: NestPart[], placements: Placement[], gap: number, near: number): { min: number; atGap: number } {
+  const byId = new Map(parts.map((p) => [p.id, p]))
+  const shapes = placements.map((pl) => placed(byId.get(pl.partId)!, pl))
+  const boxes = shapes.map((s) => {
+    const xs = s.pts.map((p) => p.x)
+    const ys = s.pts.map((p) => p.y)
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]
+  })
+  let min = Infinity
+  let atGap = 0
+  for (let i = 0; i < shapes.length; i++) {
+    for (let j = i + 1; j < shapes.length; j++) {
+      if (placements[i].sheet !== placements[j].sheet) continue
+      const p = boxes[i]
+      const q = boxes[j]
+      const reach = gap + 1
+      if (p[0] > q[2] + reach || q[0] > p[2] + reach || p[1] > q[3] + reach || q[1] > p[3] + reach) continue
+      // Outlines that do not cross are closest at a vertex of one of them.
+      let d = Infinity
+      for (const pt of shapes[i].pts) d = Math.min(d, distance(pt, shapes[j].segs))
+      for (const pt of shapes[j].pts) d = Math.min(d, distance(pt, shapes[i].segs))
+      min = Math.min(min, d)
+      if (Math.abs(d - gap) < near) atGap++
+    }
+  }
+  return { min, atGap }
+}
+
+describe('compaction', () => {
   it('brings random nests into contact without creating overlaps', () => {
     let touchingBefore = 0
     let touchingAfter = 0
@@ -212,6 +241,46 @@ describe('zero-gap compaction', () => {
     // On the grid only parts that happen to be pixel-aligned touch; after
     // compaction nearly every part touches something.
     expect(touchingAfter).toBeGreaterThan(3 * touchingBefore)
+  }, 120_000)
+
+  it('brings random nests with a gap to exactly that gap, never closer', () => {
+    let atGapBefore = 0
+    let atGapAfter = 0
+    let pairs = 0
+    for (let trial = 0; trial < 30; trial++) {
+      seed = trial * 104729 + 7
+      const parts = randomParts()
+      const gap = [1.3, 4, 0.45][trial % 3]
+      const opts = {
+        gap,
+        margin: trial % 2 ? 5 : 0,
+        resolution: trial % 2 ? 0.5 : 0.37,
+        sheetWidth: trial % 3 ? 400 : 650,
+        sheetHeight: trial % 3 === 2 ? 300 : null,
+        rotationStep: [0, 90, 45, 30][trial % 4],
+        mirror: trial % 5 === 0,
+      }
+      const ctx = createNestContext(parts, opts)!
+      const best = runPassSpec(ctx, planStage1(ctx)[0])
+      const res = finalizeNest(ctx, best)
+      const before = clearance(parts, best.placements, gap, 1e-6)
+      const after = clearance(parts, res.placements, gap, 1e-6)
+      expect(before.min, `trial ${trial}: raster nest closer than the gap`).toBeGreaterThanOrEqual(gap - 1e-6)
+      expect(after.min, `trial ${trial}: compacted nest closer than the gap`).toBeGreaterThanOrEqual(gap - 1e-6)
+      expect(audit(parts, res.placements).overlaps, `trial ${trial}`).toBe(0)
+      atGapBefore += before.atGap
+      atGapAfter += after.atGap
+      pairs += res.placements.length
+
+      let drift = -Infinity
+      res.placements.forEach((pl, i) => {
+        drift = Math.max(drift, pl.tx - best.placements[i].tx, pl.ty - best.placements[i].ty)
+      })
+      expect(drift, `trial ${trial}: moved up or right`).toBeLessThanOrEqual(0)
+    }
+    // On the grid hardly any pair sits at exactly the gap; afterwards most parts have a neighbour that does.
+    expect(atGapAfter).toBeGreaterThan(10 * Math.max(atGapBefore, 1))
+    expect(atGapAfter).toBeGreaterThan(pairs)
   }, 120_000)
 
   it('lets a frame slide off a part resting against its inner wall', () => {

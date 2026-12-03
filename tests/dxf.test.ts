@@ -119,6 +119,29 @@ describe('dxf parser', () => {
     expect(line.b.y).toBeCloseTo(7)
   })
 
+  it('drops entities with invalid numbers or no geometry, and says so', () => {
+    const { entities, warnings } = parseDxf(
+      dxfOf([
+        '0', 'LINE', '8', '0', '10', 'abc', '20', '0', '11', '5', '21', '5',
+        '0', 'CIRCLE', '8', '0', '10', '1', '20', '1', '40', 'NaN',
+        '0', 'LINE', '8', '0', '10', '0', '20', '0', '11', '5', '21', '5',
+        // A spline given only by fit points (11/21): nothing to evaluate.
+        '0', 'SPLINE', '8', '0', '70', '8', '71', '3', '11', '0', '21', '0', '11', '5', '21', '5', '11', '9', '21', '0',
+        '0', 'LINE', '8', '0', '10', '0', '20', '0',
+        '0', 'TEXT', '8', '0', '10', '0', '20', '0', '1', 'hello',
+        '0', 'POINT', '8', '0', '10', '0', '20', '0',
+      ])
+    )
+    expect(entities).toHaveLength(1)
+    expect(warnings).toEqual([
+      'Skipped 1× unsupported entity TEXT',
+      'Skipped 1× SPLINE without usable 2D geometry (missing data, 3D, mesh or fit-point-only)',
+      'Skipped 1× LINE without usable 2D geometry (missing data, 3D, mesh or fit-point-only)',
+      'Skipped 1× LINE with invalid numbers',
+      'Skipped 1× CIRCLE with invalid numbers',
+    ])
+  })
+
   it('roundtrips through the writer', () => {
     const entities: Entity[] = [
       { type: 'LINE', layer: 'a', a: { x: 0, y: 0 }, b: { x: 5, y: 5 } },

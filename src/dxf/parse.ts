@@ -40,7 +40,7 @@ export function parseDxf(text: string): ParseResult {
   const warnings: string[] = []
   const blocks = new Map<string, Block>()
   const top: ParsedEntity[] = []
-  const skipped = new Map<string, number>()
+  const skipped: Skipped = { unsupported: new Map(), unreadable: new Map(), invalid: new Map() }
 
   let i = 0
   const n = pairs.length
@@ -60,12 +60,36 @@ export function parseDxf(text: string): ParseResult {
     i++
   }
 
-  for (const [type, count] of skipped) warnings.push(`Skipped ${count}× unsupported entity ${type}`)
+  for (const [type, count] of skipped.unsupported) warnings.push(`Skipped ${count}× unsupported entity ${type}`)
+  for (const [type, count] of skipped.unreadable) {
+    warnings.push(`Skipped ${count}× ${type} without usable 2D geometry (missing data, 3D, mesh or fit-point-only)`)
+  }
+  for (const [type, count] of skipped.invalid) warnings.push(`Skipped ${count}× ${type} with invalid numbers`)
 
   const out: Entity[] = []
   expandInto(out, top, blocks, 0, warnings)
   if (out.length === 0) warnings.push('No usable entities found (supported: LINE, ARC, CIRCLE, LWPOLYLINE, POLYLINE, ELLIPSE, SPLINE, INSERT)')
   return { entities: out, warnings }
+}
+
+/** Entities left out of the result, counted per type for the warnings. */
+interface Skipped {
+  /** Entity types this parser does not handle. */
+  unsupported: Map<string, number>
+  /** Supported types that yielded no geometry. */
+  unreadable: Map<string, number>
+  /** Entities with a coordinate, radius, angle or scale that is not a finite number. */
+  invalid: Map<string, number>
+}
+
+const bump = (m: Map<string, number>, type: string): void => void m.set(type, (m.get(type) ?? 0) + 1)
+
+/** True if every number anywhere in the value is finite. */
+function allFinite(v: unknown): boolean {
+  if (typeof v === 'number') return Number.isFinite(v)
+  if (Array.isArray(v)) return v.every(allFinite)
+  if (v && typeof v === 'object') return Object.values(v).every(allFinite)
+  return true
 }
 
 function tokenize(text: string): Pair[] {
@@ -79,7 +103,7 @@ function tokenize(text: string): Pair[] {
   return pairs
 }
 
-function parseBlocks(pairs: Pair[], i: number, blocks: Map<string, Block>, skipped: Map<string, number>): number {
+function parseBlocks(pairs: Pair[], i: number, blocks: Map<string, Block>, skipped: Skipped): number {
   const n = pairs.length
   while (i < n && !(pairs[i].code === 0 && pairs[i].value === 'ENDSEC')) {
     if (pairs[i].code === 0 && pairs[i].value === 'BLOCK') {
@@ -103,7 +127,7 @@ function parseBlocks(pairs: Pair[], i: number, blocks: Map<string, Block>, skipp
 }
 
 /** Parses entities until pairs[i] is (0, terminator). Returns index of the terminator. */
-function parseEntityList(pairs: Pair[], i: number, terminator: string, out: ParsedEntity[], skipped: Map<string, number>): number {
+function parseEntityList(pairs: Pair[], i: number, terminator: string, out: ParsedEntity[], skipped: Skipped): number {
   const n = pairs.length
   while (i < n) {
     const p = pairs[i]
@@ -119,6 +143,7 @@ function parseEntityList(pairs: Pair[], i: number, terminator: string, out: Pars
     while (end < n && pairs[end].code !== 0) end++
     let next = end
     let entity: ParsedEntity | null = null
+    let supported = true
     switch (type) {
       case 'LINE':
         entity = parseLine(pairs, start, end)
@@ -150,11 +175,20 @@ function parseEntityList(pairs: Pair[], i: number, terminator: string, out: Pars
       case 'POINT':
       case 'VERTEX':
       case 'SEQEND':
-        break // silently ignore
+        supported = false // silently ignore
+        break
       default:
-        skipped.set(type, (skipped.get(type) ?? 0) + 1)
+        supported = false
+        bump(skipped.unsupported, type)
     }
-    if (entity) out.push(applyOcs(entity, pairs, start, end))
+    if (entity && !allFinite(entity)) {
+      // A NaN coordinate would poison bounding boxes and rasterization downstream.
+      bump(skipped.invalid, type)
+    } else if (entity) {
+      out.push(applyOcs(entity, pairs, start, end))
+    } else if (supported) {
+      bump(skipped.unreadable, type)
+    }
     i = next
   }
   return i

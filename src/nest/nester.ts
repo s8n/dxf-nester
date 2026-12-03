@@ -94,6 +94,9 @@ interface Sheet {
   placed: number
 }
 
+/** Most grid cells along either side of the sheet (see createNestContext). */
+export const MAX_GRID = 8000
+
 export type ProgressFn = (done: number, total: number) => void
 
 /** Empty bbox space inside a part (pockets, concavities, holes) other parts could nest into. */
@@ -198,7 +201,9 @@ export function createNestContext(parts: NestPart[], opts: NestOptions): NestCon
   const innerHU = sheetH != null ? Math.max(sheetH - 2 * margin, 1e-6) : null
 
   let res = opts.resolution ?? autoResolution(innerWU, minPartDim)
-  res = Math.max(res, 1e-4)
+  // Cap the grid at MAX_GRID cells along the sheet: a much finer resolution than
+  // that only buys memory use and run time (and can hang the page outright).
+  res = Math.max(res, 1e-4, innerWU / MAX_GRID, (innerHU ?? 0) / MAX_GRID)
   const scale = 1 / res
 
   // Fits are decided on exact pixel extents (see findFit), so a part as wide as
@@ -517,14 +522,14 @@ export function runPassSpec(ctx: NestContext, spec: PassSpec, onProgress?: Progr
 }
 
 /**
- * Build the final NestResult from the winning pass. Zero-gap nests are
- * compacted on the exact part geometry first (see compact.ts): the grid leaves
- * neighbours up to a pixel apart, and gap 0 means they should really touch.
+ * Build the final NestResult from the winning pass, compacted on the exact
+ * part geometry first (see compact.ts): the grid leaves neighbours up to a
+ * pixel further apart than the spacing asks for.
  */
 export function finalizeNest(ctx: NestContext, best: PassResult): NestResult {
   let { placements, sheets, stockArea } = best
-  if (ctx.opts.gap <= 0 && placements.length > 0) {
-    const compact = compactPlacements(ctx.instances, placements, ctx.margin)
+  if (placements.length > 0) {
+    const compact = compactPlacements(ctx.instances, placements, ctx.margin, Math.max(0, ctx.opts.gap))
     placements = compact.placements
     sheets = sheets.map((s, i) => ({
       usedW: compact.extents[i].maxX + ctx.margin,

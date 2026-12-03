@@ -86,6 +86,9 @@ pub struct PassResult {
     pub failures: Vec<i32>,
 }
 
+/// Most grid cells along either side of the sheet (MAX_GRID in nester.ts).
+const MAX_GRID: f64 = 8000.0;
+
 struct Mask {
     grid: BitGrid,
     w: usize,
@@ -192,7 +195,8 @@ impl NestContext {
         let inner_h_u = sheet_h.map(|h| (h - 2.0 * margin).max(1e-6));
 
         let mut res = opts.resolution.unwrap_or_else(|| auto_resolution(inner_w_u, min_part_dim));
-        res = res.max(1e-4);
+        // Cap the grid at MAX_GRID cells along the sheet (see nester.ts).
+        res = res.max(1e-4).max(inner_w_u / MAX_GRID).max(inner_h_u.unwrap_or(0.0) / MAX_GRID);
         let scale = 1.0 / res;
 
         // Fits are decided on exact pixel extents (see find_fit).

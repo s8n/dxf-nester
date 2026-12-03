@@ -501,12 +501,49 @@ describe('nest', () => {
     expect(out.placements[0]).toMatchObject({ tx: 0, ty: 0 })
   })
 
-  it('leaves nests with a gap untouched', () => {
-    const parts = [rectPart(1, 37.3, 21.7, 6)]
-    const opts = { ...baseOpts, gap: 1, sheetWidth: 160, rotationStep: 0 }
+  it('compacts nests with a gap to exactly that gap', () => {
+    // 37.3 x 21.7 with a 1.3 gap never lands on the 0.5 grid.
+    const parts = [rectPart(1, 37.3, 21.7, 12)]
+    const opts = { ...baseOpts, gap: 1.3, resolution: 0.5, sheetWidth: 160, rotationStep: 0 }
     const ctx = createNestContext(parts, opts)!
     const best = runPassSpec(ctx, planStage1(ctx)[0])
-    expect(finalizeNest(ctx, best).placements).toEqual(best.placements)
+    const rawXs = [...new Set(best.placements.map((p) => p.tx))].sort((a, b) => a - b)
+    expect(rawXs[1] - rawXs[0]).toBeGreaterThan(37.3 + 1.3 + 0.1) // grid slack on top of the gap
+
+    const res = finalizeNest(ctx, best)
+    const boxes = res.placements.map((pl) => placedBBox(parts[0], pl))
+    // A 4 x 3 block on an exact (size + gap) pitch.
+    for (const b of boxes) {
+      expect(b.minX / 38.6).toBeCloseTo(Math.round(b.minX / 38.6), 6)
+      expect(b.minY / 23).toBeCloseTo(Math.round(b.minY / 23), 6)
+    }
+    expect(new Set(boxes.map((b) => `${Math.round(b.minX / 38.6)},${Math.round(b.minY / 23)}`)).size).toBe(12)
+    expect(res.sheets[0].usedW).toBeCloseTo(4 * 37.3 + 3 * 1.3, 6)
+    expect(res.sheets[0].usedH).toBeCloseTo(3 * 21.7 + 2 * 1.3, 6)
+  })
+
+  it('keeps the gap around corners, measured as true distance', () => {
+    // b sits up and to the right of a: it drops to the floor, then slides left
+    // until it is 2 from a's right edge.
+    const a = rectPart(1, 20, 10)
+    const b = rectPart(2, 20, 10)
+    let out = compactPlacements([a, b], [
+      { partId: 1, sheet: 0, theta: 0, mirror: false, tx: 0, ty: 0 },
+      { partId: 2, sheet: 0, theta: 0, mirror: false, tx: 30, ty: 15 },
+    ], 0, 2)
+    expect(out.placements[1].tx).toBeCloseTo(22, 6)
+    expect(out.placements[1].ty).toBeCloseTo(0, 6)
+    // A block on a ledge (c) keeps b from dropping: b comes down onto c's
+    // corner and stops when that corner is 2 away diagonally, not 2 in x or y.
+    const c = rectPart(3, 10, 10)
+    out = compactPlacements([c, b], [
+      { partId: 3, sheet: 0, theta: 0, mirror: false, tx: 0, ty: 0 },
+      { partId: 2, sheet: 0, theta: 0, mirror: false, tx: 11.2, ty: 30 },
+    ], 0, 2)
+    // Down: b's lower-left corner is 1.2 right of c's upper-right corner, so it stops sqrt(4 - 1.44) = 1.6 above it.
+    // Left: then it cannot move left at all (it would cut the corner), and stays.
+    expect(out.placements[1].tx).toBeCloseTo(11.2, 6)
+    expect(out.placements[1].ty).toBeCloseTo(11.6, 6)
   })
 
   it('tiles parts that exactly fill the sheet', () => {
@@ -529,5 +566,22 @@ describe('nest', () => {
     // ...but not one that is larger by a hair.
     expect(tile(1200.01, 100, 1, 0).failures).toHaveLength(1)
     expect(tile(100, 600.01, 1, 0).failures).toHaveLength(1)
+  })
+
+  it('caps a resolution too fine for the sheet', () => {
+    const parts = [rectPart(1, 300, 100, 3)]
+    const ctx = createNestContext(parts, { ...baseOpts, gap: 0, resolution: 0.001, sheetWidth: 1200, sheetHeight: 2400 })!
+    expect(ctx.res).toBeCloseTo(2400 / 8000, 12)
+    const res = nest(parts, { ...baseOpts, gap: 0, resolution: 0.001, sheetWidth: 1200, sheetHeight: 2400 })
+    expect(res.placements).toHaveLength(3)
+    expect(res.resolution).toBeCloseTo(0.3, 12)
+    // A sensible request is left alone.
+    expect(createNestContext(parts, { ...baseOpts, resolution: 0.5, sheetWidth: 1200, sheetHeight: 600 })!.res).toBe(0.5)
+  })
+
+  it('survives a part with a NaN coordinate', () => {
+    const bad: NestPart = { id: 2, rings: [[{ x: 0, y: 0 }, { x: NaN, y: 0 }, { x: 10, y: 10 }]], opens: [], width: 10, height: 10, area: 50, count: 1 }
+    const res = nest([rectPart(1, 20, 10, 2), bad], { ...baseOpts, sheetWidth: 100 })
+    expect(res.placements.filter((p) => p.partId === 1)).toHaveLength(2)
   })
 })
