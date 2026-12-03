@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# A newer push to the same branch makes the older run pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: Typecheck, test, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      # Runs against the committed nest-core/pkg, including the check that the
+      # wasm engine and the TypeScript engine agree (tests/wasm.test.ts).
+      - run: npm test
+      - run: npm run build
+
+  wasm:
+    name: Rust core, wasm in sync with source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Rust tests
+        run: cargo test --manifest-path nest-core/Cargo.toml
+      - name: wasm-bindgen version from Cargo.lock
+        id: bindgen
+        run: |
+          version=$(grep -A1 '^name = "wasm-bindgen"$' nest-core/Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: bindgen-cache
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-${{ runner.os }}-${{ steps.bindgen.outputs.version }}
+      - name: Install wasm-bindgen-cli
+        if: steps.bindgen-cache.outputs.cache-hit != 'true'
+        run: cargo install wasm-bindgen-cli --version "${{ steps.bindgen.outputs.version }}" --locked
+      - run: rustup target add wasm32-unknown-unknown
+      # Rebuild the wasm from the Rust source and run the engine-equivalence
+      # tests against that build. The committed pkg is checked the same way in
+      # the other job, so together they catch a Rust change that was committed
+      # without rebuilding nest-core/pkg (the binary itself is not compared: it
+      # is not reproducible across compiler versions).
+      - run: npm run build:wasm
+      - run: npx vitest run tests/wasm.test.ts
