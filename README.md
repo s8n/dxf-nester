@@ -85,9 +85,12 @@ available for big parts instead of letting containers interlock with each other 
 A classic bottom-left pass runs as a safety net, and the best pass by parts placed,
 sheet count and stock consumed is kept.
 
-Accuracy is bounded by the **nesting resolution** (auto-chosen from sheet and part
-sizes, overridable under *Advanced*): placements are accurate to about one grid cell.
-Finer resolution nests tighter but takes longer. This is a heuristic packer — it aims
+Positions are searched on a grid, the **nesting resolution** (auto-chosen from sheet
+and part sizes, overridable under *Advanced*). Each part is rasterized into exactly the
+cells it reaches into, so parts never overlap and never sit closer than the spacing,
+and parts that exactly fill the sheet (four 300-wide parts on a 1200 sheet) fit; parts
+that are not a whole number of cells wide can leave up to a cell of slack between
+them. Finer resolution nests tighter but takes longer. This is a heuristic packer — it aims
 for a very good nest quickly, not a provably optimal one.
 
 ## The Rust core
@@ -117,9 +120,7 @@ its native tests) if you want nesting outside the browser.
 
 - 2D only; Z coordinates and 3D polylines are ignored/skipped.
 - At spacing 0, straight edges are brought into exact contact, but which edges end up
-  shared still depends on the nest — check the merged export before cutting. Slanted
-  and curved outlines can overlap by a fraction of a nesting pixel at spacing 0; use a
-  small spacing or a finer resolution if that matters.
+  shared still depends on the nest — check the merged export before cutting.
 - Merging handles straight lines (full or partial overlap) and identical arcs/circles;
   partly overlapping arcs are not trimmed.
 - No kerf compensation (apply it in CAM).

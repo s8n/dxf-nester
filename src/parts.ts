@@ -198,14 +198,36 @@ export function buildLoops(entities: Entity[], opts: BuildOptions): LoopSets {
     used: boolean
   }
   const edges: Edge[] = []
-  const nodeIds = new Map<string, number>()
-  let nodeCount = 0
+  // Endpoints within the join tolerance share a node. Nodes live in a grid of
+  // tolerance-sized cells and a lookup checks the neighbouring cells too, so two
+  // endpoints a hair apart join even when a cell boundary runs between them
+  // (plain rounding would split e.g. 0.125 and 0.12499999999999999).
   const tol = Math.max(opts.joinTol, 1e-9)
+  const nodes: Pt[] = []
+  const cells = new Map<string, number[]>()
   const nodeOf = (p: Pt): number => {
-    const key = `${Math.round(p.x / tol)},${Math.round(p.y / tol)}`
-    let id = nodeIds.get(key)
-    if (id === undefined) nodeIds.set(key, (id = nodeCount++))
-    return id
+    const cx = Math.floor(p.x / tol)
+    const cy = Math.floor(p.y / tol)
+    let best = -1
+    let bestDist = tol
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (const id of cells.get(`${cx + dx},${cy + dy}`) ?? []) {
+          const d = Math.hypot(nodes[id].x - p.x, nodes[id].y - p.y)
+          if (d <= bestDist) {
+            best = id
+            bestDist = d
+          }
+        }
+      }
+    }
+    if (best >= 0) return best
+    const key = `${cx},${cy}`
+    const cell = cells.get(key)
+    if (cell) cell.push(nodes.length)
+    else cells.set(key, [nodes.length])
+    nodes.push(p)
+    return nodes.length - 1
   }
 
   for (const e of entities) {

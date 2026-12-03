@@ -1,6 +1,6 @@
 import type { Pt } from '../geom'
 import { compactPlacements } from './compact'
-import { BitGrid, bandMask, collide, dilate, orInto, overlapCount, rasterize } from './raster'
+import { BitGrid, PX_EPS, bandMask, collide, dilate, orInto, overlapCount, rasterize } from './raster'
 
 export interface NestPart {
   id: number
@@ -60,6 +60,9 @@ interface Mask {
   grid: BitGrid
   w: number
   h: number
+  /** Exact extent in pixels (w and h are these rounded up). */
+  wPx: number
+  hPx: number
   offX: number
   offY: number
   wU: number
@@ -146,8 +149,11 @@ export interface NestContext {
   innerHU: number | null
   res: number
   scale: number
+  /** Grid columns covering the usable width (the last one may be partial). */
   innerW: number
-  innerH: number | null
+  /** Exact usable width / height in pixels. */
+  innerWPx: number
+  innerHPx: number | null
   gapPx: number
   pad: number
   padC: number
@@ -195,8 +201,11 @@ export function createNestContext(parts: NestPart[], opts: NestOptions): NestCon
   res = Math.max(res, 1e-4)
   const scale = 1 / res
 
-  const innerW = Math.max(1, Math.round(innerWU * scale))
-  const innerH = innerHU != null ? Math.max(1, Math.floor(innerHU * scale)) : null
+  // Fits are decided on exact pixel extents (see findFit), so a part as wide as
+  // the sheet still fits when the sheet is not a whole number of pixels.
+  const innerWPx = innerWU * scale
+  const innerHPx = innerHU != null ? innerHU * scale : null
+  const innerW = Math.max(1, Math.ceil(innerWPx - PX_EPS))
   // Round up so the pixel gap never undercuts the requested clearance.
   const gapPx = Math.max(0, Math.ceil(opts.gap * scale - 1e-9))
   const pad = gapPx
@@ -248,7 +257,8 @@ export function createNestContext(parts: NestPart[], opts: NestOptions): NestCon
     res,
     scale,
     innerW,
-    innerH,
+    innerWPx,
+    innerHPx,
     gapPx,
     pad,
     padC,
@@ -264,7 +274,7 @@ function getMask(ctx: NestContext, p: NestPart, rot: number, mir: boolean): Mask
   let m = ctx.maskCache.get(key)
   if (m !== undefined) return m
   m = buildMask(p, (rot * Math.PI) / 180, mir, ctx.scale)
-  if (m && (m.w > ctx.innerW || (ctx.innerH != null && m.h > ctx.innerH))) m = null
+  if (m && (m.wPx > ctx.innerWPx + PX_EPS || (ctx.innerHPx != null && m.hPx > ctx.innerHPx + PX_EPS))) m = null
   ctx.maskCache.set(key, m)
   return m
 }
@@ -332,7 +342,7 @@ export function betterPass(a: PassResult, b: PassResult): boolean {
 
 /** Run one greedy placement pass. Pure w.r.t. (ctx's parts+opts, spec). */
 export function runPassSpec(ctx: NestContext, spec: PassSpec, onProgress?: ProgressFn): PassResult {
-  const { innerW, innerH, gapPx, pad: PAD, padC: PADC, margin, res, mirrors, rotations, sheetW, sheetH, opts } = ctx
+  const { innerW, gapPx, pad: PAD, padC: PADC, margin, res, mirrors, rotations } = ctx
   const order = spec.order.map((i) => ctx.instances[i])
   const policy = spec.policy
   const assign = spec.assign
@@ -396,7 +406,7 @@ export function runPassSpec(ctx: NestContext, spec: PassSpec, onProgress?: Progr
       for (const rot of rotations) {
         const mask = getMask(ctx, p, rot, mir)
         if (!mask) continue
-        const pos = findFit(sheet, mask, innerW, innerH, PAD)
+        const pos = findFit(sheet, mask, ctx)
         if (!pos) continue
         if (policy === 'contact') {
           const c = contactAt(sheet, mask, pos.x, pos.y)
@@ -634,13 +644,15 @@ function buildMask(p: NestPart, theta: number, mirror: boolean, scale: number): 
   opens.forEach(shift)
   const wU = maxX - minX
   const hU = maxY - minY
-  const w = Math.max(1, Math.ceil(wU * scale) + 1)
-  const h = Math.max(1, Math.ceil(hU * scale) + 1)
+  const wPx = wU * scale
+  const hPx = hU * scale
+  const w = Math.max(1, Math.ceil(wPx - PX_EPS))
+  const h = Math.max(1, Math.ceil(hPx - PX_EPS))
   if (w * h > 64_000_000) return null // pathological resolution/part combination
   const grid = rasterize(rings, opens, scale, w, h)
   const st = Math.max(1, Math.min(8, Math.floor(Math.min(w, h) / 6)))
   const band = bandMask(grid, st)
-  return { grid, w, h, offX: minX, offY: minY, wU, hU, theta, mirror, dilated: null, st, band, dilatedC: null }
+  return { grid, w, h, wPx, hPx, offX: minX, offY: minY, wU, hU, theta, mirror, dilated: null, st, band, dilatedC: null }
 }
 
 /**
@@ -654,10 +666,12 @@ function buildMask(p: NestPart, theta: number, mirror: boolean, scale: number): 
  * latest. Resumes from the mask's previous fit on this sheet (see Sheet.fits).
  * Returns nest-space pixel coords, or null if the mask cannot fit (height limit).
  */
-function findFit(sheet: Sheet, mask: Mask, innerW: number, innerH: number | null, PAD: number): { x: number; y: number } | null {
-  const maxX = innerW - mask.w
+function findFit(sheet: Sheet, mask: Mask, ctx: NestContext): { x: number; y: number } | null {
+  const PAD = ctx.pad
+  // Positions are whole pixels, but the part's far edge is checked exactly.
+  const maxX = Math.min(ctx.innerW - mask.w, Math.floor(ctx.innerWPx - mask.wPx + PX_EPS))
   if (maxX < 0) return null
-  const yLimit = innerH != null ? innerH - mask.h : Infinity
+  const yLimit = ctx.innerHPx != null ? Math.floor(ctx.innerHPx - mask.hPx + PX_EPS) : Infinity
   if (yLimit < 0) return null
   const prev = sheet.fits.get(mask)
   if (prev === null) return null

@@ -162,4 +162,21 @@ describe('wasm engine equivalence', () => {
     expect(final.placements).toHaveLength(8)
     expect(final.sheets).toHaveLength(2)
   }, 240_000)
+
+  it('matches the TS engine on slanted, round and open outlines off the pixel grid', () => {
+    const round = Array.from({ length: 40 }, (_, k) => ({
+      x: 11.3 + 11.3 * Math.cos((k / 40) * 2 * Math.PI),
+      y: 11.3 + 11.3 * Math.sin((k / 40) * 2 * Math.PI),
+    }))
+    const parts: NestPart[] = [
+      { id: 1, rings: [[{ x: 0, y: 0 }, { x: 40.7, y: 0 }, { x: 13, y: 33.3 }]], opens: [], width: 40.7, height: 33.3, area: 677, count: 5 },
+      { id: 2, rings: [round], opens: [], width: 22.6, height: 22.6, area: 400, count: 6 },
+      { id: 3, rings: [], opens: [[{ x: 0, y: 30 }, { x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 30 }]], width: 50, height: 30, area: 375, count: 3 },
+      { id: 4, rings: [], opens: [[{ x: 0, y: 0 }, { x: 0, y: 47 }]], width: 0, height: 47, area: 1e-9, count: 4 },
+      rectPart(5, 30, 15, 6),
+    ]
+    for (const gap of [0, 1.3]) {
+      compareEngines(parts, { gap, margin: 3, resolution: 0.37, sheetWidth: 150, sheetHeight: 121.7, rotationStep: 30, mirror: true })
+    }
+  }, 240_000)
 })

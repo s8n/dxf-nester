@@ -10,7 +10,7 @@ import {
 } from '../src/nest/nester'
 import type { NestPart, Placement } from '../src/nest/nester'
 import { compactPlacements } from '../src/nest/compact'
-import { BitGrid, bandMask, collide, overlapCount } from '../src/nest/raster'
+import { BitGrid, bandMask, collide, overlapCount, rasterize } from '../src/nest/raster'
 import type { Pt } from '../src/geom'
 
 function rectPart(id: number, w: number, h: number, count = 1): NestPart {
@@ -56,6 +56,36 @@ const baseOpts = {
   rotationStep: 90,
   mirror: false,
 }
+
+describe('rasterize', () => {
+  it('gives a pixel-aligned shape exactly its own pixels', () => {
+    const grid = rasterize([[{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 2 }, { x: 0, y: 2 }]], [], 2, 10, 4)
+    expect(grid.popcount()).toBe(40)
+    // Float noise on an edge must not spill into another pixel column.
+    const noisy = rasterize([[{ x: 0, y: 0 }, { x: 4.5 + 1e-13, y: 0 }, { x: 4.5 + 1e-13, y: 2 }, { x: 0, y: 2 }]], [], 2, 10, 4)
+    expect(noisy.popcount()).toBe(36)
+  })
+
+  it('covers every point of slanted and open outlines', () => {
+    const ring = [{ x: 0, y: 0.3 }, { x: 9.7, y: 0 }, { x: 7.1, y: 6.9 }, { x: 2.2, y: 4.4 }]
+    const open = [{ x: 0.4, y: 6.9 }, { x: 9.7, y: 3.1 }]
+    for (const scale of [1, 1.7, 3.3]) {
+      const w = Math.ceil(9.7 * scale)
+      const h = Math.ceil(6.9 * scale)
+      const grid = rasterize([ring], [open], scale, w, h)
+      const segs = [...ring.map((a, i) => [a, ring[(i + 1) % ring.length]]), [open[0], open[1]]]
+      for (const [a, b] of segs) {
+        for (let k = 0; k <= 400; k++) {
+          const x = (a.x + ((b.x - a.x) * k) / 400) * scale
+          const y = (a.y + ((b.y - a.y) * k) / 400) * scale
+          // A point on a pixel boundary may belong to either neighbour.
+          const hit = [x - 1e-9, x + 1e-9].some((px) => [y - 1e-9, y + 1e-9].some((py) => grid.get(Math.floor(px), Math.floor(py)) === 1))
+          expect(hit, `scale ${scale}: (${x}, ${y}) not covered`).toBe(true)
+        }
+      }
+    }
+  })
+})
 
 describe('bandMask', () => {
   it('only rejects band positions where every row collides', () => {
@@ -477,5 +507,27 @@ describe('nest', () => {
     const ctx = createNestContext(parts, opts)!
     const best = runPassSpec(ctx, planStage1(ctx)[0])
     expect(finalizeNest(ctx, best).placements).toEqual(best.placements)
+  })
+
+  it('tiles parts that exactly fill the sheet', () => {
+    const tile = (w: number, h: number, count: number, gap: number, sheetW = 1200, sheetH = 600) =>
+      nest([rectPart(1, w, h, count)], { ...baseOpts, gap, resolution: null, sheetWidth: sheetW, sheetHeight: sheetH, rotationStep: 0 })
+    // Four 300-wide parts across 1200, six rows of 100 in 600: one full sheet.
+    let res = tile(300, 100, 24, 0)
+    expect(res.sheets).toHaveLength(1)
+    expect(res.placements).toHaveLength(24)
+    expect(res.utilization).toBeCloseTo(1, 9)
+    // With a 5 gap, 4 x 295 + 3 x 5 = 1200 still fits four across.
+    res = tile(295, 100, 8, 5)
+    expect(res.placements.filter((pl) => pl.ty === 0)).toHaveLength(4)
+    // A part the size of the sheet fits it, also when the sheet is not a whole number of pixels high.
+    for (const sheetH of [600, 650.3]) {
+      res = tile(1200, sheetH, 1, 0, 1200, sheetH)
+      expect(res.failures).toHaveLength(0)
+      expect(res.placements[0]).toMatchObject({ tx: 0, ty: 0 })
+    }
+    // ...but not one that is larger by a hair.
+    expect(tile(1200.01, 100, 1, 0).failures).toHaveLength(1)
+    expect(tile(100, 600.01, 1, 0).failures).toHaveLength(1)
   })
 })

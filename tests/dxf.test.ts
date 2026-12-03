@@ -61,6 +61,64 @@ describe('dxf parser', () => {
     expect(line.b.y).toBeCloseTo(70)
   })
 
+  it('keeps the fitted curve of a spline-fit POLYLINE and drops its control frame', () => {
+    const v = (x: number, y: number, flag: number) => ['0', 'VERTEX', '8', '0', '10', String(x), '20', String(y), '70', String(flag)]
+    const text = dxfOf([
+      '0', 'POLYLINE', '8', '0', '66', '1', '70', '5',
+      ...v(0, 0, 16), ...v(10, 0, 16), ...v(10, 10, 16), ...v(0, 10, 16),
+      ...v(1, 1, 8), ...v(5, 0.5, 8), ...v(9, 1, 8), ...v(9, 9, 8), ...v(1, 9, 8),
+      '0', 'SEQEND',
+    ])
+    const { entities } = parseDxf(text)
+    expect(entities).toHaveLength(1)
+    const pl = entities[0] as Extract<Entity, { type: 'POLYLINE' }>
+    expect(pl.closed).toBe(true)
+    expect(pl.verts.map((p) => [p.x, p.y])).toEqual([[1, 1], [5, 0.5], [9, 1], [9, 9], [1, 9]])
+  })
+
+  it('applies a flipped extrusion only to entities stored in object coordinates', () => {
+    const flip = ['210', '0', '220', '0', '230', '-1']
+    const { entities } = parseDxf(
+      dxfOf([
+        '0', 'LINE', '8', '0', '10', '1', '20', '2', '11', '5', '21', '2', ...flip,
+        '0', 'CIRCLE', '8', '0', '10', '3', '20', '4', '40', '1', ...flip,
+        '0', 'ARC', '8', '0', '10', '3', '20', '4', '40', '1', '50', '0', '51', '90', ...flip,
+        '0', 'ELLIPSE', '8', '0', '10', '3', '20', '4', '11', '2', '21', '0', '40', '0.5', '41', '0', '42', '1', ...flip,
+      ])
+    )
+    // LINE points are world coordinates: unchanged.
+    expect(entities[0]).toMatchObject({ a: { x: 1, y: 2 }, b: { x: 5, y: 2 } })
+    // CIRCLE / ARC live in the mirrored object system.
+    expect(entities[1]).toMatchObject({ center: { x: -3, y: 4 } })
+    const arc = entities[2] as Extract<Entity, { type: 'ARC' }>
+    expect(arc.center).toMatchObject({ x: -3, y: 4 })
+    expect(arc.start).toBeCloseTo(Math.PI / 2)
+    expect(arc.end).toBeCloseTo(Math.PI)
+    // ELLIPSE keeps its world centre and axis; only its direction reverses.
+    expect(entities[3]).toMatchObject({ center: { x: 3, y: 4 }, major: { x: 2, y: 0 }, start: -1, end: -0 })
+  })
+
+  it('mirrors an INSERT with a flipped extrusion', () => {
+    const text = [
+      '0', 'SECTION', '2', 'BLOCKS',
+      '0', 'BLOCK', '2', 'B', '10', '0', '20', '0',
+      '0', 'LINE', '8', '0', '10', '0', '20', '0', '11', '2', '21', '1',
+      '0', 'ENDBLK',
+      '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'ENTITIES',
+      '0', 'INSERT', '8', '0', '2', 'B', '10', '10', '20', '5', '50', '90', '210', '0', '220', '0', '230', '-1',
+      '0', 'ENDSEC', '0', 'EOF',
+    ].join('\n')
+    const { entities } = parseDxf(text)
+    expect(entities).toHaveLength(1)
+    // In object coordinates: (2,1) turned 90 degrees is (-1,2), plus (10,5) = (9,7); mirrored in X = (-9,7).
+    const line = entities[0] as Extract<Entity, { type: 'LINE' }>
+    expect(line.a.x).toBeCloseTo(-10)
+    expect(line.a.y).toBeCloseTo(5)
+    expect(line.b.x).toBeCloseTo(-9)
+    expect(line.b.y).toBeCloseTo(7)
+  })
+
   it('roundtrips through the writer', () => {
     const entities: Entity[] = [
       { type: 'LINE', layer: 'a', a: { x: 0, y: 0 }, b: { x: 5, y: 5 } },
@@ -102,6 +160,28 @@ describe('dxf parser', () => {
     })
     const { entities: back } = parseDxf(text)
     expect(back.filter((e) => e.type === 'LINE')).toHaveLength(2)
+  })
+
+  it('merge option only drops arcs and circles that really coincide', () => {
+    const deg = Math.PI / 180
+    const arc = (cx: number, r: number, a0: number, a1: number): Entity => ({
+      type: 'ARC', layer: 'a', center: { x: cx, y: 0 }, r, start: a0 * deg, end: a1 * deg,
+    })
+    const write = (entities: Entity[]) =>
+      parseDxf(
+        writeDxf([{ entities, origin: { x: 0, y: 0 }, theta: 0, mirror: false, t: { x: 0, y: 0 } }], {
+          mergeLines: true,
+          mergeTol: 0.05,
+          curveTol: 0.05,
+        })
+      ).entities
+    // Ends 0.7 apart along a radius-100 arc: different arcs, both kept.
+    expect(write([arc(0, 100, 0, 10), arc(0, 100, 0, 10.4)])).toHaveLength(2)
+    // The same arc with float noise, its centre sitting on a tolerance-cell boundary: one kept.
+    expect(write([arc(0.025, 100, 0, 10), arc(0.025 - 1e-12, 100, 360, 10 + 1e-9)])).toHaveLength(1)
+    // Circles: same centre and radius merge, a different radius does not.
+    const circle = (r: number): Entity => ({ type: 'CIRCLE', layer: 'a', center: { x: 0.025, y: 0.075 }, r })
+    expect(write([circle(5), circle(5 + 1e-12), circle(5.2)])).toHaveLength(2)
   })
 
   it('merge option trims the shared stretch of partially overlapping lines', () => {

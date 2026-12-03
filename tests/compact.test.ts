@@ -166,7 +166,7 @@ describe('zero-gap compaction', () => {
   it('brings random nests into contact without creating overlaps', () => {
     let touchingBefore = 0
     let touchingAfter = 0
-    for (let trial = 0; trial < 24; trial++) {
+    for (let trial = 0; trial < 40; trial++) {
       seed = trial * 7919 + 13
       const parts = randomParts()
       const opts = {
@@ -188,9 +188,9 @@ describe('zero-gap compaction', () => {
 
       const before = audit(parts, best.placements)
       const after = audit(parts, res.placements)
-      // The grid nest itself can overlap slanted outlines by a fraction of a
-      // pixel; compaction must not add to that.
-      expect(after.overlaps, `trial ${trial}`).toBeLessThanOrEqual(before.overlaps)
+      // The grid nest is conservative, so nothing overlaps before or after.
+      expect(before.overlaps, `trial ${trial}: raster nest overlaps`).toBe(0)
+      expect(after.overlaps, `trial ${trial}: compacted nest overlaps`).toBe(0)
       touchingBefore += before.touching
       touchingAfter += after.touching
 
@@ -209,8 +209,9 @@ describe('zero-gap compaction', () => {
       expect(low, `trial ${trial}: crossed the margin`).toBeGreaterThanOrEqual(opts.margin - TOL)
       expect(grown, `trial ${trial}: used area grew`).toBeLessThanOrEqual(TOL)
     }
-    // Nearly nothing touches on the grid; after compaction nearly every part touches something.
-    expect(touchingAfter).toBeGreaterThan(20 * Math.max(touchingBefore, 1))
+    // On the grid only parts that happen to be pixel-aligned touch; after
+    // compaction nearly every part touches something.
+    expect(touchingAfter).toBeGreaterThan(3 * touchingBefore)
   }, 120_000)
 
   it('lets a frame slide off a part resting against its inner wall', () => {

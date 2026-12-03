@@ -84,4 +84,23 @@ describe('part detection', () => {
     expect(parts).toHaveLength(1)
     expect(parts[0].opens).toHaveLength(1)
   })
+
+  it('joins endpoints that straddle a rounding boundary', () => {
+    // Corners at x = 0.125 / 10.125 sit exactly between two 0.01 buckets; float
+    // noise on one endpoint used to drop them into different ones.
+    const n = 1e-13
+    const parts = buildParts(
+      't',
+      [L(0.125, 0, 10.125, 0), L(10.125 - n, 0, 10.125, 5), L(10.125, 5, 0.125 - n, 5), L(0.125 - n, 5, 0.125 - n, 0)],
+      { ...opts, mode: 'auto' }
+    )
+    expect(parts).toHaveLength(1)
+    expect(parts[0].rings).toHaveLength(1)
+    expect(parts[0].opens).toHaveLength(0)
+  })
+
+  it('does not join endpoints further apart than the tolerance', () => {
+    const parts = buildParts('t', [L(0, 0, 10, 0), L(10.02, 0, 10.02, 10)], { ...opts, mode: 'auto' })
+    expect(parts).toHaveLength(2)
+  })
 })

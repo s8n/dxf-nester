@@ -66,9 +66,30 @@ export class BitGrid {
 }
 
 /**
- * Rasterize a part: closed rings filled with the even-odd rule (holes stay empty so
- * other parts can nest inside them), plus a 1px conservative stroke along every
- * ring and open chain so sub-pixel features never disappear.
+ * Pixel-space snapping tolerance. A coordinate this close to a pixel boundary
+ * is treated as lying on it, so float noise (an edge at 224.99999999999997 px)
+ * cannot push a part into one more pixel column than it really covers.
+ */
+export const PX_EPS = 1e-7
+
+export function snapPx(v: number): number {
+  const r = Math.round(v)
+  return Math.abs(v - r) < PX_EPS ? r : v
+}
+
+/**
+ * Rasterize a part into exactly the pixels it reaches into: conservative (the
+ * part never extends outside its mask) and tight (a pixel the part only
+ * touches along its border is left clear).
+ *
+ * Closed rings are filled with the even-odd rule at pixel centres (holes stay
+ * empty so other parts can nest inside them), and every ring edge marks each
+ * pixel whose interior it passes through. An edge running exactly along a
+ * pixel boundary marks nothing itself — the fill covers its material side — so
+ * a part N pixels wide gets a mask N pixels wide and parts tile without waste.
+ * Open chains have no material side, so their segments mark every pixel they
+ * touch, boundary included.
+ *
  * Points are expected in local units with bbox min at (0,0); scale = pixels per unit.
  */
 export function rasterize(rings: Pt[][], opens: Pt[][], scale: number, w: number, h: number): BitGrid {
@@ -95,15 +116,13 @@ export function rasterize(rings: Pt[][], opens: Pt[][], scale: number, w: number
       grid.fillSpan(y, x0, x1)
     }
   }
-  // Conservative outline strokes.
-  const px = (v: number) => Math.round(v * scale - 0.5)
   const stroke = (pts: Pt[], closed: boolean) => {
     const n = pts.length
     const segs = closed ? n : n - 1
     for (let i = 0; i < segs; i++) {
       const a = pts[i]
       const b = pts[(i + 1) % n]
-      line(grid, px(a.x), px(a.y), px(b.x), px(b.y))
+      cover(grid, snapPx(a.x * scale), snapPx(a.y * scale), snapPx(b.x * scale), snapPx(b.y * scale), closed)
     }
   }
   for (const r of rings) stroke(r, true)
@@ -111,29 +130,44 @@ export function rasterize(rings: Pt[][], opens: Pt[][], scale: number, w: number
   return grid
 }
 
-function line(grid: BitGrid, x0: number, y0: number, x1: number, y1: number): void {
-  const clamp = (v: number, hi: number) => (v < 0 ? 0 : v > hi ? hi : v)
-  x0 = clamp(x0, grid.w - 1)
-  x1 = clamp(x1, grid.w - 1)
-  y0 = clamp(y0, grid.h - 1)
-  y1 = clamp(y1, grid.h - 1)
-  let dx = Math.abs(x1 - x0)
-  let dy = -Math.abs(y1 - y0)
-  const sx = x0 < x1 ? 1 : -1
-  const sy = y0 < y1 ? 1 : -1
-  let err = dx + dy
-  for (;;) {
-    grid.set(x0, y0)
-    if (x0 === x1 && y0 === y1) break
-    const e2 = 2 * err
-    if (e2 >= dy) {
-      err += dy
-      x0 += sx
+/**
+ * Mark the pixels a segment (pixel coordinates) passes through, row by row.
+ * `tight`: only pixels whose open interior the segment enters; otherwise also
+ * the pixel above/right of a boundary it lies on or ends at.
+ */
+function cover(grid: BitGrid, x0: number, y0: number, x1: number, y1: number, tight: boolean): void {
+  if (y0 > y1) {
+    let t = x0
+    x0 = x1
+    x1 = t
+    t = y0
+    y0 = y1
+    y1 = t
+  }
+  const xmin = Math.min(x0, x1)
+  const xmax = Math.max(x0, x1)
+  const span = (j: number, xa: number, xb: number): void => {
+    if (tight) grid.fillSpan(j, Math.floor(xa), Math.ceil(xb) - 1)
+    else grid.fillSpan(j, Math.min(Math.floor(xa), grid.w - 1), Math.min(Math.floor(xb), grid.w - 1))
+  }
+  if (y0 === y1) {
+    const j = Math.floor(y0)
+    if (!tight) span(Math.min(j, grid.h - 1), xmin, xmax)
+    else if (j !== y0) span(j, xmin, xmax)
+    return
+  }
+  const slope = (x1 - x0) / (y1 - y0)
+  const j1 = tight ? Math.ceil(y1) - 1 : Math.min(Math.floor(y1), grid.h - 1)
+  for (let j = Math.floor(y0); j <= j1; j++) {
+    // The stretch of the segment inside this pixel row.
+    let xa = j <= y0 ? x0 : snapPx(x0 + (j - y0) * slope)
+    let xb = j + 1 >= y1 ? x1 : snapPx(x0 + (j + 1 - y0) * slope)
+    if (xa > xb) {
+      const t = xa
+      xa = xb
+      xb = t
     }
-    if (e2 <= dx) {
-      err += dx
-      y0 += sy
-    }
+    span(j, Math.max(xa, xmin), Math.min(xb, xmax))
   }
 }
 

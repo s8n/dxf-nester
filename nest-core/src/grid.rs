@@ -84,9 +84,25 @@ impl BitGrid {
     }
 }
 
-/// Rasterize a part: closed rings filled with the even-odd rule (holes stay
-/// empty so other parts can nest inside them), plus a 1px conservative stroke
-/// along every ring and open chain so sub-pixel features never disappear.
+/// Pixel-space snapping tolerance (see PX_EPS in raster.ts).
+pub const PX_EPS: f64 = 1e-7;
+
+#[inline]
+pub fn snap_px(v: f64) -> f64 {
+    let r = js_round(v);
+    if (v - r).abs() < PX_EPS {
+        r
+    } else {
+        v
+    }
+}
+
+/// Rasterize a part into exactly the pixels it reaches into: conservative (the
+/// part never extends outside its mask) and tight (a pixel the part only
+/// touches along its border is left clear). Closed rings are filled with the
+/// even-odd rule at pixel centres and every ring edge marks each pixel whose
+/// interior it passes through; open chains mark every pixel they touch. See
+/// rasterize() in raster.ts — this must match it bit for bit.
 pub fn rasterize(rings: &[Vec<Pt>], opens: &[Vec<Pt>], scale: f64, w: usize, h: usize) -> BitGrid {
     let mut grid = BitGrid::new(w, h);
     let mut xs: Vec<f64> = Vec::new();
@@ -120,8 +136,6 @@ pub fn rasterize(rings: &[Vec<Pt>], opens: &[Vec<Pt>], scale: f64, w: usize, h: 
             k += 2;
         }
     }
-    // Conservative outline strokes.
-    let px = |v: f64| js_round(v * scale - 0.5) as i64;
     let mut stroke = |pts: &[Pt], closed: bool| {
         let n = pts.len();
         if n == 0 {
@@ -131,7 +145,14 @@ pub fn rasterize(rings: &[Vec<Pt>], opens: &[Vec<Pt>], scale: f64, w: usize, h: 
         for i in 0..segs {
             let a = pts[i];
             let b = pts[(i + 1) % n];
-            line(&mut grid, px(a.x), px(a.y), px(b.x), px(b.y));
+            cover(
+                &mut grid,
+                snap_px(a.x * scale),
+                snap_px(a.y * scale),
+                snap_px(b.x * scale),
+                snap_px(b.y * scale),
+                closed,
+            );
         }
     };
     for r in rings {
@@ -143,31 +164,50 @@ pub fn rasterize(rings: &[Vec<Pt>], opens: &[Vec<Pt>], scale: f64, w: usize, h: 
     grid
 }
 
-fn line(grid: &mut BitGrid, x0: i64, y0: i64, x1: i64, y1: i64) {
-    let clamp = |v: i64, hi: i64| if v < 0 { 0 } else if v > hi { hi } else { v };
-    let mut x0 = clamp(x0, grid.w as i64 - 1);
-    let x1 = clamp(x1, grid.w as i64 - 1);
-    let mut y0 = clamp(y0, grid.h as i64 - 1);
-    let y1 = clamp(y1, grid.h as i64 - 1);
-    let dx = (x1 - x0).abs();
-    let dy = -(y1 - y0).abs();
-    let sx = if x0 < x1 { 1 } else { -1 };
-    let sy = if y0 < y1 { 1 } else { -1 };
-    let mut err = dx + dy;
-    loop {
-        grid.set(x0, y0);
-        if x0 == x1 && y0 == y1 {
-            break;
+/// Mark the pixels a segment (pixel coordinates) passes through, row by row.
+/// `tight`: only pixels whose open interior the segment enters; otherwise also
+/// the pixel above/right of a boundary it lies on or ends at.
+fn cover(grid: &mut BitGrid, mut x0: f64, mut y0: f64, mut x1: f64, mut y1: f64, tight: bool) {
+    if y0 > y1 {
+        std::mem::swap(&mut x0, &mut x1);
+        std::mem::swap(&mut y0, &mut y1);
+    }
+    let xmin = x0.min(x1);
+    let xmax = x0.max(x1);
+    let w_last = grid.w as i64 - 1;
+    let h_last = grid.h as i64 - 1;
+    let span = |grid: &mut BitGrid, j: i64, xa: f64, xb: f64| {
+        if j < 0 {
+            return;
         }
-        let e2 = 2 * err;
-        if e2 >= dy {
-            err += dy;
-            x0 += sx;
+        if tight {
+            grid.fill_span(j as usize, xa.floor() as i64, xb.ceil() as i64 - 1);
+        } else {
+            grid.fill_span(j as usize, (xa.floor() as i64).min(w_last), (xb.floor() as i64).min(w_last));
         }
-        if e2 <= dx {
-            err += dx;
-            y0 += sy;
+    };
+    if y0 == y1 {
+        let j = y0.floor();
+        if !tight {
+            span(grid, (j as i64).min(h_last), xmin, xmax);
+        } else if j != y0 {
+            span(grid, j as i64, xmin, xmax);
         }
+        return;
+    }
+    let slope = (x1 - x0) / (y1 - y0);
+    let j1 = if tight { y1.ceil() as i64 - 1 } else { (y1.floor() as i64).min(h_last) };
+    let mut j = y0.floor() as i64;
+    while j <= j1 {
+        // The stretch of the segment inside this pixel row.
+        let jf = j as f64;
+        let mut xa = if jf <= y0 { x0 } else { snap_px(x0 + (jf - y0) * slope) };
+        let mut xb = if jf + 1.0 >= y1 { x1 } else { snap_px(x0 + (jf + 1.0 - y0) * slope) };
+        if xa > xb {
+            std::mem::swap(&mut xa, &mut xb);
+        }
+        span(grid, j, xa.max(xmin), xb.min(xmax));
+        j += 1;
     }
 }
 

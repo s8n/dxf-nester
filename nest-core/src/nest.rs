@@ -4,7 +4,7 @@
 //! PassSpecs whose `order` indexes into the instance list, so the context here
 //! must derive the exact same deterministic instance ordering as the TS side.
 
-use crate::grid::{band_mask, collide, dilate, or_into, overlap_count, rasterize, BitGrid, Pt as GPt};
+use crate::grid::{band_mask, collide, dilate, or_into, overlap_count, rasterize, BitGrid, Pt as GPt, PX_EPS};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::f64::consts::PI;
@@ -90,6 +90,9 @@ struct Mask {
     grid: BitGrid,
     w: usize,
     h: usize,
+    /// Exact extent in pixels (w and h are these rounded up).
+    w_px: f64,
+    h_px: f64,
     off_x: f64,
     off_y: f64,
     w_u: f64,
@@ -126,8 +129,11 @@ pub struct NestContext {
     sheet_h: Option<f64>,
     res: f64,
     scale: f64,
+    /// Grid columns covering the usable width (the last one may be partial).
     inner_w: usize,
-    inner_h: Option<usize>,
+    /// Exact usable width / height in pixels.
+    inner_w_px: f64,
+    inner_h_px: Option<f64>,
     gap_px: usize,
     pad: usize,
     pad_c: usize,
@@ -189,8 +195,10 @@ impl NestContext {
         res = res.max(1e-4);
         let scale = 1.0 / res;
 
-        let inner_w = crate::grid::js_round(inner_w_u * scale).max(1.0) as usize;
-        let inner_h = inner_h_u.map(|h| (h * scale).floor().max(1.0) as usize);
+        // Fits are decided on exact pixel extents (see find_fit).
+        let inner_w_px = inner_w_u * scale;
+        let inner_h_px = inner_h_u.map(|h| h * scale);
+        let inner_w = (inner_w_px - PX_EPS).ceil().max(1.0) as usize;
         // Round up so the pixel gap never undercuts the requested clearance.
         let gap_px = (opts.gap * scale - 1e-9).ceil().max(0.0) as usize;
         let pad = gap_px;
@@ -223,7 +231,8 @@ impl NestContext {
             res,
             scale,
             inner_w,
-            inner_h,
+            inner_w_px,
+            inner_h_px,
             gap_px,
             pad,
             pad_c,
@@ -245,7 +254,7 @@ impl NestContext {
         }
         let mut built = build_mask(&self.parts[pi], rot * PI / 180.0, mir, self.scale);
         if let Some(m) = &built {
-            if m.w > self.inner_w || self.inner_h.map_or(false, |ih| m.h > ih) {
+            if m.w_px > self.inner_w_px + PX_EPS || self.inner_h_px.map_or(false, |ih| m.h_px > ih + PX_EPS) {
                 built = None;
             }
         }
@@ -344,8 +353,10 @@ fn build_mask(p: &NestPart, theta: f64, mirror: bool, scale: f64) -> Option<Mask
     }
     let w_u = max_x - min_x;
     let h_u = max_y - min_y;
-    let w = ((w_u * scale).ceil() + 1.0).max(1.0) as usize;
-    let h = ((h_u * scale).ceil() + 1.0).max(1.0) as usize;
+    let w_px = w_u * scale;
+    let h_px = h_u * scale;
+    let w = (w_px - PX_EPS).ceil().max(1.0) as usize;
+    let h = (h_px - PX_EPS).ceil().max(1.0) as usize;
     if w * h > 64_000_000 {
         return None; // pathological resolution/part combination
     }
@@ -356,6 +367,8 @@ fn build_mask(p: &NestPart, theta: f64, mirror: bool, scale: f64) -> Option<Mask
         grid,
         w,
         h,
+        w_px,
+        h_px,
         off_x: min_x,
         off_y: min_y,
         w_u,
@@ -389,17 +402,28 @@ fn scan_row(occ: &BitGrid, mask: &Mask, max_x: usize, pad: usize, y: usize, x0: 
 /// over positions proven to collide, so narrow slots are never skipped over.
 /// Row top_nest is always free at x = 0, so the scan ends there at the latest.
 /// Resumes from the mask's previous fit on this sheet (see `Sheet::fits`).
-fn find_fit(sheet: &mut Sheet, mi: usize, mask: &Mask, inner_w: usize, inner_h: Option<usize>, pad: usize) -> Option<(usize, usize)> {
-    if mask.w > inner_w {
+fn find_fit(
+    sheet: &mut Sheet,
+    mi: usize,
+    mask: &Mask,
+    inner_w: usize,
+    inner_w_px: f64,
+    inner_h_px: Option<f64>,
+    pad: usize,
+) -> Option<(usize, usize)> {
+    // Positions are whole pixels, but the part's far edge is checked exactly.
+    let max_x = (inner_w as i64 - mask.w as i64).min((inner_w_px - mask.w_px + PX_EPS).floor() as i64);
+    if max_x < 0 {
         return None;
     }
-    let max_x = inner_w - mask.w;
-    let y_limit: Option<usize> = match inner_h {
+    let max_x = max_x as usize;
+    let y_limit: Option<usize> = match inner_h_px {
         Some(ih) => {
-            if mask.h > ih {
+            let yl = (ih - mask.h_px + PX_EPS).floor();
+            if yl < 0.0 {
                 return None;
             }
-            Some(ih - mask.h)
+            Some(yl as usize)
         }
         None => None,
     };
@@ -518,9 +542,10 @@ pub fn run_pass<F: FnMut(usize, usize)>(ctx: &mut NestContext, spec: &PassSpec, 
             for rot_i in 0..ctx.rotations.len() {
                 let rot = ctx.rotations[rot_i];
                 let Some(mi) = ctx.get_mask(pi, rot, mir) else { continue };
-                let (inner_w, inner_h, pad, pad_c) = (ctx.inner_w, ctx.inner_h, ctx.pad, ctx.pad_c);
+                let (inner_w, pad, pad_c) = (ctx.inner_w, ctx.pad, ctx.pad_c);
+                let (inner_w_px, inner_h_px) = (ctx.inner_w_px, ctx.inner_h_px);
                 let mask = &ctx.masks[mi];
-                let Some((x, y)) = find_fit(sheet, mi, mask, inner_w, inner_h, pad) else { continue };
+                let Some((x, y)) = find_fit(sheet, mi, mask, inner_w, inner_w_px, inner_h_px, pad) else { continue };
                 if policy == Policy::Contact {
                     ensure_contact(sheet, y + pad_c + mask.h, pad_c, inner_w);
                     let c = overlap_count(&sheet.occ_c, &mask.grid, x + pad_c, y + pad_c) as i64;

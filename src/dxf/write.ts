@@ -221,25 +221,45 @@ function norm(a: number): number {
   return a
 }
 
+/**
+ * Drop exact repeats: zero-length lines, and arcs / circles that coincide with
+ * an earlier one within `tol` (centre, radius and, for arcs, both ends — the
+ * ends compared as distance along the arc, so a long-radius arc is held to the
+ * same tolerance as a small one). Overlapping lines are left to trimCollinear.
+ */
 function mergeCoincident(entities: Entity[], tol: number): Entity[] {
-  const q = (v: number) => Math.round(v / Math.max(tol, 1e-9))
-  const seen = new Set<string>()
+  type Round = Extract<Entity, { type: 'ARC' | 'CIRCLE' }>
+  // Kept arcs and circles in a grid of tol-sized cells by centre; a lookup
+  // checks the neighbouring cells so a cell boundary cannot hide a match.
+  const cells = new Map<string, Round[]>()
+  const angleGap = (p: number, q: number): number => {
+    const d = Math.abs(norm(p) - norm(q))
+    return Math.min(d, TAU - d)
+  }
+  const same = (p: Round, q: Round): boolean => {
+    if (p.type !== q.type) return false
+    if (Math.hypot(p.center.x - q.center.x, p.center.y - q.center.y) > tol || Math.abs(p.r - q.r) > tol) return false
+    if (p.type === 'CIRCLE' || q.type === 'CIRCLE') return true
+    return angleGap(p.start, q.start) * p.r <= tol && angleGap(p.end, q.end) * p.r <= tol
+  }
   const out: Entity[] = []
   for (const e of entities) {
-    let key: string | null = null
     if (e.type === 'LINE') {
-      const a = `${q(e.a.x)},${q(e.a.y)}`
-      const b = `${q(e.b.x)},${q(e.b.y)}`
-      if (a === b) continue // zero-length
-      key = a < b ? `L:${a}|${b}` : `L:${b}|${a}`
-    } else if (e.type === 'ARC') {
-      key = `A:${q(e.center.x)},${q(e.center.y)},${q(e.r)},${Math.round((e.start * 180) / Math.PI)},${Math.round((e.end * 180) / Math.PI)}`
-    } else if (e.type === 'CIRCLE') {
-      key = `C:${q(e.center.x)},${q(e.center.y)},${q(e.r)}`
-    }
-    if (key) {
-      if (seen.has(key)) continue
-      seen.add(key)
+      if (Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y) <= 1e-9) continue
+    } else if (e.type === 'ARC' || e.type === 'CIRCLE') {
+      const cx = Math.floor(e.center.x / tol)
+      const cy = Math.floor(e.center.y / tol)
+      let dup = false
+      for (let dx = -1; dx <= 1 && !dup; dx++) {
+        for (let dy = -1; dy <= 1 && !dup; dy++) {
+          dup = (cells.get(`${cx + dx},${cy + dy}`) ?? []).some((k) => same(k, e))
+        }
+      }
+      if (dup) continue
+      const key = `${cx},${cy}`
+      const cell = cells.get(key)
+      if (cell) cell.push(e)
+      else cells.set(key, [e])
     }
     out.push(e)
   }

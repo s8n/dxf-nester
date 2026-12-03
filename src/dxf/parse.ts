@@ -160,12 +160,29 @@ function parseEntityList(pairs: Pair[], i: number, terminator: string, out: Pars
   return i
 }
 
-/** Handle extrusion direction (210/220/230): Z=-1 mirrors X in world coords. */
+/**
+ * Handle a flipped extrusion direction (210/220/230 = 0,0,-1). Circles, arcs,
+ * polylines and inserts store their geometry in the entity's own coordinate
+ * system, which for this normal is the world mirrored in X. Lines and splines
+ * are stored in world coordinates and are left alone; an ellipse keeps its
+ * world-space centre and axis but runs the other way round.
+ */
 function applyOcs(e: ParsedEntity, pairs: Pair[], start: number, end: number): ParsedEntity {
   let nz = 1
   for (let i = start; i < end; i++) if (pairs[i].code === 230) nz = parseFloat(pairs[i].value)
-  if (nz >= 0 || e.type === 'INSERT') return e
-  return transformEntity(e, { mirror: true }, CURVE_TOL)
+  if (nz >= 0) return e
+  switch (e.type) {
+    case 'LINE':
+    case 'SPLINE':
+      return e
+    case 'ELLIPSE':
+      return { ...e, start: -e.end, end: -e.start }
+    case 'INSERT':
+      // Mirror(R(rot) S(sx, sy) p + at) = R(-rot) S(-sx, sy) p + Mirror(at)
+      return { ...e, at: { x: -e.at.x, y: e.at.y }, rotation: -e.rotation, sx: -e.sx, colSpacing: -e.colSpacing }
+    default:
+      return transformEntity(e, { mirror: true }, CURVE_TOL)
+  }
 }
 
 function grab(pairs: Pair[], start: number, end: number): Map<number, number> {
@@ -247,7 +264,9 @@ function parsePolyline(pairs: Pair[], s: number, n: number): { entity: Entity | 
       if (p.code === 10) x = parseFloat(p.value)
       else if (p.code === 20) y = parseFloat(p.value)
       else if (p.code === 42) bulge = parseFloat(p.value)
-      else if (p.code === 70 && parseInt(p.value, 10) & (16 | 8)) isControl = true
+      // 16 = spline frame control point (not on the curve). Vertices flagged 8
+      // are the fitted curve itself and are kept.
+      else if (p.code === 70 && parseInt(p.value, 10) & 16) isControl = true
       i++
     }
     if (!isControl) verts.push({ x, y, bulge })
