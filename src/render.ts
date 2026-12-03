@@ -33,27 +33,49 @@ export class CanvasView {
       ctx.clearRect(0, 0, w, h)
       draw(ctx, this.view)
     }
-    let dragging = false
-    let lx = 0
-    let ly = 0
+    // Pan with one pointer, pinch-zoom with two. Every pointer that is down
+    // is tracked; each move is applied as the change of the pointers' centre
+    // (pan) and, with two or more, of their spread around it (zoom).
+    const pointers = new Map<number, Pt>()
+    const local = (e: PointerEvent): Pt => {
+      const rect = canvas.getBoundingClientRect()
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top }
+    }
+    /** Centre of the pointers that are down and their mean distance from it. */
+    const grip = (): { cx: number; cy: number; spread: number } => {
+      let cx = 0
+      let cy = 0
+      for (const p of pointers.values()) {
+        cx += p.x
+        cy += p.y
+      }
+      cx /= pointers.size
+      cy /= pointers.size
+      let spread = 0
+      for (const p of pointers.values()) spread += Math.hypot(p.x - cx, p.y - cy)
+      return { cx, cy, spread: spread / pointers.size }
+    }
     canvas.addEventListener('pointerdown', (e) => {
-      dragging = true
-      lx = e.clientX
-      ly = e.clientY
+      pointers.set(e.pointerId, local(e))
       canvas.setPointerCapture(e.pointerId)
     })
     canvas.addEventListener('pointermove', (e) => {
-      if (!dragging) return
-      this.view.x += e.clientX - lx
-      this.view.y += e.clientY - ly
-      lx = e.clientX
-      ly = e.clientY
+      if (!pointers.has(e.pointerId)) return
+      const before = grip()
+      pointers.set(e.pointerId, local(e))
+      const after = grip()
+      // Zoom about the old centre, then move that centre to the new one.
+      const f = before.spread > 1 && after.spread > 1 ? after.spread / before.spread : 1
+      this.view.x = after.cx - (before.cx - this.view.x) * f
+      this.view.y = after.cy - (before.cy - this.view.y) * f
+      this.view.k *= f
       this.request()
     })
-    // A drag also ends when the browser takes the pointer away (touch scroll,
-    // a system gesture, losing capture), not only on a clean release.
+    // A pointer also goes away when the browser takes it (a system gesture,
+    // losing capture), not only on a clean release. Lifting one finger of a
+    // pinch leaves the other panning from where it is.
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
-      canvas.addEventListener(type, () => (dragging = false))
+      canvas.addEventListener(type, (e) => pointers.delete(e.pointerId))
     }
     canvas.addEventListener(
       'wheel',
