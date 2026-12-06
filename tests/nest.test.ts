@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  MAX_BALANCE_ROUNDS,
   betterPass,
   createNestContext,
   finalizeNest,
@@ -351,9 +352,13 @@ describe('nest', () => {
     const stage1 = planStage1(ctx).map((spec) => runPassSpec(ctx, spec))
     let best = stage1[0]
     for (const pass of stage1.slice(1)) if (betterPass(pass, best)) best = pass
-    for (const spec of planBalanced(ctx, best)) {
-      const pass = runPassSpec(ctx, spec)
-      if (betterPass(pass, best)) best = pass
+    for (let round = 0; round < MAX_BALANCE_ROUNDS; round++) {
+      const sheets = best.sheets.length
+      for (const spec of planBalanced(ctx, best)) {
+        const pass = runPassSpec(ctx, spec)
+        if (betterPass(pass, best)) best = pass
+      }
+      if (best.sheets.length >= sheets) break
     }
     expect(finalizeNest(ctx, best)).toEqual(direct)
   })

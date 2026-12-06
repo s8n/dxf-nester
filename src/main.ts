@@ -5,7 +5,7 @@ import { writeDxf } from './dxf/write'
 import type { PlacedGroup } from './dxf/write'
 import { buildParts, resetPartIds } from './parts'
 import type { GroupingMode, Part } from './parts'
-import { betterPass, createNestContext, finalizeNest, planBalanced, planStage1 } from './nest/nester'
+import { MAX_BALANCE_ROUNDS, betterPass, createNestContext, finalizeNest, planBalanced, planStage1 } from './nest/nester'
 import type { NestContext, NestOptions, NestPart, NestResult, PassResult, PassSpec } from './nest/nester'
 import { CanvasView, drawPartShape, layoutSheets, partColor } from './render'
 import { demoEntities } from './demo'
@@ -488,13 +488,19 @@ async function orchestrateNest(
     if (state.pool !== pool) return // cancelled
     let best = r1[0]
     for (const pass of r1.slice(1)) if (betterPass(pass, best)) best = pass
-    const stage2 = planBalanced(ctx, best)
-    if (stage2.length > 0) {
+    // Balanced stage, repeated from each result that saved a sheet (see MAX_BALANCE_ROUNDS).
+    let seq = stage1.length
+    for (let round = 0; round < MAX_BALANCE_ROUNDS; round++) {
+      const sheets = best.sheets.length
+      const stage2 = planBalanced(ctx, best)
+      if (stage2.length === 0) break
       totalPasses += stage2.length
       growPool(stage2.length)
-      const r2 = await runSpecsOnPool(pool, stage2, stage1.length, fractions, showProgress)
+      const r2 = await runSpecsOnPool(pool, stage2, seq, fractions, showProgress)
       if (state.pool !== pool) return
+      seq += stage2.length
       for (const pass of r2) if (betterPass(pass, best)) best = pass
+      if (best.sheets.length >= sheets) break
     }
     // Compacting a big nest takes a moment: do it off the main thread.
     const result = await finalizeOnWorker(pool[0], ctx, best)

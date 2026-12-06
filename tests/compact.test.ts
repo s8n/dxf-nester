@@ -376,4 +376,43 @@ describe('compaction', () => {
     expect(res.sheets[0].usedH).toBeCloseTo(10 + 569 + 10, 6)
     expect(audit(nestParts, res.placements).overlaps).toBe(0)
   }, 120_000)
+
+  // One set of the case fixture fills one sheet as two groups of two
+  // half-frames around two panels. Several sets must therefore need one sheet
+  // each. They used to need more (4 sheets for 3 sets): spread over a pool of
+  // sheets, only the first got the frames placed before the panels, and on
+  // the others the panels went down loose with nothing left to enclose them.
+  it('needs one sheet per set of the case fixture', () => {
+    const { entities } = parseDxf(caseDxf)
+    for (const sets of [2, 3, 5]) {
+      resetPartIds()
+      const parts = buildParts('case', entities, { mode: 'auto', joinTol: 0.01, curveTol: 0.05 })
+      const nestParts: NestPart[] = parts.map((p) => ({
+        id: p.id,
+        rings: p.rings,
+        opens: p.opens,
+        width: p.width,
+        height: p.height,
+        area: p.area,
+        count: sets,
+      }))
+      const res = nest(nestParts, {
+        gap: 0,
+        margin: 10,
+        resolution: null,
+        sheetWidth: 1200,
+        sheetHeight: 600,
+        rotationStep: 90,
+        mirror: false,
+      })
+      expect(res.failures, `${sets} sets`).toHaveLength(0)
+      expect(res.sheets.map((s) => s.placed), `${sets} sets`).toEqual(new Array(sets).fill(8))
+      // Every sheet holds two complete groups: four half-frames and four panels.
+      const byId = new Map(nestParts.map((p) => [p.id, p]))
+      for (let si = 0; si < sets; si++) {
+        const onSheet = res.placements.filter((pl) => pl.sheet === si).map((pl) => byId.get(pl.partId)!)
+        expect(onSheet.filter((p) => p.width > p.height), `${sets} sets, sheet ${si + 1}`).toHaveLength(4)
+      }
+    }
+  }, 240_000)
 })

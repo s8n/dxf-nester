@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { initSync, NestSession } from '../nest-core/pkg/nest_core'
 import {
+  MAX_BALANCE_ROUNDS,
   betterPass,
   createNestContext,
   finalizeNest,
@@ -56,9 +57,13 @@ function compareEngines(parts: NestPart[], opts: NestOptions): { ts: PassResult;
   const stage1 = planStage1(ctx).map(runBoth)
   let best = stage1[0]
   for (const pass of stage1.slice(1)) if (betterPass(pass, best)) best = pass
-  for (const spec of planBalanced(ctx, best)) {
-    const pass = runBoth(spec)
-    if (betterPass(pass, best)) best = pass
+  for (let round = 0; round < MAX_BALANCE_ROUNDS; round++) {
+    const sheets = best.sheets.length
+    for (const spec of planBalanced(ctx, best)) {
+      const pass = runBoth(spec)
+      if (betterPass(pass, best)) best = pass
+    }
+    if (best.sheets.length >= sheets) break
   }
   session.free()
   return { ts: best, passes }

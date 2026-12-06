@@ -187,6 +187,10 @@ export interface NestContext {
   instances: NestPart[]
   /** Candidate placement orders as indices into `instances`. */
   orders: number[][]
+  /** Instances that are mostly empty inside (frames, channels) and the rest,
+   * both biggest first; both empty when nothing could nest into anything. */
+  containers: number[]
+  fillers: number[]
   maskCache: Map<string, Mask | null>
   /** The distinct masks built so far for each part id (see getMask). */
   partMasks: Map<number, Mask[]>
@@ -260,21 +264,14 @@ export function createNestContext(parts: NestPart[], opts: NestOptions): NestCon
   const base = instances.map((_, i) => i)
   const orders: number[][] = [base]
   const isContainer = (p: NestPart) => voidArea(p) >= p.area
-  const containers = usable.filter(isContainer)
-  const couldNest = containers.some(
-    (c) => c.count > 1 || usable.some((p) => p !== c && p.area <= voidArea(c))
-  )
-  if (instances.length > 1 && couldNest) {
-    // `base` is area-sorted, so these keep biggest-first within each class.
-    const contIdx = base.filter((i) => isContainer(instances[i]))
-    const nonIdx = base.filter((i) => !isContainer(instances[i]))
-    const leads = [...new Set([contIdx.length, 1, 2])].filter((k) => k >= 1 && k <= contIdx.length)
-    for (const k of leads) {
-      const order = [...contIdx.slice(0, k), ...nonIdx, ...contIdx.slice(k)]
-      const sameAs = (o: number[]) => order.every((idx, i) => instances[idx].id === instances[o[i]].id)
-      if (!orders.some(sameAs)) orders.push(order)
-    }
-  }
+  const couldNest = usable
+    .filter(isContainer)
+    .some((c) => c.count > 1 || usable.some((p) => p !== c && p.area <= voidArea(c)))
+  // `base` is area-sorted, so these keep biggest-first within each class.
+  const nesting = instances.length > 1 && couldNest
+  const containers = nesting ? base.filter((i) => isContainer(instances[i])) : []
+  const fillers = nesting ? base.filter((i) => !isContainer(instances[i])) : []
+  for (const k of [containers.length, 1, 2]) addOrder(instances, orders, leadOrder(containers, fillers, k))
 
   return {
     opts,
@@ -296,10 +293,26 @@ export function createNestContext(parts: NestPart[], opts: NestOptions): NestCon
     totalArea,
     instances,
     orders,
+    containers,
+    fillers,
     maskCache: new Map(),
     partMasks: new Map(),
     masks: [],
   }
+}
+
+/** The order that places `lead` containers first, then everything else, then
+ * the remaining containers; null if there are not that many containers. */
+function leadOrder(containers: number[], fillers: number[], lead: number): number[] | null {
+  if (lead < 1 || lead > containers.length) return null
+  return [...containers.slice(0, lead), ...fillers, ...containers.slice(lead)]
+}
+
+/** Add an order unless it places the same parts in the same sequence as one already there. */
+function addOrder(instances: NestPart[], orders: number[][], order: number[] | null): void {
+  if (!order) return
+  const sameAs = (o: number[]) => order.every((idx, i) => instances[idx].id === instances[o[i]].id)
+  if (!orders.some(sameAs)) orders.push(order)
 }
 
 function getMask(ctx: NestContext, p: NestPart, rot: number, mir: boolean): Mask | null {
@@ -355,6 +368,14 @@ export function planStage1(ctx: NestContext): PassSpec[] {
  * down to the area lower bound; a pass that fits everything on fewer sheets
  * wins in betterPass().
  */
+/**
+ * planBalanced() only looks a couple of sheets below the best result so far,
+ * and greedy overshoots by more the more copies there are. So the balanced
+ * stage is repeated from each improved result, for as long as it saves a
+ * sheet, at most this many times.
+ */
+export const MAX_BALANCE_ROUNDS = 8
+
 export function planBalanced(ctx: NestContext, best: PassResult): PassSpec[] {
   const wantSheets = best.sheets.length
   if (ctx.sheetH == null || wantSheets <= 1 || ctx.instances.length <= wantSheets || best.failures.length > 0) {
@@ -364,7 +385,15 @@ export function planBalanced(ctx: NestContext, best: PassResult): PassSpec[] {
   const lowK = Math.max(2, wantSheets - 2, Math.min(areaBound, wantSheets))
   const specs: PassSpec[] = []
   for (let pool = lowK; pool <= wantSheets; pool++) {
-    for (const order of ctx.orders) {
+    // The container-first orders lead with one or two containers because that
+    // is what one sheet needs: a frame or two to nest into, the parts that go
+    // inside, then the frames that close over them. Dealt across a pool, one
+    // or two leaders reach only the first sheets and the rest start with
+    // loose parts that nothing can enclose any more. So give every sheet of
+    // the pool its own leaders.
+    const orders = [...ctx.orders]
+    for (const k of [1, 2]) addOrder(ctx.instances, orders, leadOrder(ctx.containers, ctx.fillers, k * pool))
+    for (const order of orders) {
       const load = new Array<number>(pool).fill(0)
       const assign = order.map((idx) => {
         let si = 0
@@ -761,11 +790,15 @@ export function nest(parts: NestPart[], opts: NestOptions, onProgress?: Progress
     const pass = run(stage1[i])
     if (betterPass(pass, best)) best = pass
   }
-  const stage2 = planBalanced(ctx, best)
-  total += n * stage2.length
-  for (const spec of stage2) {
-    const pass = run(spec)
-    if (betterPass(pass, best)) best = pass
+  for (let round = 0; round < MAX_BALANCE_ROUNDS; round++) {
+    const sheets = best.sheets.length
+    const stage2 = planBalanced(ctx, best)
+    total += n * stage2.length
+    for (const spec of stage2) {
+      const pass = run(spec)
+      if (betterPass(pass, best)) best = pass
+    }
+    if (best.sheets.length >= sheets) break
   }
   return finalizeNest(ctx, best)
 }
