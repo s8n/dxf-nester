@@ -97,6 +97,17 @@
           <details id="advanced">
             <summary>Advanced</summary>
             <label class="row">
+              <span>Smallest offcut worth keeping <em class="hint">share of a sheet (without one: of the nest's bounding box); smaller free pieces count as scrap</em></span>
+              <span class="unit-wrap"><input id="opt-min-offcut" autocomplete="off" type="number" min="0" max="100" step="0.5" value="2" /><i>%</i></span>
+            </label>
+            <label class="row">
+              <span>At spacing 0, prefer <em class="hint">what decides between nests that use the same material</em></span>
+              <select id="opt-prefer">
+                <option value="shared" selected>Shared cut lines, then offcuts</option>
+                <option value="leftover">Offcuts, then shared cut lines</option>
+              </select>
+            </label>
+            <label class="row">
               <span>Nesting resolution <em class="hint">grid size; empty = auto. Smaller = tighter but slower</em></span>
               <span class="unit-wrap"><input id="opt-resolution" autocomplete="off" type="number" min="0.001" step="0.1" placeholder="auto" /><i>u/px</i></span>
             </label>

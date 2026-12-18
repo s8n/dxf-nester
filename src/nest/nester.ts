@@ -1,5 +1,7 @@
 import type { Pt } from '../geom'
 import { ExactLayout, compactPlacements } from './compact'
+import { DEFAULT_MIN_OFFCUT, nestLeftover, sharedCutLength } from './leftover'
+import type { Leftover } from './leftover'
 import { BitGrid, PX_EPS, bandMask, collide, dilate, orInto, overlapCount, rasterize, snapPx } from './raster'
 
 export interface NestPart {
@@ -30,6 +32,19 @@ export interface NestOptions {
   /** Use the rotation steps only: do not add a squared-up orientation for
    * parts drawn askew (see partOrientations). Default false. */
   exactRotations?: boolean
+  /**
+   * The smallest leftover worth keeping, as a share of the stock (a sheet; or,
+   * without a fixed sheet, the nest's bounding box). Smaller free pieces are
+   * scrap and count for nothing. Default DEFAULT_MIN_OFFCUT.
+   */
+  minOffcut?: number
+  /**
+   * With gap 0, what decides between layouts that place the same parts on the
+   * same stock: 'shared' (default) = the most shared cut line first, then the
+   * most reusable leftover; 'leftover' = the other way round. With a gap,
+   * nothing is shared and only the leftover counts.
+   */
+  prefer?: 'shared' | 'leftover'
 }
 
 export interface Placement {
@@ -57,6 +72,10 @@ export interface NestResult {
   utilization: number
   /** Part ids that could not be placed at all (too big for the sheet). */
   failures: number[]
+  /** The free stock worth keeping (see leftover.ts), windows in parts included. */
+  leftover: Leftover
+  /** Gap 0: total length of cut line parts share; null with a gap. */
+  sharedCut: number | null
 }
 
 interface Mask {
@@ -184,16 +203,13 @@ export interface PassResult {
   stockArea: number
   /** Sum of per-sheet used bounding areas — lower = more compact nests, bigger offcuts. */
   usedArea: number
-  /**
-   * Fixed-size sheets: what the layout leaves to reuse. Per sheet, the largest
-   * piece one straight cut across it frees (see sheetOffcut), as a share of
-   * the sheet `s`; the score is the sum of s + s²/2. Mostly it is the total
-   * given back; the square makes one big piece count for more than the same
-   * area spread over several sheets, so a full sheet and a nearly empty one
-   * beat two part-used ones unless spreading really saves material.
-   * 0 otherwise.
-   */
-  offcutScore: number
+  /** Leftover.score of the layout: the reusable free stock (leftover.ts). */
+  leftoverScore: number
+  /** Gap 0: total length of cut line the parts share (as a multiple of the
+   * stock's short side); 0 with a gap. */
+  sharedCut: number
+  /** NestOptions.prefer === 'shared' and gap 0: sharedCut decides before leftoverScore. */
+  sharedFirst: boolean
   failures: number[]
   /**
    * Fixed-size sheets: how far the parts' boxes reach across each row plus up
@@ -620,47 +636,45 @@ export function planImprove(ctx: NestContext, best: PassResult, start: number, c
 }
 
 /**
- * Pass comparison: more parts placed > fewer sheets > less stock consumed >
- * tighter per-sheet nests. The used-area tiebreak matters for fixed-size
- * sheets, where every layout with the same sheet count consumes the same stock:
- * preferring compact per-sheet bounding boxes keeps each sheet's leftover a
- * large usable offcut — judged by the straight-cut offcuts, then by the boxes.
- * Ties keep `b`, so folding in spec order keeps the earlier pass regardless of
- * which thread finished first.
+ * Pass comparison, in the order of the README's optimization goal: more parts
+ * placed > fewer sheets > less stock consumed > (gap 0) more shared cut line
+ * and more reusable leftover, in the order NestOptions.prefer asks for > a
+ * nest that keeps to itself > tighter per-sheet boxes. Ties keep `b`, so
+ * folding in spec order keeps the earlier pass regardless of which thread
+ * finished first.
  */
 export function betterPass(a: PassResult, b: PassResult): boolean {
   if (a.placements.length !== b.placements.length) return a.placements.length > b.placements.length
   if (a.sheets.length !== b.sheets.length) return a.sheets.length < b.sheets.length
   if (Math.abs(a.stockArea - b.stockArea) > 1e-9) return a.stockArea < b.stockArea
   // The same sheets consumed: what differs is what is left of them to reuse.
-  if (Math.abs(a.offcutScore - b.offcutScore) > 1e-9) return a.offcutScore > b.offcutScore
+  // Both measured with some slack (a coarse grid; float sums): a difference
+  // has to be worth having before it decides.
+  const shared = (): number => (Math.abs(a.sharedCut - b.sharedCut) > 0.01 * Math.max(a.sharedCut, b.sharedCut, 1) ? a.sharedCut - b.sharedCut : 0)
+  const leftover = (): number => (Math.abs(a.leftoverScore - b.leftoverScore) > 0.005 ? a.leftoverScore - b.leftoverScore : 0)
+  const d = a.sharedFirst ? shared() || leftover() : leftover() || shared()
+  if (d !== 0) return d > 0
   if (Math.abs(a.spanArea - b.spanArea) > 1e-6) return a.spanArea < b.spanArea
   return a.usedArea < b.usedArea - 1e-9
 }
 
-/** An offcut narrower than this share of the sheet's short side is a sliver,
- * not stock: it does not count. */
-export const MIN_OFFCUT = 0.1
+/** Each sheet's stock rectangle, for the leftover measure: the sheet, the used
+ * length of a strip, or (no sheet at all) the nest's bounding box. */
+function stockRect(ctx: NestContext, s: SheetInfo): { w: number; h: number } {
+  if (ctx.sheetH != null) return { w: ctx.sheetW, h: ctx.sheetH }
+  return { w: ctx.opts.sheetWidth != null ? ctx.sheetW : s.usedW, h: s.usedH }
+}
 
-/**
- * The largest rectangle one straight cut across a fixed-size sheet frees:
- * everything right of the nest, or everything above it, whichever is bigger.
- * Null when the stock is not a fixed sheet or nothing worth keeping is left
- * (see MIN_OFFCUT).
- */
-export function sheetOffcut(
-  opts: { sheetWidth?: number | null; sheetHeight?: number | null },
-  sheet: SheetInfo,
-): { w: number; h: number } | null {
-  const W = opts.sheetWidth
-  const H = opts.sheetHeight
-  if (W == null || H == null) return null
-  const least = MIN_OFFCUT * Math.min(W, H)
-  const right = { w: W - sheet.usedW, h: H }
-  const top = { w: W, h: H - sheet.usedH }
-  const area = (c: { w: number; h: number }): number => (Math.min(c.w, c.h) >= least ? c.w * c.h : 0)
-  const best = area(right) >= area(top) ? right : top
-  return area(best) > 0 ? best : null
+const shapesOf = new WeakMap<NestContext, Map<number, NestPart>>()
+
+/** Leftover and shared cut line of a layout (see leftover.ts). */
+function measureLayout(ctx: NestContext, placements: Placement[], sheets: SheetInfo[]): { leftover: Leftover; sharedCut: number | null } {
+  let shapes = shapesOf.get(ctx)
+  if (!shapes) shapesOf.set(ctx, (shapes = new Map(ctx.instances.map((p) => [p.id, p]))))
+  const leftover = nestLeftover(shapes, placements, sheets.length, (si) => stockRect(ctx, sheets[si]), ctx.opts.minOffcut ?? DEFAULT_MIN_OFFCUT)
+  if (ctx.opts.gap > 0 || sheets.length === 0) return { leftover, sharedCut: null }
+  const side = Math.min(ctx.sheetW, ctx.sheetH ?? ctx.sheetW)
+  return { leftover, sharedCut: sharedCutLength(shapes, placements, 1e-5 * side, 0.01 * side) }
 }
 
 /** Where the grid search put a part: a sheet, an orientation and a pixel position. */
@@ -1084,16 +1098,12 @@ export function runPassSpec(
 
   const stockArea = sheetStockArea(ctx, sheetInfos)
   let usedArea = 0
-  let offcutScore = 0
-  for (const s of sheetInfos) {
-    usedArea += s.usedW * s.usedH
-    const cut = sheetOffcut(ctx.opts, s)
-    if (cut) {
-      const share = (cut.w * cut.h) / (ctx.opts.sheetWidth! * ctx.opts.sheetHeight!)
-      offcutScore += share + (share * share) / 2
-    }
-  }
-  return { placements, sheets: sheetInfos, placedArea, stockArea, usedArea, offcutScore, spanArea, failures: [...failures], settle: !!spec.settle, fill: !!spec.fill, stack: !!(spec.fill && spec.stack) }
+  for (const s of sheetInfos) usedArea += s.usedW * s.usedH
+  const measured = measureLayout(ctx, placements, sheetInfos)
+  const leftoverScore = measured.leftover.score
+  const sharedCut = (measured.sharedCut ?? 0) / Math.min(ctx.sheetW, ctx.sheetH ?? ctx.sheetW)
+  const sharedFirst = measured.sharedCut != null && ctx.opts.prefer !== 'leftover'
+  return { placements, sheets: sheetInfos, placedArea, stockArea, usedArea, leftoverScore, sharedCut, sharedFirst, spanArea, failures: [...failures], settle: !!spec.settle, fill: !!spec.fill, stack: !!(spec.fill && spec.stack) }
 }
 
 /**
@@ -1121,6 +1131,7 @@ export function finalizeNest(ctx: NestContext, best: PassResult): NestResult {
     resolution: ctx.res,
     utilization: stockArea > 0 ? best.placedArea / stockArea : 0,
     failures: best.failures,
+    ...measureLayout(ctx, placements, sheets),
   }
 }
 
@@ -1146,7 +1157,7 @@ export function nest(
 ): NestResult {
   const ctx = createNestContext(parts, opts, experiments)
   if (!ctx) {
-    return { placements: [], sheets: [], sheetW: 0, sheetH: null, resolution: 1, utilization: 0, failures: [] }
+    return { placements: [], sheets: [], sheetW: 0, sheetH: null, resolution: 1, utilization: 0, failures: [], leftover: { pieces: [], area: 0, score: 0 }, sharedCut: null }
   }
   const n = ctx.instances.length
   const stage1 = planStage1(ctx)

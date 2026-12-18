@@ -5,7 +5,7 @@ import { writeDxf } from './dxf/write'
 import type { PlacedGroup } from './dxf/write'
 import { buildParts, resetPartIds } from './parts'
 import type { GroupingMode, Part } from './parts'
-import { MAX_BALANCE_ROUNDS, betterPass, createNestContext, finalizeNest, planBalanced, planImprove, planStage1, sheetOffcut } from './nest/nester'
+import { MAX_BALANCE_ROUNDS, betterPass, createNestContext, finalizeNest, planBalanced, planImprove, planStage1 } from './nest/nester'
 import type { NestContext, NestOptions, NestPart, NestResult, PassResult, PassSpec } from './nest/nester'
 import { CanvasView, drawPartShape, layoutSheets, partColor } from './render'
 import { demoEntities } from './demo'
@@ -51,6 +51,8 @@ const els = {
   margin: $<HTMLInputElement>('opt-margin'),
   resolution: $<HTMLInputElement>('opt-resolution'),
   attempts: $<HTMLInputElement>('opt-attempts'),
+  minOffcut: $<HTMLInputElement>('opt-min-offcut'),
+  prefer: $<HTMLSelectElement>('opt-prefer'),
   joinTol: $<HTMLInputElement>('opt-join-tol'),
   curveTol: $<HTMLInputElement>('opt-curve-tol'),
   mergeTol: $<HTMLInputElement>('opt-merge-tol'),
@@ -105,6 +107,8 @@ const settingControls: Record<string, HTMLInputElement | HTMLSelectElement> = {
   margin: els.margin,
   resolution: els.resolution,
   attempts: els.attempts,
+  minOffcut: els.minOffcut,
+  prefer: els.prefer,
   joinTol: els.joinTol,
   curveTol: els.curveTol,
   mergeTol: els.mergeTol,
@@ -408,6 +412,8 @@ function nestOptions(): NestOptions {
     sheetHeight: mode === 'wh' ? Math.max(num(els.sheetH, 500), 1) : null,
     rotationStep: parseInt(els.rotation.value, 10) || 0,
     mirror: els.mirror.checked,
+    minOffcut: Math.min(1, Math.max(0, num(els.minOffcut, 2) / 100)),
+    prefer: els.prefer.value === 'leftover' ? 'leftover' : 'shared',
   }
 }
 
@@ -741,17 +747,20 @@ function showStats(
     rows.push(['Nest size', `${fmt(r.sheets[0].usedW)} × ${fmt(r.sheets[0].usedH)} u`])
   }
   rows.push(['Material used', `${(r.utilization * 100).toFixed(1)} %`])
-  if (r.sheetH != null) {
-    // The biggest piece one straight cut across a sheet gives back.
-    let cut: { w: number; h: number; sheet: number } | null = null
-    r.sheets.forEach((s, i) => {
-      const c = sheetOffcut({ sheetWidth: r.sheetW, sheetHeight: r.sheetH }, s)
-      if (c && (!cut || c.w * c.h > cut.w * cut.h)) cut = { ...c, sheet: i + 1 }
-    })
-    const c = cut as { w: number; h: number; sheet: number } | null
-    const where = c && r.sheets.length > 1 ? ` (sheet ${c.sheet})` : ''
-    rows.push(['Largest offcut', c ? `${fmt(c.w)} × ${fmt(c.h)} u${where}` : 'none'])
+  // What is left that is worth keeping: free rectangles above the minimum
+  // size, the drop from a frame's window included.
+  const pieces = r.leftover.pieces
+  if (pieces.length === 0) {
+    rows.push(['Offcuts', 'none worth keeping'])
+  } else {
+    const big = pieces.reduce((p, q) => (q.w * q.h > p.w * p.h ? q : p))
+    const where = r.sheets.length > 1 ? ` (sheet ${big.sheet + 1})` : ''
+    const stock = r.sheetH != null ? r.sheetW * r.sheetH : 0
+    const total = stock > 0 ? `${(r.leftover.area / stock).toFixed(2)} sheets` : `${fmt(r.leftover.area)} u²`
+    rows.push(['Offcuts', `${pieces.length} worth keeping, ${total} in all`])
+    rows.push(['Largest offcut', `${fmt(big.w)} × ${fmt(big.h)} u${where}`])
   }
+  if (r.sharedCut != null) rows.push(['Shared cut line', `${fmt(r.sharedCut)} u`])
   rows.push(['Resolution', `${r.resolution.toFixed(3)} u/px`])
   rows.push(['Nest time', elapsedMs < 9500 ? `${(elapsedMs / 1000).toFixed(2)} s` : `${(elapsedMs / 1000).toFixed(1)} s`])
   if (search) {

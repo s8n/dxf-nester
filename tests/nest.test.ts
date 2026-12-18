@@ -9,7 +9,6 @@ import {
   planImprove,
   planStage1,
   runPassSpec,
-  sheetOffcut,
 } from '../src/nest/nester'
 import type { NestPart, Placement } from '../src/nest/nester'
 import { compactPlacements } from '../src/nest/compact'
@@ -736,6 +735,8 @@ describe('nest', () => {
     expect(res.sheets[0].usedW).toBeLessThanOrEqual(200.5)
     expect(res.sheets[0].usedH).toBeLessThanOrEqual(120.5)
     // What is left is the strip right of the frame, in one piece.
-    expect(sheetOffcut(opts, res.sheets[0])!.w).toBeGreaterThanOrEqual(99.5)
+    const strip = res.leftover.pieces.reduce((p, q) => (q.w * q.h > p.w * p.h ? q : p))
+    expect(strip.w).toBeGreaterThanOrEqual(97)
+    expect(strip.h).toBeGreaterThanOrEqual(149)
   })
 })

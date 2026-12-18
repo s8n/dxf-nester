@@ -10,6 +10,7 @@ import { parseDxf } from '../src/dxf/parse'
 import type { Entity } from '../src/dxf/types'
 import { polygonArea } from '../src/geom'
 import type { Pt } from '../src/geom'
+import { DEFAULT_MIN_OFFCUT, nestLeftover } from '../src/nest/leftover'
 import type { NestOptions, NestPart, NestResult } from '../src/nest/nester'
 import { buildParts, resetPartIds } from '../src/parts'
 import type { GroupingMode } from '../src/parts'
@@ -206,11 +207,10 @@ export interface Measured {
   length: number | null
   /**
    * Stock consumed, as an absolute figure that does not jump when a job spills
-   * onto one more sheet. Fixed sheets: each sheet counts for what is left of it
-   * after the largest straight-cut offcut (everything right of the nest or
-   * everything above it; slivers under a tenth of the sheet's short side do not
-   * count) is taken back, so 8.15 means eight sheets and a bit.
-   * A strip: its used length.
+   * onto one more sheet. Fixed sheets: the sheets used minus the leftover worth
+   * keeping: free rectangles of at least 2 % of a sheet that are not slivers,
+   * the drop from a frame's window included. So 8.15 means eight sheets and a
+   * bit. A strip: its used length.
    */
   consumed: number
   /** The same unit with no waste at all: part area in sheets, or part area over strip width. */
@@ -224,24 +224,19 @@ export function measure(loaded: LoadedJob, res: NestResult): Measured {
   const placedArea = res.placements.reduce((s, pl) => s + areaOf.get(pl.partId)!, 0)
   const strip = res.sheetH == null
   const length = strip ? Math.max(0, ...res.sheets.map((s) => s.usedH)) : null
-  // Fixed sheets: every sheet counts for what one straight cut cannot give
-  // back — the nester's own measure (sheetOffcut), repeated here so this file
-  // also runs against older versions of the nester.
+  // Fixed sheets: the sheets used, minus the leftover worth keeping (the
+  // nester's own measure, leftover.ts; computed here from the placements so
+  // this file also runs against older versions of the nester).
   const sheetArea = res.sheetW * (res.sheetH ?? 1)
-  // An offcut narrower than a tenth of the sheet's short side does not count
-  // (MIN_OFFCUT in nester.ts).
-  const least = 0.1 * Math.min(res.sheetW, res.sheetH ?? 0)
-  const kept = (s: { usedW: number; usedH: number }): number => {
-    const right = res.sheetW - s.usedW >= least ? (res.sheetW - s.usedW) * (res.sheetH ?? 0) : 0
-    const top = (res.sheetH ?? 0) - s.usedH >= least ? res.sheetW * ((res.sheetH ?? 0) - s.usedH) : 0
-    return 1 - Math.max(right, top) / sheetArea
-  }
+  const kept = strip
+    ? 0
+    : nestLeftover(new Map(loaded.parts.map((p) => [p.id, p])), res.placements, res.sheets.length, () => ({ w: res.sheetW, h: res.sheetH! }), DEFAULT_MIN_OFFCUT).area / sheetArea
   return {
     pieces: loaded.parts.reduce((s, p) => s + p.count, 0),
     placed: res.placements.length,
     sheets: res.sheets.length,
     length,
-    consumed: strip ? length! : res.sheets.reduce((sum, s) => sum + kept(s), 0),
+    consumed: strip ? length! : res.sheets.length - kept,
     ideal: strip ? placedArea / res.sheetW : placedArea / (res.sheetW * res.sheetH!),
     // For a strip the nester's own figure is against its bounding box; the
     // benchmark convention is parts over (strip width x used length).

@@ -81,33 +81,43 @@ layouts that are equal on the earlier ones.
 
 1. **Every part placed.**
 2. **Least material:** the fewest sheets (or the shortest strip).
-3. **The most reusable leftover.** Not one big offcut for its own sake: all the
+3. **With spacing 0, the most shared cut line**, so the cutter has less to do. Shared
+   edges are found by the cutting software's path optimizer (LightBurn's, for one), or
+   merged here on export. With a spacing above 0 nothing is shared and this goal does
+   not apply.
+4. **The most reusable leftover.** Not one big offcut for its own sake: all the
    continuous free surface that is worth keeping, on every sheet. That includes the
    drop from a frame's window, which is an offcut too. A piece below a minimum size
    counts for nothing, however much of it there is: it goes in the bin. So small parts
    belong in the gaps that are already too small to keep, and a part in the middle of
    a free area, splitting it in two, is worse than the same part at its edge even
    though the area used is identical.
-4. **With spacing 0, the most shared cut line**, so the cutter has less to do. This
-   pays off when coincident lines are merged on export; unmerged, a shared edge is
-   still cut twice.
 
-The order is a judgement: material normally costs more than cutting time, so 4 never
-overrides 3. Finding the best nest by these measures is not something a program can
-guarantee (the problem is NP-hard); the goal says what "better" means when two
-layouts are compared, and what the placement rules should aim at.
+Goals 3 and 4 can be swapped (Advanced → *At spacing 0, prefer*). They do pull apart:
+packing everything tightly onto one sheet shares the most cut line, while spreading
+parts into the windows of frames on every sheet can leave more to reuse.
 
-Where the code stands against it:
+Finding the best nest by these measures is not something a program can guarantee (the
+problem is NP-hard); the goal says what "better" means when two layouts are compared,
+and what the placement rules should aim at.
 
-- 1 and 2 are what layouts are ranked by first.
-- 3 is approximated. The ranking measures one rectangle per sheet (the largest one a
-  straight cut gives back; under a tenth of the sheet's short side it does not count)
-  and then how much the nest keeps to itself. Free space inside a frame's window is
-  not measured, so a part that splits it is not penalized, and the minimum size is a
-  fixed share of the sheet, not a setting.
-- 4 is pursued during placement (the touching-perimeter rule, and the exact
-  compaction that makes neighbours really coincide) but is not part of the ranking:
-  two otherwise equal layouts are not compared by how much edge they share.
+How it is measured (`src/nest/leftover.ts`):
+
+- **Leftover:** the free space of each sheet, windows inside parts included, is taken
+  apart into rectangles, biggest first. A rectangle counts if it is at least the
+  *smallest offcut worth keeping* (Advanced; default 2 % of a sheet, or of the nest's
+  bounding box when there is no fixed sheet) and not a sliver: its short side at least
+  half the side of a square of that area. One big piece scores more than the same
+  area in several. The result panel lists how many pieces there are, their total and
+  the largest.
+- **Shared cut line:** the total length over which a straight edge of one part lies
+  on a straight edge of another.
+
+Where the code falls short of the goal: the measures decide which of the layouts that
+were tried is kept, but placement itself only partly aims at them. It pursues touching
+edges and fills windows before the slack beside a nest; it does not yet place a part
+with the remaining free rectangle in mind, so a better layout has to turn up among the
+passes and the extra layouts tried.
 
 ## How the nesting works
 
@@ -130,13 +140,8 @@ A classic bottom-left pass runs as a safety net. So do **fill passes**, which pr
 a free spot inside what the sheet already uses (a window in a frame, the gap beside a
 shorter part) over a lower one that would make the nest's bounding box bigger; some
 also stack a big part squarely on the one below instead of staggering it sideways. The
-best pass is kept, judged by parts placed, then sheet count, then on fixed sheets by
-the **offcuts**: the largest rectangle one straight cut gives back from each sheet
-(everything right of the nest or everything above it; a sliver under a tenth of the
-sheet's short side does not count), with one big offcut preferred over the same area
-spread across sheets. Between layouts that tie there, the one that keeps to itself
-wins: small parts in a frame's window rather than in the slack beside the frame. The
-result panel shows the largest offcut.
+best pass is kept, judged as the optimization goal above says: parts placed, then
+material, then shared cut line and reusable leftover.
 
 Positions are searched on a grid, the **nesting resolution** (auto-chosen from sheet
 and part sizes, overridable under *Advanced*). Each part is rasterized into exactly the
@@ -185,8 +190,9 @@ npm run bench:show    # nest every job, write bench/out/nests.html with a drawin
 npm run bench         # nest every job and compare stock consumed with bench/baseline.json
 ```
 
-"Stock consumed" is the sheets used minus those offcuts (for a strip, the used length),
-so one small part on an extra sheet costs a fraction of a sheet, not a whole one.
+"Stock consumed" is the sheets used minus the leftover worth keeping, as defined under
+the optimization goal (for a strip, the used length), so one small part on an extra
+sheet costs a fraction of a sheet, not a whole one.
 
 `npm run bench -- --improve 100` adds 100 keep-improving passes per job.
 `npm run bench -- --save` makes the current results the new baseline, and
