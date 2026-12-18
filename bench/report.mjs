@@ -24,12 +24,14 @@ const groups = [
 ]
 
 const result = (r) => (r.length != null ? `length ${num(r.length)}` : `${r.sheets} sheet${r.sheets === 1 ? '' : 's'}`)
+// Stock consumed and the no-waste figure, in sheets or in strip length.
+const amount = (r, v) => (r.length != null ? num(v) : `${v.toFixed(2)} sheets`)
 const rotation = (r) => (r.rotationStep ? `${r.rotationStep}° steps` : 'no rotation')
 
 const row = (r) => `<tr${r.placed < r.pieces ? ' class="short"' : ''}>
 <th scope="row"><a href="#${r.id}">${esc(r.title)}</a></th>
 <td>${esc(r.stock)}</td><td>${r.gap}</td><td>${r.placed} / ${r.pieces}</td>
-<td>${result(r)}</td><td>${pct(r.utilization)}</td><td>${secs(r.seconds)}</td></tr>`
+<td>${result(r)}</td><td>${amount(r, r.consumed)}</td><td>${amount(r, r.ideal)}</td><td>${pct(r.utilization)}</td><td>${secs(r.seconds)}</td></tr>`
 
 const figure = (r) => `<figure id="${r.id}">
 <figcaption>
@@ -41,6 +43,8 @@ const figure = (r) => `<figure id="${r.id}">
 <div><dt>Rotation</dt><dd>${rotation(r)}</dd></div>
 <div><dt>Placed</dt><dd${r.placed < r.pieces ? ' class="bad"' : ''}>${r.placed} / ${r.pieces}</dd></div>
 <div><dt>Result</dt><dd>${result(r)}</dd></div>
+<div><dt>Stock consumed</dt><dd>${amount(r, r.consumed)}</dd></div>
+<div><dt>Parts alone</dt><dd>${amount(r, r.ideal)}</dd></div>
 <div><dt>Material used</dt><dd>${pct(r.utilization)}</dd></div>
 <div><dt>Time</dt><dd>${secs(r.seconds)}</dd></div>
 </dl>
@@ -58,7 +62,7 @@ const sections = groups
 <h2>${title}</h2>
 <p class="blurb">${blurb}</p>
 <div class="scroll"><table>
-<thead><tr><th scope="col">Job</th><th scope="col">Stock</th><th scope="col">Spacing</th><th scope="col">Placed</th><th scope="col">Result</th><th scope="col">Material used</th><th scope="col">Time</th></tr></thead>
+<thead><tr><th scope="col">Job</th><th scope="col">Stock</th><th scope="col">Spacing</th><th scope="col">Placed</th><th scope="col">Result</th><th scope="col">Stock consumed</th><th scope="col">Parts alone</th><th scope="col">Material used</th><th scope="col">Time</th></tr></thead>
 <tbody>${rs.map(row).join('')}</tbody>
 </table></div>
 ${rs.map(figure).join('\n')}
@@ -134,6 +138,7 @@ dd { margin: 0; font: 500 0.88rem/1.4 var(--mono); font-variant-numeric: tabular
 <header>
 <h1>Benchmark nests</h1>
 <p class="lede">How the nester lays out each benchmark job today, before any of the planned scoring changes. ${reports.length} jobs, ${reports.reduce((s, r) => s + r.pieces, 0)} pieces in total. Dashed outlines are sheets; every part type has its own colour.</p>
+<p class="lede"><b>Stock consumed</b> is the absolute measure: for sheets, every sheet but the emptiest counts whole and the emptiest counts as the share inside the bounding box of its parts, so one small part on a ninth sheet costs a fraction, not a whole sheet. For a strip it is the used length. <b>Parts alone</b> is the same unit with no waste at all, the floor no nest can beat.</p>
 </header>
 ${sections}
 </div>`

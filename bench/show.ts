@@ -32,6 +32,16 @@ export interface JobReport {
   utilization: number
   /** Used length of a strip; null for fixed sheets. */
   length: number | null
+  /**
+   * Stock consumed, as an absolute figure that does not jump when a job spills
+   * onto one more sheet. Fixed sheets: every sheet but the emptiest counts
+   * whole and the emptiest counts as the share of it inside the bounding box
+   * of its parts (what is left over is a usable offcut), so 8.15 means eight
+   * sheets and a bit. A strip: its used length.
+   */
+  consumed: number
+  /** The same unit with no waste at all: part area in sheets, or part area over strip width. */
+  ideal: number
   seconds: number
   warnings: string[]
   svg: string
@@ -109,6 +119,8 @@ for (const job of manifest.jobs) {
   // benchmark convention is parts over (strip width x used length).
   const placedArea = res.placements.reduce((s, pl) => s + loaded.parts.find((p) => p.id === pl.partId)!.area, 0)
   const utilization = strip ? placedArea / (res.sheetW * length!) : res.utilization
+  const emptiest = Math.min(...res.sheets.map((s) => (s.usedW * s.usedH) / (res.sheetW * (res.sheetH ?? 1))))
+  const consumed = strip ? length! : res.sheets.length - 1 + Math.min(1, emptiest)
   const report: JobReport = {
     id: job.id,
     title: job.title,
@@ -124,6 +136,8 @@ for (const job of manifest.jobs) {
     sheets: res.sheets.length,
     utilization,
     length,
+    consumed,
+    ideal: strip ? placedArea / res.sheetW : placedArea / (res.sheetW * res.sheetH!),
     seconds,
     warnings: loaded.warnings,
     svg: draw(loaded, res),
@@ -131,7 +145,7 @@ for (const job of manifest.jobs) {
   reports.push(report)
   console.log(
     `${job.id}: ${report.placed}/${pieces} placed, ` +
-      (strip ? `length ${length!.toFixed(2)}, ` : `${report.sheets} sheet(s), `) +
+      (strip ? `length ${length!.toFixed(2)} (no waste: ${report.ideal.toFixed(2)}), ` : `${report.sheets} sheet(s), ${consumed.toFixed(2)} consumed (no waste: ${report.ideal.toFixed(2)}), `) +
       `${(utilization * 100).toFixed(1)} % used, ${seconds.toFixed(1)} s` +
       (area > 0 && report.placed < pieces ? '  << NOT ALL PLACED' : '')
   )
