@@ -900,9 +900,19 @@ fn build_shape(part: &NestPart, theta: f64, mirror: bool) -> Shape {
         if area == 0.0 {
             continue;
         }
+        // In how many of the part's other rings this one lies. By the majority
+        // of its corners, not by one of them: two outlines of a part may touch
+        // (shapes grouped by layer, drawn edge to edge), and a corner that lies
+        // on the other outline can test as inside it. The outline would then
+        // count as a hole, and other parts could be slid into it.
         let mut depth = 0;
         for j in 0..rings {
-            if j != i && !shape.polys[i].pts.is_empty() && point_in_polygon(shape.polys[i].pts[0], &shape.polys[j].pts) {
+            if j == i {
+                continue;
+            }
+            let pts = &shape.polys[i].pts;
+            let within = pts.iter().filter(|&&p| point_in_polygon(p, &shape.polys[j].pts)).count();
+            if 2 * within > pts.len() {
                 depth += 1;
             }
         }

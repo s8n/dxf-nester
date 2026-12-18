@@ -314,6 +314,32 @@ describe('compaction', () => {
   // panels, side by side. The right-hand group used to end up 0.64 mm off: the
   // panel in it rested against the upper frame's inner wall, which pinned that
   // frame (and with it both panels) short of its neighbours.
+  it('keeps a part out of an outline that touches another outline of the same part', () => {
+    // Two squares drawn edge to edge that move as one part (as with "by
+    // layer" grouping). The left one starts at a corner lying on the right
+    // one's edge; it is solid all the same, not a hole of its neighbour.
+    const twin: NestPart = {
+      id: 1,
+      rings: [
+        [{ x: 10, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 10 }, { x: 10, y: 10 }],
+        [{ x: 10, y: 5 }, { x: 10, y: 10 }, { x: 0, y: 10 }, { x: 0, y: 0 }, { x: 10, y: 0 }],
+      ],
+      opens: [],
+      width: 20,
+      height: 10,
+      area: 200,
+      count: 1,
+    }
+    const block: NestPart = { id: 2, rings: [rect(4, 4)], opens: [], width: 4, height: 4, area: 16, count: 1 }
+    const out = compactPlacements([twin, block], [
+      { partId: 1, sheet: 0, theta: 0, mirror: false, tx: 0, ty: 0 },
+      { partId: 2, sheet: 0, theta: 0, mirror: false, tx: 3, ty: 14 },
+    ], 0, 0)
+    // The block comes to rest on top of the left square.
+    expect(out.placements[1].ty).toBeCloseTo(10, 9)
+    expect(out.placements[1].tx).toBeCloseTo(0, 9)
+  })
+
   it('packs the case fixture into two identical groups in full contact', () => {
     const { entities, warnings } = parseDxf(caseDxf)
     expect(warnings).toHaveLength(0)
