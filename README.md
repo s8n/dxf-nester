@@ -272,13 +272,9 @@ not anything the original projects specify.
   most likely to rule a position out, and starting each copy of a part where the last
   one went: the grid search's shortcuts come from here.
 
-Read for this, and not used yet: the best published results on the academic instances
-come from a different kind of method, which lets parts overlap in a strip that is too
-short and then moves them apart (J. Gardeyn, G. Vanden Berghe, T. Wauters, 2025, *An
-open-source heuristic to reboot 2D nesting research*,
-[arXiv:2509.13329](https://arxiv.org/abs/2509.13329); on a pixel grid like this one,
-S. Umetani, S. Murakami, 2022, *Coordinate descent heuristics for the irregular strip
-packing problem of rasterized shapes*, [arXiv:2104.04525](https://arxiv.org/abs/2104.04525)).
-Those run for minutes per job where this nester takes seconds. On the academic strip
-instances its density is 3 to 15 points below the best published one (`npm run bench`
-prints both), and further below on the two that are cut-up rectangles.
+The best published results on the academic instances come from a different kind of
+method, which lets parts overlap in a strip that is too short and then moves them
+apart. That runs for minutes per job where this nester takes seconds, and on the
+academic strip instances this nester's density is 3 to 15 points below the best
+published one (`npm run bench` prints both), further below on the two that are cut-up
+rectangles.
