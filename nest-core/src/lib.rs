@@ -43,9 +43,9 @@ impl NestSession {
     }
 
     /// Start a pass: policy is "bl" or "contact", with `pool` sheets open;
-    /// `fill` is PassSpec.fill in nester.ts.
+    /// `fill`: 0 = off, 1 = PassSpec.fill, 2 = fill with PassSpec.stack (nester.ts).
     #[wasm_bindgen(js_name = beginPass)]
-    pub fn begin_pass(&mut self, policy: &str, pool: usize, fill: bool) -> Result<(), JsError> {
+    pub fn begin_pass(&mut self, policy: &str, pool: usize, fill: u8) -> Result<(), JsError> {
         let policy = match policy {
             "bl" => nest::Policy::Bl,
             "contact" => nest::Policy::Contact,

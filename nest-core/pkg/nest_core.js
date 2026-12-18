@@ -13,10 +13,10 @@ export class NestSession {
     }
     /**
      * Start a pass: policy is "bl" or "contact", with `pool` sheets open;
-     * `fill` is PassSpec.fill in nester.ts.
+     * `fill`: 0 = off, 1 = PassSpec.fill, 2 = fill with PassSpec.stack (nester.ts).
      * @param {string} policy
      * @param {number} pool
-     * @param {boolean} fill
+     * @param {number} fill
      */
     beginPass(policy, pool, fill) {
         const ptr0 = passStringToWasm0(policy, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);

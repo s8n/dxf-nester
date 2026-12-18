@@ -6,9 +6,9 @@ export class NestSession {
     [Symbol.dispose](): void;
     /**
      * Start a pass: policy is "bl" or "contact", with `pool` sheets open;
-     * `fill` is PassSpec.fill in nester.ts.
+     * `fill`: 0 = off, 1 = PassSpec.fill, 2 = fill with PassSpec.stack (nester.ts).
      */
-    beginPass(policy: string, pool: number, fill: boolean): void;
+    beginPass(policy: string, pool: number, fill: number): void;
     instanceCount(): number;
     /**
      * parts_json: NestPart[]; opts_json: NestOptions — the exact TS shapes.

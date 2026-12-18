@@ -93,7 +93,8 @@ placed. Leading with only one or two containers is also tried, which keeps pocke
 available for big parts instead of letting containers interlock with each other first.
 A classic bottom-left pass runs as a safety net. So do **fill passes**, which prefer
 a free spot inside what the sheet already uses (a window in a frame, the gap beside a
-shorter part) over a lower one that would make the nest's bounding box bigger. The
+shorter part) over a lower one that would make the nest's bounding box bigger; some
+also stack a big part squarely on the one below instead of staggering it sideways. The
 best pass is kept, judged by parts placed, then sheet count, then on fixed sheets by
 the **offcuts**: the largest rectangle one straight cut gives back from each sheet
 (everything right of the nest or everything above it). The result panel shows the

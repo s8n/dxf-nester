@@ -124,8 +124,9 @@ struct Sheet {
     /// The same for searches that may overhang the sheet's far edges.
     fits_over: HashMap<usize, Option<(usize, usize)>>,
     /// The same for searches capped to what the sheet already uses, with the
-    /// cap they ran under: (cap x, cap y, result).
-    fits_cap: HashMap<usize, (usize, usize, Option<(usize, usize)>)>,
+    /// cap they ran under: (cap x, cap y, result). One per kind of cap:
+    /// [0] inside the used box, [1] its width only (cap y = usize::MAX).
+    fits_cap: [HashMap<usize, (usize, usize, Option<(usize, usize)>)>; 2],
     /// Pixel extent of what has been stamped (usedW / usedH in nester.ts).
     used_w: usize,
     used_h: usize,
@@ -175,8 +176,8 @@ pub struct NestContext {
     part_rotations: HashMap<i32, Vec<f64>>,
     /// The pass in progress (begin_pass / place / stamp).
     policy: Policy,
-    /// PassSpec.fill of the pass in progress.
-    fill: bool,
+    /// The pass in progress: 0 = no fill, 1 = PassSpec.fill, 2 = with PassSpec.stack.
+    fill: u8,
     sheets: Vec<Sheet>,
 }
 
@@ -283,7 +284,7 @@ impl NestContext {
             masks: Vec::new(),
             part_rotations,
             policy: Policy::Bl,
-            fill: false,
+            fill: 0,
             sheets: Vec::new(),
         })
     }
@@ -481,7 +482,8 @@ fn find_fit(
     inner_h_px: Option<f64>,
     pad: usize,
     overhang: bool,
-    // Only positions up to this column and row (to search inside what is already used).
+    // Only positions up to this column and row (to search inside what is
+    // already used); row usize::MAX = no row limit.
     cap: Option<(usize, usize)>,
 ) -> Option<(usize, usize)> {
     let over = if overhang { OVERHANG as f64 } else { 0.0 };
@@ -503,11 +505,17 @@ fn find_fit(
     };
     if let Some((cx, cy)) = cap {
         max_x = max_x.min(cx);
-        y_limit = Some(y_limit.map_or(cy, |yl| yl.min(cy)));
+        if cy != usize::MAX {
+            y_limit = Some(y_limit.map_or(cy, |yl| yl.min(cy)));
+        }
     }
+    let slot = match cap {
+        Some((_, cy)) if cy == usize::MAX => 1,
+        _ => 0,
+    };
     // A capped search can only resume from an earlier one under the same cap.
     let known = match cap {
-        Some((cx, cy)) => match sheet.fits_cap.get(&mi) {
+        Some((cx, cy)) => match sheet.fits_cap[slot].get(&mi) {
             Some(&(px, py, pos)) if px == cx && py == cy => Some(pos),
             _ => None,
         },
@@ -549,7 +557,7 @@ fn find_fit(
         y = end + 1;
     }
     if let Some((cx, cy)) = cap {
-        sheet.fits_cap.insert(mi, (cx, cy, found));
+        sheet.fits_cap[slot].insert(mi, (cx, cy, found));
     } else if overhang {
         sheet.fits_over.insert(mi, found);
     } else {
@@ -571,7 +579,7 @@ fn new_sheet(ctx: &NestContext) -> Sheet {
         contact_rows: 0,
         top_nest: 0,
         fits: HashMap::new(),
-        fits_cap: HashMap::new(),
+        fits_cap: [HashMap::new(), HashMap::new()],
         used_w: 0,
         used_h: 0,
         fits_over: HashMap::new(),
@@ -620,15 +628,20 @@ fn best_on_sheet(ctx: &mut NestContext, pi: usize, sheet: &mut Sheet, overhang: 
                 }
             };
             let Some(pos) = find_fit(sheet, mi, mask, inner_w_px, inner_h_px, pad, overhang, None) else { continue };
-            let mut candidates = [Some(pos), None];
+            let mut candidates = [Some(pos), None, None];
             // The lowest spot may lie outside what is used so far while a hole
             // or gap inside it is free: look for one of those too.
-            if fill && !strip && growth(sheet, pos.0, pos.1) > 0 && sheet.used_w >= mask.w && sheet.used_h >= mask.h {
+            if fill > 0 && !strip && growth(sheet, pos.0, pos.1) > 0 && sheet.used_w >= mask.w && sheet.used_h >= mask.h {
                 let cap = (sheet.used_w - mask.w, sheet.used_h - mask.h);
                 candidates[1] = find_fit(sheet, mi, mask, inner_w_px, inner_h_px, pad, false, Some(cap));
             }
+            // Or one that makes the nest taller but no wider (PassSpec.stack).
+            if fill == 2 && !strip && growth(sheet, pos.0, pos.1) > 0 && sheet.used_w >= mask.w {
+                let cap = (sheet.used_w - mask.w, usize::MAX);
+                candidates[2] = find_fit(sheet, mi, mask, inner_w_px, inner_h_px, pad, false, Some(cap));
+            }
             for (x, y) in candidates.into_iter().flatten() {
-                let g = if fill { growth(sheet, x, y) } else { 0 };
+                let g = if fill > 0 { growth(sheet, x, y) } else { 0 };
                 let c = if policy == Policy::Contact {
                     ensure_contact(sheet, y + pad_c + mask.h, pad_c, inner_w);
                     overlap_count(&sheet.occ_c, &mask.grid, x + pad_c, y + pad_c) as i64
@@ -657,7 +670,7 @@ fn best_on_sheet(ctx: &mut NestContext, pi: usize, sheet: &mut Sheet, overhang: 
 /// the same answers as tsRaster() there.
 impl NestContext {
     /// Start a pass with `pool` empty sheets already open.
-    pub fn begin_pass(&mut self, policy: Policy, pool: usize, fill: bool) {
+    pub fn begin_pass(&mut self, policy: Policy, pool: usize, fill: u8) {
         self.policy = policy;
         self.fill = fill;
         self.sheets = Vec::new();
@@ -772,7 +785,7 @@ impl NestContext {
 pub fn run_pass<F: FnMut(usize, usize)>(ctx: &mut NestContext, spec: &PassSpec, mut on_progress: F) -> PassResult {
     let total = spec.order.len();
     let pool = spec.assign.as_ref().map_or(0, |a| a.iter().map(|&si| si + 1).max().unwrap_or(0));
-    ctx.begin_pass(spec.policy, pool, false);
+    ctx.begin_pass(spec.policy, pool, 0);
 
     let mut fits: Vec<Fit> = Vec::new();
     let mut failures: Vec<i32> = Vec::new();

@@ -220,5 +220,8 @@ describe('wasm engine equivalence', () => {
     })
     expect(ts.failures).toHaveLength(0)
     expect(ts.fill).toBe(true)
+    // Stage 1 includes stack passes, so the compare above covered them; a job
+    // where stacking wins: two frames that otherwise stagger.
+    expect(planStage1(createNestContext([frame], { gap: 2, margin: 3, resolution: 0.5, sheetWidth: 300, sheetHeight: 150, rotationStep: 90, mirror: false })!).some((sp) => sp.stack)).toBe(true)
   })
 })

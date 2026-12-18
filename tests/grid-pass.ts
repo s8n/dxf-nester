@@ -8,7 +8,7 @@ import type { NestContext, PassSpec, Placement } from '../src/nest/nester'
  */
 export function gridPass(ctx: NestContext, spec: PassSpec): Placement[] {
   const engine = tsRaster(ctx)
-  engine.beginPass(spec.policy, 0, false)
+  engine.beginPass(spec.policy, 0, 0)
   const out: Placement[] = []
   for (const instance of spec.order) {
     const fit = engine.place(instance, -1, false)
