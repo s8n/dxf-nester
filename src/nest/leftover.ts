@@ -27,24 +27,47 @@ export interface LeftoverPiece {
   y: number
   w: number
   h: number
+  /** 0..1: how much of its area counts, given how narrow it is (see LeftoverRules.minWidth). */
+  weight: number
 }
 
 export interface Leftover {
   pieces: LeftoverPiece[]
   /** Sum of the pieces' areas. */
   area: number
+  /** Sum of the pieces' areas times their weights: what the leftover is worth. */
+  worth: number
   /**
-   * What layouts are ranked by: per piece its share `s` of one stock rectangle,
-   * as s^1.5, summed. A small offcut is much less useful than a large one, so
-   * area counts for more the bigger the piece it is on: on a piece of 30 % of
-   * a sheet about 2.4 times what it counts on one of 5 %, and merging two
-   * pieces of 20 % into one is worth giving up a fifth of their area.
+   * What layouts are ranked by: per piece its weighted share `s` of one stock
+   * rectangle, as s^exponent, summed (see LeftoverRules.exponent).
    */
   score: number
 }
 
-/** Default for NestOptions.minOffcut: a piece under this share of the stock is scrap. */
-export const DEFAULT_MIN_OFFCUT = 0.02
+/** What counts as leftover worth keeping, and how pieces compare. */
+export interface LeftoverRules {
+  /** A piece under this share of the stock's area is scrap (a piece of exactly
+   * this share counts). */
+  minShare: number
+  /**
+   * A piece narrower than this share of the stock's short side is scrap too,
+   * however long it is. From there its area counts for more the wider it is,
+   * in full from WIDTH_FULL times this. A long strip is fine; a thin one is not.
+   */
+  minWidth: number
+  /**
+   * How much a big piece is preferred over the same area in small ones: 1 =
+   * not at all (the most leftover in total wins); 1.5 = area on a piece of
+   * 30 % of a sheet counts about 2.4 times what it does on one of 5 %, and
+   * merging two pieces of 20 % is worth giving up a fifth of their area.
+   */
+  exponent: number
+}
+
+export const DEFAULT_LEFTOVER_RULES: LeftoverRules = { minShare: 0.03, minWidth: 0.1, exponent: 1.5 }
+
+/** A piece counts in full from this many times LeftoverRules.minWidth. */
+const WIDTH_FULL = 2.5
 
 /** Cells along the longer side of the grid the free space is measured on. */
 const GRID = 256
@@ -65,13 +88,13 @@ function placedRings(shape: PlacedShape, pl: PlacedAt): Pt[][] {
 /**
  * The reusable leftover of one stock rectangle (a sheet, or the used part of a
  * strip): the free space, windows inside parts included, taken apart into
- * rectangles, biggest first. A rectangle counts if it is at least `minShare`
- * of the stock by area and not a sliver: its short side at least half the side
- * of a square of that area. Everything smaller is scrap and counts for
- * nothing. Measured on a coarse grid, on the safe side: a cell a part touches
- * is not free.
+ * rectangles, the most valuable first. A rectangle counts if it is at least
+ * rules.minShare of the stock by area and wider than rules.minWidth of the
+ * stock's short side; everything else is scrap and counts for nothing.
+ * Measured on a coarse grid, on the safe side: a cell a part touches is not
+ * free.
  */
-export function stockLeftover(rings: Pt[][][], stockW: number, stockH: number, minShare: number, sheet = 0): LeftoverPiece[] {
+export function stockLeftover(rings: Pt[][][], stockW: number, stockH: number, rules: LeftoverRules, sheet = 0): LeftoverPiece[] {
   if (!(stockW > 0) || !(stockH > 0)) return []
   const cell = Math.max(stockW, stockH) / GRID
   const gw = Math.max(1, Math.round(stockW / cell))
@@ -109,17 +132,18 @@ export function stockLeftover(rings: Pt[][][], stockW: number, stockH: number, m
     }
   }
 
-  const minArea = Math.max(0, minShare) * stockW * stockH
-  const minSide = Math.sqrt(minArea) / 2
-  const minW = Math.max(1, Math.ceil(minSide / cx - 1e-9))
-  const minH = Math.max(1, Math.ceil(minSide / cy - 1e-9))
+  const minArea = Math.max(0, rules.minShare) * stockW * stockH
+  const narrow = Math.max(0, rules.minWidth) * Math.min(stockW, stockH)
+  // 0 at the narrowest width that counts, 1 from WIDTH_FULL times that.
+  const weightOf = (w: number, h: number): number =>
+    narrow <= 0 ? 1 : Math.min(1, Math.max(0, (Math.min(w, h) - narrow) / ((WIDTH_FULL - 1) * narrow)))
   const pieces: LeftoverPiece[] = []
   const heights = new Int32Array(gw)
   const stackX = new Int32Array(gw + 1)
   const stackH = new Int32Array(gw + 1)
   while (pieces.length < MAX_PIECES) {
-    // Largest free rectangle that is not a sliver: the histogram method, which
-    // visits every maximal rectangle.
+    // The free rectangle worth most (area times weight): the histogram method,
+    // which visits every maximal rectangle.
     heights.fill(0)
     let best = 0
     let bx = 0
@@ -136,8 +160,9 @@ export function stockLeftover(rings: Pt[][][], stockW: number, stockH: number, m
           const rh = stackH[top]
           const rw = x - stackX[top]
           start = stackX[top]
-          if (rh >= minH && rw >= minW && rw * rh > best) {
-            best = rw * rh
+          const worth = rw * rh * cx * cy >= minArea - 1e-9 ? rw * rh * weightOf(rw * cx, rh * cy) : 0
+          if (worth > best) {
+            best = worth
             bx = start
             by = y - rh + 1
             bw = rw
@@ -149,8 +174,8 @@ export function stockLeftover(rings: Pt[][][], stockW: number, stockH: number, m
         top++
       }
     }
-    if (best === 0 || best * cx * cy < minArea - 1e-9) break
-    pieces.push({ sheet, x: bx * cx, y: by * cy, w: bw * cx, h: bh * cy })
+    if (best <= 0) break
+    pieces.push({ sheet, x: bx * cx, y: by * cy, w: bw * cx, h: bh * cy, weight: weightOf(bw * cx, bh * cy) })
     for (let y = by; y < by + bh; y++) occ.fill(1, y * gw + bx, y * gw + bx + bw)
   }
   return pieces
@@ -158,28 +183,29 @@ export function stockLeftover(rings: Pt[][][], stockW: number, stockH: number, m
 
 /**
  * The leftover of a whole nest. `stock(sheet)` gives each sheet's stock
- * rectangle; `minShare` is the share of it below which a piece is scrap.
+ * rectangle.
  */
 export function nestLeftover(
   shapes: Map<number, PlacedShape>,
   placements: PlacedAt[],
   sheets: number,
   stock: (sheet: number) => { w: number; h: number },
-  minShare: number
+  rules: LeftoverRules = DEFAULT_LEFTOVER_RULES
 ): Leftover {
   const bySheet: Pt[][][][] = Array.from({ length: sheets }, () => [])
   for (const pl of placements) {
     const shape = shapes.get(pl.partId)
     if (shape && bySheet[pl.sheet]) bySheet[pl.sheet].push(placedRings(shape, pl))
   }
-  const out: Leftover = { pieces: [], area: 0, score: 0 }
+  const out: Leftover = { pieces: [], area: 0, worth: 0, score: 0 }
   for (let si = 0; si < sheets; si++) {
     const { w, h } = stock(si)
-    for (const piece of stockLeftover(bySheet[si], w, h, minShare, si)) {
-      const share = (piece.w * piece.h) / (w * h)
+    for (const piece of stockLeftover(bySheet[si], w, h, rules, si)) {
+      const share = ((piece.w * piece.h) / (w * h)) * piece.weight
       out.pieces.push(piece)
       out.area += piece.w * piece.h
-      out.score += Math.pow(share, 1.5)
+      out.worth += piece.w * piece.h * piece.weight
+      out.score += Math.pow(share, rules.exponent)
     }
   }
   return out

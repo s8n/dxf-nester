@@ -52,6 +52,8 @@ const els = {
   resolution: $<HTMLInputElement>('opt-resolution'),
   attempts: $<HTMLInputElement>('opt-attempts'),
   minOffcut: $<HTMLInputElement>('opt-min-offcut'),
+  minOffcutWidth: $<HTMLInputElement>('opt-min-offcut-width'),
+  offcuts: $<HTMLSelectElement>('opt-offcuts'),
   prefer: $<HTMLSelectElement>('opt-prefer'),
   joinTol: $<HTMLInputElement>('opt-join-tol'),
   curveTol: $<HTMLInputElement>('opt-curve-tol'),
@@ -107,7 +109,10 @@ const settingControls: Record<string, HTMLInputElement | HTMLSelectElement> = {
   margin: els.margin,
   resolution: els.resolution,
   attempts: els.attempts,
-  minOffcut: els.minOffcut,
+  // Renamed when its default went from 2 to 3, so a saved 2 does not stick.
+  minOffcutPct: els.minOffcut,
+  minOffcutWidth: els.minOffcutWidth,
+  offcuts: els.offcuts,
   prefer: els.prefer,
   joinTol: els.joinTol,
   curveTol: els.curveTol,
@@ -412,7 +417,9 @@ function nestOptions(): NestOptions {
     sheetHeight: mode === 'wh' ? Math.max(num(els.sheetH, 500), 1) : null,
     rotationStep: parseInt(els.rotation.value, 10) || 0,
     mirror: els.mirror.checked,
-    minOffcut: Math.min(1, Math.max(0, num(els.minOffcut, 2) / 100)),
+    minOffcut: Math.min(1, Math.max(0, num(els.minOffcut, 3) / 100)),
+    minOffcutWidth: Math.min(1, Math.max(0, num(els.minOffcutWidth, 10) / 100)),
+    offcuts: els.offcuts.value === 'total' ? 'total' : els.offcuts.value === 'balanced' ? 'balanced' : 'larger',
     prefer: els.prefer.value === 'leftover' ? 'leftover' : 'shared',
   }
 }

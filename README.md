@@ -104,14 +104,19 @@ and what the placement rules should aim at.
 How it is measured (`src/nest/leftover.ts`):
 
 - **Leftover:** the free space of each sheet, windows inside parts included, is taken
-  apart into rectangles, biggest first. A rectangle counts if it is at least the
-  *smallest offcut worth keeping* (Advanced; default 2 % of a sheet, or of the nest's
-  bounding box when there is no fixed sheet) and not a sliver: its short side at least
-  half the side of a square of that area. A small offcut is much less
-  useful than a large one, so a piece of share s of a sheet scores s^1.5: area counts
-  for more the bigger the piece it is on, and shrinking a small offcut to enlarge a
-  big one can win even at a net loss of area. The result panel lists how many pieces there are, their total and
-  the largest.
+  apart into rectangles, the most valuable first. Three Advanced settings say what a
+  piece is worth:
+  - *Smallest offcut worth keeping* (default 3 % of a sheet, or of the nest's bounding
+    box when there is no fixed sheet): anything smaller is scrap.
+  - *Narrowest offcut worth keeping* (default 10 % of the sheet's short side): a
+    thinner piece is scrap however long it is, and its area counts for more the wider
+    it is, in full from 2.5 times that. A long strip is fine; a thin one is not.
+  - *Offcuts: prefer* fewer, larger offcuts (default), the most leftover in total, or
+    a balance. A small offcut is much less useful than a large one, so by default a
+    piece of share s of a sheet scores s^1.5: shrinking a small offcut to enlarge a
+    big one can win even at a net loss of area. "Most in total" scores plain area.
+
+  The result panel lists how many pieces there are, their total and the largest.
 - **Shared cut line:** the total length over which a straight edge of one part lies
   on a straight edge of another.
 

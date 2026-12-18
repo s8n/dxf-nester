@@ -138,7 +138,7 @@ dd { margin: 0; font: 500 0.88rem/1.4 var(--mono); font-variant-numeric: tabular
 <header>
 <h1>Benchmark nests</h1>
 <p class="lede">How the nester lays out each benchmark job today, before any of the planned scoring changes. ${reports.length} jobs, ${reports.reduce((s, r) => s + r.pieces, 0)} pieces in total. Dashed outlines are sheets; every part type has its own colour.</p>
-<p class="lede"><b>Stock consumed</b> is the absolute measure: for sheets, the sheets used minus the leftover worth keeping (free rectangles of at least 2 % of a sheet that are not slivers, the drop from a frame's window included), so one small part on a ninth sheet costs a fraction, not a whole sheet. For a strip it is the used length. <b>Parts alone</b> is the same unit with no waste at all, the floor no nest can beat.</p>
+<p class="lede"><b>Stock consumed</b> is the absolute measure: for sheets, the sheets used minus the leftover worth keeping (free rectangles of at least 3 % of a sheet, narrow ones counted in part or not at all, the drop from a frame's window included), so one small part on a ninth sheet costs a fraction, not a whole sheet. For a strip it is the used length. <b>Parts alone</b> is the same unit with no waste at all, the floor no nest can beat.</p>
 </header>
 ${sections}
 </div>`

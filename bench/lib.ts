@@ -10,7 +10,7 @@ import { parseDxf } from '../src/dxf/parse'
 import type { Entity } from '../src/dxf/types'
 import { polygonArea } from '../src/geom'
 import type { Pt } from '../src/geom'
-import { DEFAULT_MIN_OFFCUT, nestLeftover } from '../src/nest/leftover'
+import { nestLeftover } from '../src/nest/leftover'
 import type { NestOptions, NestPart, NestResult } from '../src/nest/nester'
 import { buildParts, resetPartIds } from '../src/parts'
 import type { GroupingMode } from '../src/parts'
@@ -208,8 +208,9 @@ export interface Measured {
   /**
    * Stock consumed, as an absolute figure that does not jump when a job spills
    * onto one more sheet. Fixed sheets: the sheets used minus the leftover worth
-   * keeping: free rectangles of at least 2 % of a sheet that are not slivers,
-   * the drop from a frame's window included. So 8.15 means eight sheets and a
+   * keeping at the default rules: free rectangles of at least 3 % of a sheet,
+   * narrow ones counted in part or not at all, the drop from a frame's window
+   * included. So 8.15 means eight sheets and a
    * bit. A strip: its used length.
    */
   consumed: number
@@ -230,7 +231,7 @@ export function measure(loaded: LoadedJob, res: NestResult): Measured {
   const sheetArea = res.sheetW * (res.sheetH ?? 1)
   const kept = strip
     ? 0
-    : nestLeftover(new Map(loaded.parts.map((p) => [p.id, p])), res.placements, res.sheets.length, () => ({ w: res.sheetW, h: res.sheetH! }), DEFAULT_MIN_OFFCUT).area / sheetArea
+    : nestLeftover(new Map(loaded.parts.map((p) => [p.id, p])), res.placements, res.sheets.length, () => ({ w: res.sheetW, h: res.sheetH! })).worth / sheetArea
   return {
     pieces: loaded.parts.reduce((s, p) => s + p.count, 0),
     placed: res.placements.length,

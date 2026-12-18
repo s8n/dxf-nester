@@ -1,6 +1,6 @@
 import type { Pt } from '../geom'
 import { ExactLayout, compactPlacements } from './compact'
-import { DEFAULT_MIN_OFFCUT, nestLeftover, sharedCutLength } from './leftover'
+import { DEFAULT_LEFTOVER_RULES, nestLeftover, sharedCutLength } from './leftover'
 import type { Leftover } from './leftover'
 import { BitGrid, PX_EPS, bandMask, collide, dilate, orInto, overlapCount, rasterize, snapPx } from './raster'
 
@@ -35,9 +35,21 @@ export interface NestOptions {
   /**
    * The smallest leftover worth keeping, as a share of the stock (a sheet; or,
    * without a fixed sheet, the nest's bounding box). Smaller free pieces are
-   * scrap and count for nothing. Default DEFAULT_MIN_OFFCUT.
+   * scrap and count for nothing. Default 0.03.
    */
   minOffcut?: number
+  /**
+   * The narrowest leftover worth keeping, as a share of the stock's short
+   * side: a thinner piece is scrap however long it is, and one a little wider
+   * counts only in part (see LeftoverRules.minWidth). Default 0.1.
+   */
+  minOffcutWidth?: number
+  /**
+   * How leftover pieces compare: 'larger' (default) = fewer, larger pieces,
+   * even at some loss in total; 'total' = the most leftover in total;
+   * 'balanced' = in between. (LeftoverRules.exponent 1.5 / 1 / 1.25.)
+   */
+  offcuts?: 'larger' | 'balanced' | 'total'
   /**
    * With gap 0, what decides between layouts that place the same parts on the
    * same stock: 'shared' (default) = the most shared cut line first, then the
@@ -671,7 +683,11 @@ const shapesOf = new WeakMap<NestContext, Map<number, NestPart>>()
 function measureLayout(ctx: NestContext, placements: Placement[], sheets: SheetInfo[]): { leftover: Leftover; sharedCut: number | null } {
   let shapes = shapesOf.get(ctx)
   if (!shapes) shapesOf.set(ctx, (shapes = new Map(ctx.instances.map((p) => [p.id, p]))))
-  const leftover = nestLeftover(shapes, placements, sheets.length, (si) => stockRect(ctx, sheets[si]), ctx.opts.minOffcut ?? DEFAULT_MIN_OFFCUT)
+  const leftover = nestLeftover(shapes, placements, sheets.length, (si) => stockRect(ctx, sheets[si]), {
+    minShare: ctx.opts.minOffcut ?? DEFAULT_LEFTOVER_RULES.minShare,
+    minWidth: ctx.opts.minOffcutWidth ?? DEFAULT_LEFTOVER_RULES.minWidth,
+    exponent: ctx.opts.offcuts === 'total' ? 1 : ctx.opts.offcuts === 'balanced' ? 1.25 : DEFAULT_LEFTOVER_RULES.exponent,
+  })
   if (ctx.opts.gap > 0 || sheets.length === 0) return { leftover, sharedCut: null }
   const side = Math.min(ctx.sheetW, ctx.sheetH ?? ctx.sheetW)
   return { leftover, sharedCut: sharedCutLength(shapes, placements, 1e-5 * side, 0.01 * side) }
@@ -1157,7 +1173,7 @@ export function nest(
 ): NestResult {
   const ctx = createNestContext(parts, opts, experiments)
   if (!ctx) {
-    return { placements: [], sheets: [], sheetW: 0, sheetH: null, resolution: 1, utilization: 0, failures: [], leftover: { pieces: [], area: 0, score: 0 }, sharedCut: null }
+    return { placements: [], sheets: [], sheetW: 0, sheetH: null, resolution: 1, utilization: 0, failures: [], leftover: { pieces: [], area: 0, worth: 0, score: 0 }, sharedCut: null }
   }
   const n = ctx.instances.length
   const stage1 = planStage1(ctx)
