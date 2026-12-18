@@ -69,13 +69,15 @@ interface Outcome {
 function runJob(job: Job): Outcome {
   const loaded = loadJob(job)
   let seconds = Infinity
-  let res = nestJob(loaded, improve)
+  // One run first to warm up, unless this is a --parallel run, whose times
+  // are rough anyway: there it would only double the wait.
+  let res = only1 == null ? nestJob(loaded, improve) : null
   for (let i = 0; i < repeat; i++) {
     const t0 = performance.now()
     res = nestJob(loaded, improve)
     seconds = Math.min(seconds, (performance.now() - t0) / 1000)
   }
-  const m = measure(loaded, res)
+  const m = measure(loaded, res!)
   return { row: { placed: m.placed, pieces: m.pieces, sheets: m.sheets, consumed: m.consumed, ideal: m.ideal, seconds }, m }
 }
 
@@ -137,34 +139,41 @@ console.log(
   `${pad('job', 26)}${lead('placed', 10)}${lead('sheets', 8)}${lead('consumed', 11)}${lead('vs base', 9)}${lead('no waste', 10)}${lead('density/best', 15)}${lead('time', 8)}`
 )
 const wanted = manifest.jobs.filter((job) => !only.length || only.some((w) => job.id.includes(w)))
-// Jobs are started in order, up to `parallel` at a time, and printed in order.
-const started: (Promise<Outcome> | null)[] = []
+// Up to `parallel` jobs run at a time. With several, the longest go first (by
+// their time in the baseline), so that the run does not end on one long job
+// with the other cores idle; the rows are printed in the manifest's order.
+const outcomes = new Map<number, Promise<Outcome>>()
+const inFlight = new Set<Promise<unknown>>()
+const queue = wanted.map((_, i) => i).filter((i) => jobAvailable(wanted[i]))
+if (parallel > 1) queue.sort((a, b) => (baseline[wanted[b].id]?.seconds ?? Infinity) - (baseline[wanted[a].id]?.seconds ?? Infinity) || a - b)
 let running = 0
-let next = 0
 const startMore = (): void => {
-  while (running < parallel && next < wanted.length) {
-    const job = wanted[next++]
-    if (!jobAvailable(job)) {
-      started.push(null)
-      continue
-    }
+  while (running < parallel && queue.length > 0) {
+    const job = wanted[queue.shift()!]
     running++
-    const p = parallel > 1 ? nestJobApart(job) : Promise.resolve().then(() => runJob(job))
-    started.push(p)
-    void p.then(
-      () => {
-        running--
-        startMore()
-      },
+    const done = parallel > 1 ? nestJobApart(job) : Promise.resolve().then(() => runJob(job))
+    outcomes.set(wanted.indexOf(job), done)
+    const settled: Promise<unknown> = done.then(
+      () => {},
       () => {}
     )
+    inFlight.add(settled)
+    void settled.then(() => {
+      inFlight.delete(settled)
+      running--
+      startMore()
+    })
   }
 }
 for (let i = 0; i < wanted.length; i++) {
+  if (!jobAvailable(wanted[i])) {
+    console.log(`${pad(wanted[i].id, 26)}  files missing (run: npm run bench:fetch)`)
+    continue
+  }
+  // A job further down the queue starts as soon as one before it finishes.
   startMore()
-  const p = started[i]
-  if (!p) console.log(`${pad(wanted[i].id, 26)}  files missing (run: npm run bench:fetch)`)
-  else printJob(wanted[i], await p)
+  while (!outcomes.has(i)) await Promise.race(inFlight)
+  printJob(wanted[i], await outcomes.get(i)!)
 }
 
 console.log('')
