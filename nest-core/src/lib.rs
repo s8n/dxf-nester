@@ -17,13 +17,23 @@ pub struct NestSession {
 #[wasm_bindgen]
 impl NestSession {
     /// parts_json: NestPart[]; opts_json: NestOptions — the exact TS shapes.
+    /// rotations_json: { partId: degrees[] }, each part's allowed orientations
+    /// (rotationsJson() in wasm-raster.ts); parts left out use the rotation steps.
     #[wasm_bindgen(constructor)]
-    pub fn new(parts_json: &str, opts_json: &str) -> Result<NestSession, JsError> {
+    pub fn new(parts_json: &str, opts_json: &str, rotations_json: &str) -> Result<NestSession, JsError> {
         let parts: Vec<nest::NestPart> =
             serde_json::from_str(parts_json).map_err(|e| JsError::new(&format!("bad parts: {e}")))?;
         let opts: nest::NestOptions =
             serde_json::from_str(opts_json).map_err(|e| JsError::new(&format!("bad options: {e}")))?;
-        let ctx = nest::NestContext::new(parts, opts).ok_or_else(|| JsError::new("nothing to nest"))?;
+        let by_id: std::collections::HashMap<String, Vec<f64>> =
+            serde_json::from_str(rotations_json).map_err(|e| JsError::new(&format!("bad rotations: {e}")))?;
+        let mut rotations = std::collections::HashMap::new();
+        for (id, list) in by_id {
+            let id: i32 = id.parse().map_err(|_| JsError::new(&format!("bad part id in rotations: {id}")))?;
+            rotations.insert(id, list);
+        }
+        let ctx =
+            nest::NestContext::new(parts, opts, rotations).ok_or_else(|| JsError::new("nothing to nest"))?;
         Ok(NestSession { ctx })
     }
 

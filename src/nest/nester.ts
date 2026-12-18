@@ -27,6 +27,9 @@ export interface NestOptions {
   rotationStep: number
   /** Also try mirrored placements. */
   mirror: boolean
+  /** Use the rotation steps only: do not add a squared-up orientation for
+   * parts drawn askew (see partOrientations). Default false. */
+  exactRotations?: boolean
 }
 
 export interface Placement {
@@ -157,28 +160,23 @@ export interface PassResult {
 }
 
 /**
+ * Switches for placement ideas that are being evaluated against the benchmark
+ * (bench/run.ts). Off by default; one that proves itself becomes the normal
+ * behaviour and loses its switch. Only the TypeScript engine reads them.
+ */
+export interface Experiments {
+  // None at the moment. Add a switch here, read it via ctx.experiments, and run
+  // `npm run bench -- --exp <name>` to compare against the saved baseline.
+  [name: string]: boolean | undefined
+}
+
+/**
  * Everything a pass needs, derived deterministically from (parts, opts): sizing,
  * resolution, the sorted instance list, candidate orders and the (lazy) mask
  * cache. Workers build their own identical context once and then run any number
  * of PassSpecs against it, so runPassSpec(ctx, spec) yields the same result on
  * every thread and passes can be compared purely by spec order.
  */
-/**
- * Switches for placement ideas that are being evaluated against the benchmark
- * (bench/run.ts). Off by default; one that proves itself becomes the normal
- * behaviour and loses its switch. Only the TypeScript engine reads them.
- */
-export interface Experiments {
-  /** Also consider each orientation's leftmost-lowest position, not only its lowest-left one. */
-  secondCandidate?: boolean
-  /** Among positions with nearly the same contact, prefer the one that pairs up best with a copy of the same part. */
-  pairing?: boolean
-  /** Add the angle that makes a part's bounding box smallest to its allowed orientations. */
-  minBoxAngle?: boolean
-  /** Also try an order that treats parts of nearly the same area as equal. */
-  similarAreaOrder?: boolean
-}
-
 export interface NestContext {
   opts: NestOptions
   experiments: Experiments
@@ -213,6 +211,8 @@ export interface NestContext {
   partMasks: Map<number, Mask[]>
   /** Every mask in use, by Mask.index. */
   masks: Mask[]
+  /** Each part's own list of orientations, in degrees (see partOrientations). */
+  partRotations: Map<number, number[]>
 }
 
 /** Build the shared per-nest context; null when there is nothing to place. */
@@ -229,9 +229,10 @@ export function createNestContext(parts: NestPart[], opts: NestOptions, experime
   let maxPartMinW = 0
   let minPartDim = Infinity
   let totalArea = 0
+  const partRotations = new Map(usable.map((p) => [p.id, partOrientations(p, rotations, opts)]))
   for (const p of usable) {
     let best = Infinity
-    for (const rot of rotations) {
+    for (const rot of partRotations.get(p.id)!) {
       const { w } = orientedBBox(p, (rot * Math.PI) / 180)
       if (w < best) best = w
     }
@@ -316,6 +317,7 @@ export function createNestContext(parts: NestPart[], opts: NestOptions, experime
     maskCache: new Map(),
     partMasks: new Map(),
     masks: [],
+    partRotations,
   }
 }
 
@@ -331,6 +333,82 @@ function addOrder(instances: NestPart[], orders: number[][], order: number[] | n
   if (!order) return
   const sameAs = (o: number[]) => order.every((idx, i) => instances[idx].id === instances[o[i]].id)
   if (!orders.some(sameAs)) orders.push(order)
+}
+
+/** The orientations a part may take, in degrees (see partOrientations). */
+function rotationsFor(ctx: NestContext, p: NestPart): number[] {
+  return ctx.partRotations.get(p.id) ?? ctx.rotations
+}
+
+/**
+ * A part's allowed orientations: the rotation steps, plus — for a part drawn
+ * askew — the angle at which its bounding box is smallest and the three
+ * quarter turns from there. Quarter turns of a part that sits at 37 degrees in
+ * its drawing are as arbitrary as that 37 degrees; squared up, it packs like
+ * the rectangle it nearly is. Only when quarter turns (or finer) are allowed
+ * anyway: with no rotation or half turns only, the drawn direction is taken
+ * to matter (grain, a printed face). NestOptions.exactRotations turns it off.
+ */
+function partOrientations(p: NestPart, rotations: number[], opts: NestOptions): number[] {
+  if (opts.exactRotations || opts.rotationStep <= 0 || opts.rotationStep > 90) return rotations
+  const angle = minBoxAngle(p)
+  const quarter = (a: number): number => ((a % 90) + 90) % 90
+  const known = rotations.some((r) => {
+    const d = Math.abs(quarter(r) - quarter(angle))
+    return Math.min(d, 90 - d) < 0.25
+  })
+  if (known) return rotations
+  return [...rotations, ...[0, 90, 180, 270].map((q) => (((angle + q) % 360) + 360) % 360)]
+}
+
+/**
+ * The rotation (degrees) that makes a part's bounding box smallest. The
+ * smallest box around a shape always lies along an edge of its convex hull,
+ * so it is enough to try turning each hull edge level.
+ */
+function minBoxAngle(p: NestPart): number {
+  const pts = [...p.rings, ...p.opens].flat()
+  if (pts.length < 3) return 0
+  // Convex hull (Andrew's monotone chain).
+  const sorted = [...pts].sort((a, b) => a.x - b.x || a.y - b.y)
+  const cross = (o: Pt, a: Pt, b: Pt): number => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+  const half = (list: Pt[]): Pt[] => {
+    const out: Pt[] = []
+    for (const q of list) {
+      while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], q) <= 0) out.pop()
+      out.push(q)
+    }
+    out.pop()
+    return out
+  }
+  const hull = [...half(sorted), ...half(sorted.reverse())]
+  let bestArea = Infinity
+  let best = 0
+  for (let i = 0; i < hull.length; i++) {
+    const a = hull[i]
+    const b = hull[(i + 1) % hull.length]
+    const turn = -Math.atan2(b.y - a.y, b.x - a.x)
+    const c = Math.cos(turn)
+    const s = Math.sin(turn)
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    for (const q of hull) {
+      const x = q.x * c - q.y * s
+      const y = q.x * s + q.y * c
+      if (x < minX) minX = x
+      if (x > maxX) maxX = x
+      if (y < minY) minY = y
+      if (y > maxY) maxY = y
+    }
+    const area = (maxX - minX) * (maxY - minY)
+    if (area < bestArea - 1e-9) {
+      bestArea = area
+      best = (turn * 180) / Math.PI
+    }
+  }
+  return best
 }
 
 function getMask(ctx: NestContext, p: NestPart, rot: number, mir: boolean): Mask | null {
@@ -494,7 +572,7 @@ export interface RasterEngine {
 
 /** The TypeScript RasterEngine. */
 export function tsRaster(ctx: NestContext): RasterEngine {
-  const { innerW, gapPx, pad: PAD, padC: PADC, mirrors, rotations } = ctx
+  const { innerW, gapPx, pad: PAD, padC: PADC, mirrors } = ctx
   let policy: Policy = 'bl'
   let sheets: Sheet[] = []
 
@@ -529,11 +607,13 @@ export function tsRaster(ctx: NestContext): RasterEngine {
 
   // Best position for any allowed orientation of p on one sheet: the policy picks
   // among each orientation's lowest-left fit.
+  // Best position for any allowed orientation of p on one sheet: the policy picks
+  // among each orientation's lowest-left fit.
   const bestOnSheet = (p: NestPart, sheet: Sheet, overhang: boolean): { mask: Mask; x: number; y: number } | null => {
     let sheetBest: { mask: Mask; x: number; y: number } | null = null
     let bestContact = -1
     for (const mir of mirrors) {
-      for (const rot of rotations) {
+      for (const rot of rotationsFor(ctx, p)) {
         const mask = getMask(ctx, p, rot, mir)
         if (!mask) continue
         const pos = findFit(sheet, mask, ctx, overhang)
@@ -576,7 +656,7 @@ export function tsRaster(ctx: NestContext): RasterEngine {
       }
       if (!best) {
         let fitsEmpty = false
-        for (const mir of mirrors) for (const rot of rotations) if (getMask(ctx, p, rot, mir)) fitsEmpty = true
+        for (const mir of mirrors) for (const rot of rotationsFor(ctx, p)) if (getMask(ctx, p, rot, mir)) fitsEmpty = true
         if (!fitsEmpty) return null
         sheets.push(newSheet())
         const found = bestOnSheet(p, sheets[sheets.length - 1], overhang)

@@ -1,5 +1,5 @@
 import type { NestSession } from '../../nest-core/pkg/nest_core'
-import type { RasterEngine } from './nester'
+import type { NestContext, RasterEngine } from './nester'
 
 /** The Rust/WASM RasterEngine: a thin adapter over a nest-core session. */
 export function wasmRaster(session: NestSession): RasterEngine {
@@ -25,4 +25,13 @@ export function wasmRaster(session: NestSession): RasterEngine {
     stamp: (sheet, mask, x, y, spanX, spanY) => session.stamp(sheet, mask, x, y, spanX, spanY),
     sheetCount: () => session.sheetCount(),
   }
+}
+
+/**
+ * Each part's allowed orientations as JSON ({ partId: degrees[] }), the third
+ * argument of the NestSession constructor. They are worked out once, in
+ * TypeScript, and handed over, so both engines use the very same angles.
+ */
+export function rotationsJson(ctx: NestContext): string {
+  return JSON.stringify(Object.fromEntries(ctx.partRotations))
 }

@@ -11,7 +11,7 @@ import {
   runPassSpec,
 } from '../src/nest/nester'
 import type { NestOptions, NestPart, PassResult, PassSpec } from '../src/nest/nester'
-import { wasmRaster } from '../src/nest/wasm-raster'
+import { rotationsJson, wasmRaster } from '../src/nest/wasm-raster'
 import { parseDxf } from '../src/dxf/parse'
 import { buildParts, resetPartIds } from '../src/parts'
 import fancaseDxf from './fixtures/fancase.dxf?raw'
@@ -42,7 +42,7 @@ function rectPart(id: number, w: number, h: number, count = 1): NestPart {
 function compareEngines(parts: NestPart[], opts: NestOptions): { ts: PassResult; passes: number } {
   const ctx = createNestContext(parts, opts)!
   expect(ctx).not.toBeNull()
-  const session = new NestSession(JSON.stringify(parts), JSON.stringify(opts))
+  const session = new NestSession(JSON.stringify(parts), JSON.stringify(opts), rotationsJson(ctx))
   expect(session.instanceCount()).toBe(ctx.instances.length)
 
   let passes = 0
@@ -184,6 +184,25 @@ describe('wasm engine equivalence', () => {
     for (const gap of [0, 1.3]) {
       compareEngines(parts, { gap, margin: 3, resolution: 0.37, sheetWidth: 150, sheetHeight: 121.7, rotationStep: 30, mirror: true })
     }
+    // Parts drawn askew get a squared-up orientation; both engines must use the same angle.
+    const turned = (id: number, w: number, h: number, degrees: number, count: number): NestPart => {
+      const c = Math.cos((degrees * Math.PI) / 180)
+      const s = Math.sin((degrees * Math.PI) / 180)
+      const pts = [[0, 0], [w, 0], [w, h], [0, h]].map(([x, y]) => ({ x: x * c - y * s, y: x * s + y * c }))
+      const minX = Math.min(...pts.map((p) => p.x))
+      const minY = Math.min(...pts.map((p) => p.y))
+      const ring = pts.map((p) => ({ x: p.x - minX, y: p.y - minY }))
+      return { id, rings: [ring], opens: [], width: Math.max(...ring.map((p) => p.x)), height: Math.max(...ring.map((p) => p.y)), area: w * h, count }
+    }
+    compareEngines([turned(7, 61.3, 17.7, 23.4, 5), turned(8, 30, 30, 51.9, 4), rectPart(9, 25, 12, 5)], {
+      gap: 1,
+      margin: 0,
+      resolution: null,
+      sheetWidth: 130,
+      sheetHeight: 90,
+      rotationStep: 90,
+      mirror: false,
+    })
     // A sheet filled with nothing to spare: settle passes search past the far edges.
     compareEngines([rectPart(6, 59.5, 59.5, 103)], { gap: 0.5, margin: 0, resolution: null, sheetWidth: 600, sheetHeight: 600, rotationStep: 0, mirror: false })
     // A resolution finer than the grid cap: both engines must clamp it the same way.

@@ -166,6 +166,7 @@ pub struct NestContext {
     /// The distinct masks built so far for each part id (see get_mask).
     part_masks: HashMap<i32, Vec<usize>>,
     masks: Vec<Mask>,
+    part_rotations: HashMap<i32, Vec<f64>>,
     /// The pass in progress (begin_pass / place / stamp).
     policy: Policy,
     sheets: Vec<Sheet>,
@@ -174,7 +175,10 @@ pub struct NestContext {
 impl NestContext {
     /// Build the shared per-nest context; None when there is nothing to place.
     /// Must mirror createNestContext() in nester.ts exactly.
-    pub fn new(parts: Vec<NestPart>, opts: NestOptions) -> Option<NestContext> {
+    /// `part_rotations`: each part's own allowed orientations in degrees, by
+    /// part id (worked out on the TS side, see partOrientations in nester.ts);
+    /// a part without an entry uses the rotation steps.
+    pub fn new(parts: Vec<NestPart>, opts: NestOptions, part_rotations: HashMap<i32, Vec<f64>>) -> Option<NestContext> {
         let usable: Vec<NestPart> = parts
             .into_iter()
             .filter(|p| p.count > 0 && (!p.rings.is_empty() || !p.opens.is_empty()))
@@ -198,7 +202,7 @@ impl NestContext {
         let mut total_area = 0.0f64;
         for p in &usable {
             let mut best = f64::INFINITY;
-            for &rot in &rotations {
+            for &rot in part_rotations.get(&p.id).unwrap_or(&rotations) {
                 let (w, _h) = oriented_bbox(p, rot * PI / 180.0);
                 if w < best {
                     best = w;
@@ -269,9 +273,15 @@ impl NestContext {
             mask_cache: HashMap::new(),
             part_masks: HashMap::new(),
             masks: Vec::new(),
+            part_rotations,
             policy: Policy::Bl,
             sheets: Vec::new(),
         })
+    }
+
+    /// The orientations part `pi` may take, in degrees.
+    fn rotations_for(&self, pi: usize) -> Vec<f64> {
+        self.part_rotations.get(&self.parts[pi].id).unwrap_or(&self.rotations).clone()
     }
 
     pub fn instance_count(&self) -> usize {
@@ -560,10 +570,10 @@ fn best_on_sheet(ctx: &mut NestContext, pi: usize, sheet: &mut Sheet, overhang: 
     let policy = ctx.policy;
     let mut sheet_best: Option<(usize, usize, usize)> = None;
     let mut best_contact: i64 = -1;
+    let rotations = ctx.rotations_for(pi);
     for mir_i in 0..ctx.mirrors.len() {
         let mir = ctx.mirrors[mir_i];
-        for rot_i in 0..ctx.rotations.len() {
-            let rot = ctx.rotations[rot_i];
+        for &rot in &rotations {
             let Some(mi) = ctx.get_mask(pi, rot, mir) else { continue };
             let (inner_w, pad, pad_c) = (ctx.inner_w, ctx.pad, ctx.pad_c);
             let (inner_w_px, inner_h_px) = (ctx.inner_w_px, ctx.inner_h_px);
@@ -637,9 +647,10 @@ impl NestContext {
         }
         if best.is_none() {
             let mut fits_empty = false;
+            let rotations = self.rotations_for(pi);
             for mir_i in 0..self.mirrors.len() {
-                for rot_i in 0..self.rotations.len() {
-                    let (mir, rot) = (self.mirrors[mir_i], self.rotations[rot_i]);
+                for &rot in &rotations {
+                    let mir = self.mirrors[mir_i];
                     if self.get_mask(pi, rot, mir).is_some() {
                         fits_empty = true;
                     }

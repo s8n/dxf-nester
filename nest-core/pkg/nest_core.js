@@ -33,15 +33,20 @@ export class NestSession {
     }
     /**
      * parts_json: NestPart[]; opts_json: NestOptions — the exact TS shapes.
+     * rotations_json: { partId: degrees[] }, each part's allowed orientations
+     * (rotationsJson() in wasm-raster.ts); parts left out use the rotation steps.
      * @param {string} parts_json
      * @param {string} opts_json
+     * @param {string} rotations_json
      */
-    constructor(parts_json, opts_json) {
+    constructor(parts_json, opts_json, rotations_json) {
         const ptr0 = passStringToWasm0(parts_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
         const ptr1 = passStringToWasm0(opts_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len1 = WASM_VECTOR_LEN;
-        const ret = wasm.nestsession_new(ptr0, len0, ptr1, len1);
+        const ptr2 = passStringToWasm0(rotations_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len2 = WASM_VECTOR_LEN;
+        const ret = wasm.nestsession_new(ptr0, len0, ptr1, len1, ptr2, len2);
         if (ret[2]) {
             throw takeFromExternrefTable0(ret[1]);
         }

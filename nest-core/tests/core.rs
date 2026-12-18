@@ -76,7 +76,7 @@ fn collide_skip_is_sound() {
 #[test]
 fn places_all_rects_without_failures() {
     let parts = vec![rect_part(1, 20.0, 10.0, 4), rect_part(2, 15.0, 15.0, 2)];
-    let mut ctx = NestContext::new(parts, opts()).unwrap();
+    let mut ctx = NestContext::new(parts, opts(), Default::default()).unwrap();
     let n = ctx.instance_count();
     assert_eq!(n, 6);
     let spec = PassSpec { order: (0..n).collect(), policy: Policy::Contact, assign: None };

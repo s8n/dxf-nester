@@ -45,6 +45,9 @@ export interface Job {
    * of the sheet they were laid out on, or dimension lines, as loose polylines;
    * someone nesting the file would delete those first. */
   closedOnly?: boolean
+  /** Turn every part by its own arbitrary angle before nesting (the number seeds
+   * the angles): the same job as if it had been drawn askew. */
+  skew?: number
   /** Sheet: width, and height for fixed-size sheets (omit for an endless strip). */
   sheet?: { width: number; height?: number; margin?: number }
   gap?: number
@@ -114,6 +117,7 @@ export function loadJob(job: Job): LoadedJob {
       }
     }
   }
+  if (job.skew != null) parts = parts.map((p) => skewed(p, job.skew!))
   if (!sheet) throw new Error(`job ${job.id}: no sheet given`)
   return {
     job,
@@ -128,6 +132,8 @@ export function loadJob(job: Job): LoadedJob {
       sheetHeight: sheet.height ?? null,
       rotationStep,
       mirror: false,
+      // An instance's allowed angles are part of the problem; do not add to them.
+      exactRotations: job.format === 'esicup',
     },
   }
 }
@@ -229,4 +235,25 @@ export function measure(loaded: LoadedJob, res: NestResult): Measured {
     // benchmark convention is parts over (strip width x used length).
     utilization: strip ? placedArea / (res.sheetW * length!) : res.utilization,
   }
+}
+
+/** The part turned by a pseudo-random angle that depends only on the seed and its id. */
+function skewed(part: NestPart, seed: number): NestPart {
+  // Small integer hash -> an angle between 5 and 85 degrees, clear of the axes.
+  let h = (seed * 2654435761 + part.id * 40503) >>> 0
+  h = ((h ^ (h >>> 15)) * 2246822519) >>> 0
+  const angle = ((5 + ((h >>> 8) % 8000) / 100) * Math.PI) / 180
+  const c = Math.cos(angle)
+  const s = Math.sin(angle)
+  const turn = (pts: Pt[]): Pt[] => pts.map((p) => ({ x: p.x * c - p.y * s, y: p.x * s + p.y * c }))
+  const rings = part.rings.map(turn)
+  const opens = part.opens.map(turn)
+  const all = [...rings, ...opens].flat()
+  const minX = Math.min(...all.map((p) => p.x))
+  const minY = Math.min(...all.map((p) => p.y))
+  for (const p of all) {
+    p.x -= minX
+    p.y -= minY
+  }
+  return { ...part, rings, opens, width: Math.max(...all.map((p) => p.x)), height: Math.max(...all.map((p) => p.y)) }
 }

@@ -645,4 +645,31 @@ describe('nest', () => {
       }
     }
   })
+
+  it('squares up a part that was drawn askew', () => {
+    // A 300 x 100 bar drawn at 30 degrees. Its bounding box as drawn is about
+    // 310 x 237, and no quarter turn of that fits a 320 x 120 sheet; turned
+    // back by 30 degrees it does.
+    const c = Math.cos(Math.PI / 6)
+    const s = Math.sin(Math.PI / 6)
+    const ring = [[0, 0], [300, 0], [300, 100], [0, 100]].map(([x, y]) => ({ x: x * c - y * s + 50, y: x * s + y * c }))
+    const bar: NestPart = { id: 1, rings: [ring], opens: [], width: 300 * c + 100 * s, height: 300 * s + 100 * c, area: 30000, count: 1 }
+    const opts = { ...baseOpts, gap: 0, resolution: null, sheetWidth: 320, sheetHeight: 120 }
+
+    const res = nest([bar], opts)
+    expect(res.failures).toHaveLength(0)
+    const box = placedBBox(bar, res.placements[0])
+    expect(box.maxX - box.minX).toBeCloseTo(300, 6)
+    expect(box.maxY - box.minY).toBeCloseTo(100, 6)
+
+    // Not when the rotation steps are to be taken literally, nor when the
+    // drawn direction matters (no rotation, or half turns only).
+    expect(nest([bar], { ...opts, exactRotations: true }).failures).toEqual([1])
+    expect(nest([bar], { ...opts, rotationStep: 0 }).failures).toEqual([1])
+    expect(nest([bar], { ...opts, rotationStep: 180 }).failures).toEqual([1])
+
+    // A part that is already square to the axes gets no extra orientations.
+    const ctx = createNestContext([rectPart(2, 300, 100)], opts)!
+    expect(ctx.partRotations.get(2)).toBe(ctx.rotations)
+  })
 })

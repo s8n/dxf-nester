@@ -11,8 +11,10 @@ export class NestSession {
     instanceCount(): number;
     /**
      * parts_json: NestPart[]; opts_json: NestOptions — the exact TS shapes.
+     * rotations_json: { partId: degrees[] }, each part's allowed orientations
+     * (rotationsJson() in wasm-raster.ts); parts left out use the rotation steps.
      */
-    constructor(parts_json: string, opts_json: string);
+    constructor(parts_json: string, opts_json: string, rotations_json: string);
     /**
      * Best free position for an instance (target < 0: no preferred sheet).
      * Returns [sheet, mask, x, y, partId, theta, mirror, offX, offY, wU, hU],
@@ -33,7 +35,7 @@ export interface InitOutput {
     readonly __wbg_nestsession_free: (a: number, b: number) => void;
     readonly nestsession_beginPass: (a: number, b: number, c: number, d: number) => [number, number];
     readonly nestsession_instanceCount: (a: number) => number;
-    readonly nestsession_new: (a: number, b: number, c: number, d: number) => [number, number, number];
+    readonly nestsession_new: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly nestsession_place: (a: number, b: number, c: number, d: number) => [number, number];
     readonly nestsession_sheetCount: (a: number) => number;
     readonly nestsession_stamp: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;

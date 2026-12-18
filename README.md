@@ -42,7 +42,9 @@ drawing units of your DXF.
     additional sheets (first-fit, earlier sheets are topped up before a new one is
     opened). Sheets are laid side by side in the preview and the exported DXF.
 - **Rotations** (none / 90° / 45° / 30° / 15° steps) and optional **mirrored**
-  placement.
+  placement. With quarter turns or finer allowed, a part that was drawn askew is also
+  tried squared up (at the angle where its bounding box is smallest), so a drawing's
+  odd angle does not cost material.
 - **Nesting inside parts** — parts are placed inside the holes, pockets and
   concavities of other parts when they fit (spacing respected). Works for open
   profiles too: a part may protrude through the opening of a C-channel while its body
@@ -129,7 +131,14 @@ ESICUP strip-packing instances.
 ```bash
 npm run bench:fetch   # download the drawings into bench/data/ (needs git)
 npm run bench:show    # nest every job, write bench/out/nests.html with a drawing of each
+npm run bench         # nest every job and compare stock consumed with bench/baseline.json
 ```
+
+`npm run bench -- --save` makes the current results the new baseline, and
+`npm run bench -- --exp name` runs with an experiment switch on (see `Experiments`
+in `src/nest/nester.ts`), which is how a placement idea is tried against all jobs
+before it is adopted. The academic instances also show their density next to the best
+published one.
 
 The third-party drawings are not committed: `bench/manifest.json` names each source
 repository, the exact commit, its licence and the files used, and `bench/fetch.mjs`

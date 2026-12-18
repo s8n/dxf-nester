@@ -1,6 +1,6 @@
 import { createNestContext, finalizeNest, runPassSpec, tsRaster } from './nester'
 import type { NestContext, NestOptions, NestPart, NestResult, PassResult, PassSpec, RasterEngine } from './nester'
-import { wasmRaster } from './wasm-raster'
+import { rotationsJson, wasmRaster } from './wasm-raster'
 import initWasm, { NestSession } from '../../nest-core/pkg/nest_core'
 import wasmUrl from '../../nest-core/pkg/nest_core_bg.wasm?url'
 
@@ -49,7 +49,8 @@ async function handle(msg: WorkerRequest): Promise<void> {
       let engine: 'wasm' | 'ts' = 'ts'
       try {
         await initWasm({ module_or_path: wasmUrl })
-        session = new NestSession(JSON.stringify(msg.parts), JSON.stringify(msg.opts))
+        if (!ctx) throw new Error('nothing to nest')
+        session = new NestSession(JSON.stringify(msg.parts), JSON.stringify(msg.opts), rotationsJson(ctx))
         raster = wasmRaster(session)
         engine = 'wasm'
       } catch (err) {
