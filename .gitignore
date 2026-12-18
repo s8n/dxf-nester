@@ -2,3 +2,5 @@ node_modules/
 dist/
 *.log
 nest-core/target/
+bench/data/
+bench/out/

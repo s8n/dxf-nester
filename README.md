@@ -119,6 +119,25 @@ The generated `nest-core/pkg/` is committed, so the web app builds without a Rus
 toolchain. `nest-core` is also usable as a plain Rust library (`cargo test` runs
 its native tests) if you want nesting outside the browser.
 
+## Benchmark jobs
+
+`bench/` holds a set of nesting jobs to judge changes against: drawings from public
+open-hardware projects (a printer enclosure, laser-cut machine parts, routed frame
+panels, WikiHouse plywood blocks), the fixtures in this repository, and the academic
+ESICUP strip-packing instances.
+
+```bash
+npm run bench:fetch   # download the drawings into bench/data/ (needs git)
+npm run bench:show    # nest every job, write bench/out/nests.html with a drawing of each
+```
+
+The third-party drawings are not committed: `bench/manifest.json` names each source
+repository, the exact commit, its licence and the files used, and `bench/fetch.mjs`
+downloads just those files. Several sources state no licence, so treat everything
+under `bench/data/` as fetch-only. The manifest also holds each job's settings (stock
+size, spacing, rotation); the stock sizes for the real projects are plausible choices,
+not anything the original projects specify.
+
 ## Limitations
 
 - 2D only; Z coordinates and 3D polylines are ignored/skipped.
