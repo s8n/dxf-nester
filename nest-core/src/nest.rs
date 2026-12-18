@@ -5,6 +5,7 @@
 //! must derive the exact same deterministic instance ordering as the TS side.
 
 use crate::grid::{band_mask, collide, dilate, longest_run, next_room, or_into, overlap_count, rasterize, BitGrid, Pt as GPt, PX_EPS};
+use crate::leftover::stock_leftover;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::f64::consts::PI;
@@ -840,6 +841,77 @@ impl NestContext {
             let sheet = new_sheet(self);
             self.sheets.push(sheet);
         }
+    }
+
+    /// The mask a placed part was placed with: (mask, offX, offY, wU, hU), or
+    /// None if the instance has no such orientation. maskOf() in nester.ts.
+    pub fn mask_of(&mut self, instance: usize, theta: f64, mirror: bool) -> Option<(usize, f64, f64, f64, f64)> {
+        let pi = self.instances[instance];
+        let rotations = self.rotations_for(pi);
+        for mir_i in 0..self.mirrors.len() {
+            let mir = self.mirrors[mir_i];
+            for &rot in &rotations {
+                if let Some(mi) = self.get_mask(pi, rot, mir) {
+                    let m = &self.masks[mi];
+                    if m.mirror == mirror && (m.theta - theta).abs() < 1e-12 {
+                        return Some((mi, m.off_x, m.off_y, m.w_u, m.h_u));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Mark the pixels [x0, x1) x [y0, y1) of a sheet as taken, with no
+    /// spacing around them. block() in nester.ts.
+    pub fn block(&mut self, sheet: usize, x0: usize, y0: usize, x1: usize, y1: usize) {
+        let (pad, inner_w) = (self.pad, self.inner_w);
+        let sheet = &mut self.sheets[sheet];
+        let x1 = x1.min(inner_w + OVERHANG);
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        sheet.occ.ensure_rows(y1 + pad);
+        let occ_w = sheet.occ.w.min(pad + inner_w + OVERHANG + 1);
+        if sheet.free_run.len() < y1 + pad {
+            sheet.free_run.resize(y1 + pad, u32::MAX);
+        }
+        for r in y0 + pad..y1 + pad {
+            sheet.occ.fill_span(r, (x0 + pad) as i64, (x1 + pad) as i64 - 1);
+            sheet.free_run[r] = longest_run(&sheet.occ, r, pad, occ_w, false) as u32;
+        }
+        sheet.top_nest = sheet.top_nest.max(y1);
+    }
+
+    /// The leftover pieces of one sheet (leftover.rs). `placements`: per part
+    /// [part id, mirrored (0/1), cos, sin, tx, ty], the turn given as its
+    /// cosine and sine so that both engines use the very same values.
+    /// Returns [x, y, w, h, weight] per piece.
+    pub fn sheet_leftover(&self, placements: &[f64], w: f64, h: f64, min_share: f64, min_width: f64) -> Vec<f64> {
+        let mut parts: Vec<Vec<Vec<GPt>>> = Vec::new();
+        for pl in placements.chunks_exact(6) {
+            let id = pl[0] as i32;
+            let Some(part) = self.parts.iter().find(|p| p.id == id) else { continue };
+            let (mirror, cos, sin, tx, ty) = (pl[1] != 0.0, pl[2], pl[3], pl[4], pl[5]);
+            parts.push(
+                part.rings
+                    .iter()
+                    .map(|ring| {
+                        ring.iter()
+                            .map(|p| {
+                                let x = if mirror { -p.x } else { p.x };
+                                GPt { x: x * cos - p.y * sin + tx, y: x * sin + p.y * cos + ty }
+                            })
+                            .collect()
+                    })
+                    .collect(),
+            );
+        }
+        let mut out = Vec::new();
+        for piece in stock_leftover(&parts, w, h, min_share, min_width) {
+            out.extend_from_slice(&[piece.x, piece.y, piece.w, piece.h, piece.weight]);
+        }
+        out
     }
 
     pub fn sheet_count(&self) -> usize {

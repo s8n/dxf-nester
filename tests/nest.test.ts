@@ -9,8 +9,10 @@ import {
   planImprove,
   planStage1,
   runPassSpec,
+  tidySmallParts,
 } from '../src/nest/nester'
-import type { NestPart, Placement } from '../src/nest/nester'
+import type { NestPart, PassResult, Placement } from '../src/nest/nester'
+import { nestLeftover } from '../src/nest/leftover'
 import { compactPlacements } from '../src/nest/compact'
 import { gridPass } from './grid-pass'
 import { BitGrid, bandMask, collide, overlapCount, rasterize } from '../src/nest/raster'
@@ -738,5 +740,49 @@ describe('nest', () => {
     const strip = res.leftover.pieces.reduce((p, q) => (q.w * q.h > p.w * p.h ? q : p))
     expect(strip.w).toBeGreaterThanOrEqual(97)
     expect(strip.h).toBeGreaterThanOrEqual(149)
+  })
+  it('moves a small part out of an offcut into space that is scrap anyway', () => {
+    // A frame whose window is too small to keep, and a washer in the middle of
+    // the free strip beside the frame, splitting it.
+    const rings = [
+      [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 120 }, { x: 0, y: 120 }],
+      [{ x: 20, y: 20 }, { x: 20, y: 45 }, { x: 50, y: 45 }, { x: 50, y: 20 }],
+    ]
+    const frame: NestPart = { id: 1, rings, opens: [], width: 200, height: 120, area: 200 * 120 - 30 * 25, count: 1 }
+    const washer = rectPart(2, 12, 12)
+    const opts = { ...baseOpts, gap: 2, resolution: 0.5, sheetWidth: 300, sheetHeight: 150, rotationStep: 0 }
+    const ctx = createNestContext([frame, washer], opts)!
+    const placements: Placement[] = [
+      { partId: 1, sheet: 0, theta: 0, mirror: false, tx: 0, ty: 0 },
+      { partId: 2, sheet: 0, theta: 0, mirror: false, tx: 244, ty: 60 },
+    ]
+    const shapes = new Map<number, NestPart>([[1, frame], [2, washer]])
+    const scoreOf = (pls: Placement[]): number => nestLeftover(shapes, pls, 1, () => ({ w: 300, h: 150 })).score
+    const pass: PassResult = {
+      placements,
+      sheets: [{ usedW: 256, usedH: 120, placed: 2 }],
+      placedArea: frame.area + washer.area,
+      stockArea: 300 * 150,
+      usedArea: 256 * 120,
+      leftoverScore: scoreOf(placements),
+      sharedCut: 0,
+      sharedFirst: false,
+      failures: [],
+      spanArea: 0,
+      settle: false,
+      fill: false,
+      stack: false,
+    }
+    const tidied = tidySmallParts(ctx, pass)
+    expect(tidied.leftoverScore).toBeGreaterThan(pass.leftoverScore + 0.01)
+    const moved = placedBBox(washer, tidied.placements[1])
+    // In the window, the spacing away from its edges.
+    expect(moved.minX).toBeGreaterThanOrEqual(22 - 1e-6)
+    expect(moved.maxX).toBeLessThanOrEqual(48 + 1e-6)
+    expect(moved.minY).toBeGreaterThanOrEqual(22 - 1e-6)
+    expect(moved.maxY).toBeLessThanOrEqual(43 + 1e-6)
+    expect(tidied.placements[0]).toEqual(placements[0])
+    // A layout with nothing to gain comes back as it is.
+    expect(tidySmallParts(ctx, tidied)).toBe(tidied)
   })
 })

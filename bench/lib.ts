@@ -11,6 +11,10 @@ import type { Entity } from '../src/dxf/types'
 import { polygonArea } from '../src/geom'
 import type { Pt } from '../src/geom'
 import { nestLeftover } from '../src/nest/leftover'
+import { initSync, NestSession } from '../nest-core/pkg/nest_core'
+import { tsRaster } from '../src/nest/nester'
+import type { NestContext, RasterEngine } from '../src/nest/nester'
+import { rotationsJson, wasmRaster } from '../src/nest/wasm-raster'
 import type { NestOptions, NestPart, NestResult } from '../src/nest/nester'
 import { buildParts, resetPartIds } from '../src/parts'
 import type { GroupingMode } from '../src/parts'
@@ -264,4 +268,20 @@ function skewed(part: NestPart, seed: number): NestPart {
     p.y -= minY
   }
   return { ...part, rings, opens, width: Math.max(...all.map((p) => p.x)), height: Math.max(...all.map((p) => p.y)) }
+}
+
+let wasmReady = false
+
+/**
+ * The grid engine to nest a job with, as nest() takes it: 'wasm' is the Rust
+ * engine the app runs (nest-core, as built into nest-core/pkg), 'ts' the
+ * TypeScript one. Both give the same nests; the Rust one is faster.
+ */
+export function engineFor(kind: 'wasm' | 'ts', loaded: LoadedJob): (ctx: NestContext) => RasterEngine {
+  if (kind === 'ts') return tsRaster
+  if (!wasmReady) {
+    initSync({ module: readFileSync(join(BENCH_DIR, '..', 'nest-core', 'pkg', 'nest_core_bg.wasm')) })
+    wasmReady = true
+  }
+  return (ctx) => wasmRaster(new NestSession(JSON.stringify(loaded.parts), JSON.stringify(loaded.opts), rotationsJson(ctx)))
 }

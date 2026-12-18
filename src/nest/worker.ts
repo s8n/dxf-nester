@@ -63,7 +63,7 @@ async function handle(msg: WorkerRequest): Promise<void> {
     }
     if (!ctx || !raster) throw new Error('nest worker has nothing to nest')
     if (msg.kind === 'finalize') {
-      post({ type: 'final', result: finalizeNest(ctx, msg.pass) })
+      post({ type: 'final', result: finalizeNest(ctx, msg.pass, raster) })
       return
     }
     let lastPost = 0

@@ -24,6 +24,20 @@ export function wasmRaster(session: NestSession): RasterEngine {
     },
     stamp: (sheet, mask, x, y, spanX, spanY) => session.stamp(sheet, mask, x, y, spanX, spanY),
     sheetCount: () => session.sheetCount(),
+    maskOf(instance, theta, mirror) {
+      const r = session.maskOf(instance, theta, mirror)
+      return r.length === 0 ? null : { mask: r[0], offX: r[1], offY: r[2], wU: r[3], hU: r[4] }
+    },
+    block: (sheet, x0, y0, x1, y1) => session.block(sheet, x0, y0, x1, y1),
+    sheetLeftover(placements, w, h, rules) {
+      // The turn goes over as cosine and sine, so both engines use the same values.
+      const flat = new Float64Array(placements.length * 6)
+      placements.forEach((pl, i) => flat.set([pl.partId, pl.mirror ? 1 : 0, Math.cos(pl.theta), Math.sin(pl.theta), pl.tx, pl.ty], i * 6))
+      const r = session.sheetLeftover(flat, w, h, rules.minShare, rules.minWidth)
+      const pieces = []
+      for (let k = 0; k < r.length; k += 5) pieces.push({ sheet: 0, x: r[k], y: r[k + 1], w: r[k + 2], h: r[k + 3], weight: r[k + 4] })
+      return pieces
+    },
   }
 }
 

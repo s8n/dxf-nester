@@ -182,6 +182,30 @@ export function stockLeftover(rings: Pt[][][], stockW: number, stockH: number, r
 }
 
 /**
+ * Measures one sheet: the pieces stockLeftover() finds for the parts placed on
+ * it (their `sheet` is filled in by the caller). The nesting engines offer
+ * their own (RasterEngine.sheetLeftover), which gives the same pieces faster.
+ */
+export type SheetMeasure = (placements: PlacedAt[], w: number, h: number, rules: LeftoverRules) => LeftoverPiece[]
+
+/** The plain SheetMeasure: stockLeftover() on the placed parts' outlines. */
+export function measureSheet(shapes: Map<number, PlacedShape>): SheetMeasure {
+  return (placements, w, h, rules) => {
+    const rings: Pt[][][] = []
+    for (const pl of placements) {
+      const shape = shapes.get(pl.partId)
+      if (shape) rings.push(placedRings(shape, pl))
+    }
+    return stockLeftover(rings, w, h, rules)
+  }
+}
+
+/** What a piece adds to Leftover.score. */
+export function pieceScore(piece: LeftoverPiece, w: number, h: number, rules: LeftoverRules): number {
+  return Math.pow(((piece.w * piece.h) / (w * h)) * piece.weight, rules.exponent)
+}
+
+/**
  * The leftover of a whole nest. `stock(sheet)` gives each sheet's stock
  * rectangle.
  */
@@ -190,22 +214,20 @@ export function nestLeftover(
   placements: PlacedAt[],
   sheets: number,
   stock: (sheet: number) => { w: number; h: number },
-  rules: LeftoverRules = DEFAULT_LEFTOVER_RULES
+  rules: LeftoverRules = DEFAULT_LEFTOVER_RULES,
+  measure: SheetMeasure = measureSheet(shapes)
 ): Leftover {
-  const bySheet: Pt[][][][] = Array.from({ length: sheets }, () => [])
-  for (const pl of placements) {
-    const shape = shapes.get(pl.partId)
-    if (shape && bySheet[pl.sheet]) bySheet[pl.sheet].push(placedRings(shape, pl))
-  }
+  const bySheet: PlacedAt[][] = Array.from({ length: sheets }, () => [])
+  for (const pl of placements) if (shapes.has(pl.partId) && bySheet[pl.sheet]) bySheet[pl.sheet].push(pl)
   const out: Leftover = { pieces: [], area: 0, worth: 0, score: 0 }
   for (let si = 0; si < sheets; si++) {
     const { w, h } = stock(si)
-    for (const piece of stockLeftover(bySheet[si], w, h, rules, si)) {
-      const share = ((piece.w * piece.h) / (w * h)) * piece.weight
+    for (const piece of measure(bySheet[si], w, h, rules)) {
+      piece.sheet = si
       out.pieces.push(piece)
       out.area += piece.w * piece.h
       out.worth += piece.w * piece.h * piece.weight
-      out.score += Math.pow(share, rules.exponent)
+      out.score += pieceScore(piece, w, h, rules)
     }
   }
   return out

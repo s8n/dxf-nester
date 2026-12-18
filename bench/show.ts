@@ -4,14 +4,14 @@
 //   npx vite-node bench/show.ts              all jobs whose files are present
 //   npx vite-node bench/show.ts case voron   only jobs whose id contains a word
 //
-// Uses nest(), the same sequence of passes the app runs (single-threaded, in
-// the TypeScript engine, so slower than the app but with identical results).
+// Uses nest(), the same sequence of passes the app runs, on the same Rust
+// engine (one pass after the other, so slower than the app's worker pool).
 
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { nest } from '../src/nest/nester'
 import type { NestPart, NestResult } from '../src/nest/nester'
-import { BENCH_DIR, jobAvailable, loadJob, measure, readManifest } from './lib'
+import { engineFor, BENCH_DIR, jobAvailable, loadJob, measure, readManifest } from './lib'
 import type { LoadedJob } from './lib'
 
 export interface JobReport {
@@ -112,7 +112,7 @@ for (const job of manifest.jobs) {
   const loaded = loadJob(job)
   const pieces = loaded.parts.reduce((s, p) => s + p.count, 0)
   const t0 = performance.now()
-  const res = nest(loaded.parts, loaded.opts, undefined, {}, improve)
+  const res = nest(loaded.parts, loaded.opts, undefined, {}, improve, engineFor('wasm', loaded))
   const seconds = (performance.now() - t0) / 1000
   const strip = res.sheetH == null
   const { length, consumed, ideal, utilization } = measure(loaded, res)

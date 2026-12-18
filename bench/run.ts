@@ -9,9 +9,12 @@
 //   npx vite-node bench/run.ts -- --improve-seconds 5   keep improving for 5 s per job, as the app does by default
 //   npx vite-node bench/run.ts -- --out file.json       also write the figures to a file
 //   npx vite-node bench/run.ts -- --parallel 8          nest up to 8 jobs at a time, each in its own process
+//   npx vite-node bench/run.ts -- --engine ts           on the TypeScript engine (default: wasm, the Rust one)
 //
-// Every job is nested with nest(): the same passes the app runs, single-threaded
-// in the TypeScript engine. Results are deterministic; only the times vary.
+// Every job is nested with nest(): the same passes the app runs, one after the
+// other, on the Rust engine as in the app (nest-core/pkg: run `npm run
+// build:wasm` after changing the crate) or on the TypeScript one, which gives
+// the same nests more slowly. Results are deterministic; only the times vary.
 // With --parallel the jobs share the machine, so their times run longer and
 // vary more: use it to compare stock, and a plain run to compare times.
 //
@@ -26,7 +29,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { nest } from '../src/nest/nester'
 import type { Experiments } from '../src/nest/nester'
-import { BENCH_DIR, jobAvailable, loadJob, measure, readManifest } from './lib'
+import { BENCH_DIR, engineFor, jobAvailable, loadJob, measure, readManifest } from './lib'
 import type { Job, Measured } from './lib'
 
 interface Row {
@@ -52,6 +55,7 @@ const only = (flag('--only') ?? '').split(',').filter(Boolean)
 const repeat = Math.max(1, parseInt(flag('--repeat') ?? '1', 10) || 1)
 const improveSeconds = parseFloat(flag('--improve-seconds') ?? '0') || 0
 const improve = improveSeconds > 0 ? { ms: improveSeconds * 1000 } : Math.max(0, parseInt(flag('--improve') ?? '0', 10) || 0)
+const engineKind = flag('--engine') === 'ts' ? 'ts' : 'wasm'
 const parallel = Math.max(1, parseInt(flag('--parallel') ?? '1', 10) || 1)
 // Set by the parent of a --parallel run: nest this one job and print its figures as JSON.
 const only1 = flag('--job')
@@ -75,11 +79,12 @@ interface Outcome {
 
 function nestJob(job: Job): Outcome {
   const loaded = loadJob(job)
+  const engine = engineFor(engineKind, loaded)
   let seconds = Infinity
-  let res = nest(loaded.parts, loaded.opts, undefined, experiments, improve)
+  let res = nest(loaded.parts, loaded.opts, undefined, experiments, improve, engine)
   for (let i = 0; i < repeat; i++) {
     const t0 = performance.now()
-    res = nest(loaded.parts, loaded.opts, undefined, experiments, improve)
+    res = nest(loaded.parts, loaded.opts, undefined, experiments, improve, engine)
     seconds = Math.min(seconds, (performance.now() - t0) / 1000)
   }
   const m = measure(loaded, res)

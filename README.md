@@ -125,9 +125,10 @@ How it is measured (`src/nest/leftover.ts`):
 
 Where the code falls short of the goal: the measures decide which of the layouts that
 were tried is kept, but placement itself only partly aims at them. It pursues touching
-edges and fills windows before the slack beside a nest; it does not yet place a part
+edges and fills windows before the slack beside a nest; it does not place a big part
 with the remaining free rectangle in mind, so a better layout has to turn up among the
-passes and the extra layouts tried.
+passes and the extra layouts tried. Small parts are the exception: once a layout is
+chosen, they are moved out of the offcuts (see *How the nesting works*).
 
 ## How the nesting works
 
@@ -152,6 +153,15 @@ shorter part) over a lower one that would make the nest's bounding box bigger; s
 also stack a big part squarely on the one below instead of staggering it sideways. The
 best pass is kept, judged as the optimization goal above says: parts placed, then
 material, then shared cut line and reusable leftover.
+
+On fixed-size sheets the chosen layout is then **tidied**. A pass puts a washer or a
+thin strip wherever the search and the dealing across sheets happen to send it, which
+can be the middle of a free area or an otherwise empty window. So every part smaller
+than the smallest offcut worth keeping is taken out in turn; if that frees leftover,
+it goes to the lowest spot on any sheet that lies in no offcut, in space that is scrap
+anyway. Small parts on later sheets also move to such a spot on an earlier sheet, the
+parts are slid together again, and the result is kept if it ranks better by the
+optimization goal.
 
 Positions are searched on a grid, the **nesting resolution** (auto-chosen from sheet
 and part sizes, overridable under *Advanced*). Each part is rasterized into exactly the
@@ -180,7 +190,9 @@ placement passes are planned in TypeScript and fanned out across workers; each
 worker runs them through the WASM engine). The crate is a bit-exact port of the
 TypeScript engine in `src/nest/` — `tests/wasm.test.ts` asserts both produce
 identical results, and the TS engine remains as an automatic fallback when WASM
-is unavailable. The result panel shows which engine ran.
+is unavailable. Besides the grid search it measures the reusable leftover of a sheet
+(`leftover.rs`), which every pass is scored by; sliding parts on their exact outlines
+and the shared cut line are TypeScript on either engine. The result panel shows which engine ran.
 
 Rebuilding the WASM module after changing the crate needs the `wasm32-unknown-unknown`
 target and `wasm-bindgen-cli` (matching the `wasm-bindgen` version in `Cargo.lock`):
@@ -212,8 +224,11 @@ npm run bench         # nest every job and compare stock consumed with bench/bas
 the optimization goal (for a strip, the used length), so one small part on an extra
 sheet costs a fraction of a sheet, not a whole one.
 
-`npm run bench -- --improve 200` adds 200 keep-improving layouts per job, as the app
-does by default. `npm run bench -- --parallel 8` nests eight jobs at a time, each in its
+The jobs run on the Rust engine, as in the app (from `nest-core/pkg`, so rebuild it
+after changing the crate); `npm run bench -- --engine ts` uses the TypeScript engine,
+which gives the same nests more slowly and is the one that reads experiment switches
+inside the grid search. `npm run bench -- --improve 200` adds 200 keep-improving
+layouts per job, as the app does by default. `npm run bench -- --parallel 8` nests eight jobs at a time, each in its
 own process: much quicker for comparing stock, but the jobs then share the machine, so
 compare times from a plain run.
 `npm run bench -- --save` makes the current results the new baseline, and

@@ -27,11 +27,36 @@ export class NestSession {
         }
     }
     /**
+     * Mark a rectangle of pixels as taken (RasterEngine.block in nester.ts).
+     * @param {number} sheet
+     * @param {number} x0
+     * @param {number} y0
+     * @param {number} x1
+     * @param {number} y1
+     */
+    block(sheet, x0, y0, x1, y1) {
+        wasm.nestsession_block(this.__wbg_ptr, sheet, x0, y0, x1, y1);
+    }
+    /**
      * @returns {number}
      */
     instanceCount() {
         const ret = wasm.nestsession_instanceCount(this.__wbg_ptr);
         return ret >>> 0;
+    }
+    /**
+     * The mask a placed part was placed with: [mask, offX, offY, wU, hU], or
+     * an empty array (RasterEngine.maskOf in nester.ts).
+     * @param {number} instance
+     * @param {number} theta
+     * @param {boolean} mirror
+     * @returns {Float64Array}
+     */
+    maskOf(instance, theta, mirror) {
+        const ret = wasm.nestsession_maskOf(this.__wbg_ptr, instance, theta, mirror);
+        var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v1;
     }
     /**
      * parts_json: NestPart[]; opts_json: NestOptions — the exact TS shapes.
@@ -77,6 +102,24 @@ export class NestSession {
     sheetCount() {
         const ret = wasm.nestsession_sheetCount(this.__wbg_ptr);
         return ret >>> 0;
+    }
+    /**
+     * The leftover pieces of one sheet, [x, y, w, h, weight] each; placements
+     * are [part id, mirrored, cos, sin, tx, ty] each (RasterEngine.sheetLeftover).
+     * @param {Float64Array} placements
+     * @param {number} w
+     * @param {number} h
+     * @param {number} min_share
+     * @param {number} min_width
+     * @returns {Float64Array}
+     */
+    sheetLeftover(placements, w, h, min_share, min_width) {
+        const ptr0 = passArrayF64ToWasm0(placements, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.nestsession_sheetLeftover(this.__wbg_ptr, ptr0, len0, w, h, min_share, min_width);
+        var v2 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v2;
     }
     /**
      * Mark a placed part as occupied (see RasterEngine.stamp in nester.ts).
@@ -145,6 +188,13 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function passArrayF64ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 8, 8) >>> 0;
+    getFloat64ArrayMemory0().set(arg, ptr / 8);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
 }
 
 function passStringToWasm0(arg, malloc, realloc) {

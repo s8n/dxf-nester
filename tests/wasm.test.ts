@@ -65,6 +65,8 @@ function compareEngines(parts: NestPart[], opts: NestOptions): { ts: PassResult;
     }
     if (best.sheets.length >= sheets) break
   }
+  // The finished nest too: tidying small parts and the leftover measure run on the engine.
+  expect(finalizeNest(ctx, best, wasmRaster(session))).toEqual(finalizeNest(ctx, best))
   session.free()
   return { ts: best, passes }
 }

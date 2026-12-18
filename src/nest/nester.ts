@@ -1,6 +1,7 @@
 import type { Pt } from '../geom'
 import { ExactLayout, compactPlacements } from './compact'
-import { DEFAULT_LEFTOVER_RULES, nestLeftover, sharedCutLength } from './leftover'
+import { DEFAULT_LEFTOVER_RULES, measureSheet, nestLeftover, pieceScore, sharedCutLength } from './leftover'
+import type { LeftoverPiece, LeftoverRules, PlacedAt, SheetMeasure } from './leftover'
 import type { Leftover } from './leftover'
 import { BitGrid, PX_EPS, bandMask, collide, dilate, longestRun, nextRoom, orInto, overlapCount, rasterize, snapPx } from './raster'
 
@@ -740,15 +741,26 @@ function stockRect(ctx: NestContext, s: SheetInfo): { w: number; h: number } {
 
 const shapesOf = new WeakMap<NestContext, Map<number, NestPart>>()
 
-/** Leftover and shared cut line of a layout (see leftover.ts). */
-function measureLayout(ctx: NestContext, placements: Placement[], sheets: SheetInfo[]): { leftover: Leftover; sharedCut: number | null } {
+/** The parts by id, as the leftover measures take them. */
+function shapesFor(ctx: NestContext): Map<number, NestPart> {
   let shapes = shapesOf.get(ctx)
   if (!shapes) shapesOf.set(ctx, (shapes = new Map(ctx.instances.map((p) => [p.id, p]))))
-  const leftover = nestLeftover(shapes, placements, sheets.length, (si) => stockRect(ctx, sheets[si]), {
+  return shapes
+}
+
+/** The leftover rules the options ask for. */
+function leftoverRules(ctx: NestContext): LeftoverRules {
+  return {
     minShare: ctx.opts.minOffcut ?? DEFAULT_LEFTOVER_RULES.minShare,
     minWidth: ctx.opts.minOffcutWidth ?? DEFAULT_LEFTOVER_RULES.minWidth,
     exponent: ctx.opts.offcuts === 'total' ? 1 : ctx.opts.offcuts === 'balanced' ? 1.25 : DEFAULT_LEFTOVER_RULES.exponent,
-  })
+  }
+}
+
+/** Leftover and shared cut line of a layout (see leftover.ts). */
+function measureLayout(ctx: NestContext, placements: Placement[], sheets: SheetInfo[], engine: RasterEngine): { leftover: Leftover; sharedCut: number | null } {
+  const shapes = shapesFor(ctx)
+  const leftover = nestLeftover(shapes, placements, sheets.length, (si) => stockRect(ctx, sheets[si]), leftoverRules(ctx), engine.sheetLeftover)
   if (ctx.opts.gap > 0 || sheets.length === 0) return { leftover, sharedCut: null }
   const side = Math.min(ctx.sheetW, ctx.sheetH ?? ctx.sheetW)
   return { leftover, sharedCut: sharedCutLength(shapes, placements, 1e-5 * side, 0.01 * side) }
@@ -797,6 +809,16 @@ export interface RasterEngine {
    */
   stamp(sheet: number, mask: number, x: number, y: number, spanX: boolean, spanY: boolean): void
   sheetCount(): number
+  /**
+   * The orientation a placed part was placed with, as a handle for stamp()
+   * and with its bounding box (drawing units); null if the instance has no
+   * orientation at that turn. For putting a finished layout back on the grid.
+   */
+  maskOf(instance: number, theta: number, mirror: boolean): { mask: number; offX: number; offY: number; wU: number; hU: number } | null
+  /** Mark the pixels [x0, x1) x [y0, y1) of a sheet as taken, with no spacing around them. */
+  block(sheet: number, x0: number, y0: number, x1: number, y1: number): void
+  /** The leftover pieces of one sheet (SheetMeasure in leftover.ts). */
+  sheetLeftover: SheetMeasure
 }
 
 /** The TypeScript RasterEngine. */
@@ -1019,6 +1041,32 @@ export function tsRaster(ctx: NestContext): RasterEngine {
     },
 
     sheetCount: () => sheets.length,
+
+    maskOf(instance, theta, mirror) {
+      const p = ctx.instances[instance]
+      for (const mir of mirrors) {
+        for (const rot of rotationsFor(ctx, p)) {
+          const m = getMask(ctx, p, rot, mir)
+          if (m && m.mirror === mirror && Math.abs(m.theta - theta) < 1e-12) return { mask: m.index, offX: m.offX, offY: m.offY, wU: m.wU, hU: m.hU }
+        }
+      }
+      return null
+    },
+
+    block(si, x0, y0, x1, y1) {
+      const sheet = sheets[si]
+      x1 = Math.min(x1, innerW + OVERHANG)
+      if (x1 <= x0 || y1 <= y0) return
+      sheet.occ.ensureRows(y1 + PAD)
+      const occW = Math.min(sheet.occ.w, PAD + innerW + OVERHANG + 1)
+      for (let r = y0 + PAD; r < y1 + PAD; r++) {
+        sheet.occ.fillSpan(r, x0 + PAD, x1 + PAD - 1)
+        sheet.freeRun[r] = longestRun(sheet.occ, r, PAD, occW, 0)
+      }
+      sheet.topNest = Math.max(sheet.topNest, y1)
+    },
+
+    sheetLeftover: measureSheet(shapesFor(ctx)),
   }
 }
 
@@ -1178,7 +1226,7 @@ export function runPassSpec(
   const stockArea = sheetStockArea(ctx, sheetInfos)
   let usedArea = 0
   for (const s of sheetInfos) usedArea += s.usedW * s.usedH
-  const measured = measureLayout(ctx, placements, sheetInfos)
+  const measured = measureLayout(ctx, placements, sheetInfos, engine)
   const leftoverScore = measured.leftover.score
   const sharedCut = (measured.sharedCut ?? 0) / Math.min(ctx.sheetW, ctx.sheetH ?? ctx.sheetW)
   const sharedFirst = measured.sharedCut != null && ctx.opts.prefer !== 'leftover'
@@ -1186,11 +1234,164 @@ export function runPassSpec(
 }
 
 /**
+ * Move small parts out of the offcuts. A pass puts each part where the grid
+ * search and the dealing across sheets send it, without asking what that does
+ * to the leftover: a washer ends up in the middle of a free area, a strip in
+ * an empty window, while there is scrap space that nothing else will use.
+ *
+ * So, with the layout back on the grid and every leftover piece worth keeping
+ * marked as taken: each part smaller than the smallest such piece is taken out
+ * in turn. If that frees leftover, it is offered the lowest spot on each sheet
+ * that is in no offcut, and moves to where the reusable leftover comes out
+ * largest; if no spot gains, it stays. In a second round, small parts on later
+ * sheets move to such a spot on an earlier sheet. After each round the parts
+ * are slid together again and the layout is kept if it ranks better
+ * (betterPass). Fixed-size sheets only. A sheet that ends up empty is dropped.
+ * Returns the pass itself if nothing came of it.
+ */
+export function tidySmallParts(ctx: NestContext, pass: PassResult, engine: RasterEngine = tsRaster(ctx)): PassResult {
+  if (ctx.sheetH == null || pass.failures.length > 0 || pass.placements.length < 2) return pass
+  const { margin, res, scale } = ctx
+  const rules = leftoverRules(ctx)
+  const sheetCount = pass.sheets.length
+  const [sheetW, sheetH] = [ctx.sheetW, ctx.sheetH]
+  const small = rules.minShare * sheetW * sheetH
+  const shapes = shapesFor(ctx)
+  const instanceOf = new Map<number, number>()
+  ctx.instances.forEach((p, i) => {
+    if (!instanceOf.has(p.id)) instanceOf.set(p.id, i)
+  })
+  const placements = pass.placements.map((pl) => ({ ...pl }))
+  const candidates = placements.map((_, i) => i).filter((i) => shapes.get(placements[i].partId)!.area < small)
+  if (candidates.length === 0) return pass
+  candidates.sort((a, b) => shapes.get(placements[b].partId)!.area - shapes.get(placements[a].partId)!.area || a - b)
+
+  // The layout back on the grid.
+  engine.beginPass('bl', sheetCount, 0)
+  for (const pl of placements) {
+    const m = engine.maskOf(instanceOf.get(pl.partId)!, pl.theta, pl.mirror)
+    if (!m) return pass
+    const px = Math.max(0, snapPx((pl.tx + m.offX - margin) * scale))
+    const py = Math.max(0, snapPx((pl.ty + m.offY - margin) * scale))
+    engine.stamp(pl.sheet, m.mask, Math.floor(px), Math.floor(py), px > Math.floor(px), py > Math.floor(py))
+  }
+  const on = (sheet: number, without = -1): PlacedAt[] => placements.filter((pl, i) => pl.sheet === sheet && i !== without)
+  const piecesOf = (list: PlacedAt[]): LeftoverPiece[] => engine.sheetLeftover(list, sheetW, sheetH, rules)
+  const scoreOf = (pieces: LeftoverPiece[]): number => pieces.reduce((sum, piece) => sum + pieceScore(piece, sheetW, sheetH, rules), 0)
+  // Offcuts are off limits: mark them as taken (the margin is no part of the grid).
+  const keepOut = (sheet: number, pieces: LeftoverPiece[]): void => {
+    for (const piece of pieces) {
+      const x0 = Math.max(0, Math.floor(snapPx((piece.x - margin) * scale)))
+      const y0 = Math.max(0, Math.floor(snapPx((piece.y - margin) * scale)))
+      engine.block(sheet, x0, y0, Math.ceil(snapPx((piece.x + piece.w - margin) * scale)), Math.ceil(snapPx((piece.y + piece.h - margin) * scale)))
+    }
+  }
+  const score: number[] = []
+  for (let s = 0; s < sheetCount; s++) {
+    const pieces = piecesOf(on(s))
+    score.push(scoreOf(pieces))
+    keepOut(s, pieces)
+  }
+
+  let moved = 0
+  for (const i of candidates) {
+    const from = placements[i].sheet
+    const without = on(from, i)
+    const piecesWithout = piecesOf(without)
+    const scoreWithout = scoreOf(piecesWithout)
+    // Putting a part on a sheet never adds leftover there, so a move gains at
+    // most what taking the part away frees: where that is nothing, it stays.
+    if (scoreWithout - score[from] <= MIN_GAIN) continue
+    let best: { fit: RasterFit; pl: Placement; gain: number; pieces: LeftoverPiece[] } | null = null
+    for (let s = 0; s < sheetCount; s++) {
+      const fit = engine.place(instanceOf.get(placements[i].partId)!, s, false)
+      if (!fit || fit.sheet !== s) continue
+      const pl: Placement = { partId: fit.partId, sheet: s, theta: fit.theta, mirror: fit.mirror, tx: margin + fit.x * res - fit.offX, ty: margin + fit.y * res - fit.offY }
+      const pieces = piecesOf([...(s === from ? without : on(s)), pl])
+      const gain = s === from ? scoreOf(pieces) - score[from] : scoreWithout + scoreOf(pieces) - score[from] - score[s]
+      if (!best || gain > best.gain) best = { fit, pl, gain, pieces }
+    }
+    if (!best || best.gain <= MIN_GAIN) continue
+    engine.stamp(best.pl.sheet, best.fit.mask, best.fit.x, best.fit.y, false, false)
+    // What the move freed is an offcut now, and off limits like the others.
+    if (best.pl.sheet !== from) {
+      score[from] = scoreWithout
+      keepOut(from, piecesWithout)
+    }
+    score[best.pl.sheet] = scoreOf(best.pieces)
+    keepOut(best.pl.sheet, best.pieces)
+    placements[i] = best.pl
+    moved++
+  }
+  // The layout as a pass result: sheets a move emptied are dropped, and the
+  // parts are slid together again, which is where a part taken out from
+  // between two others pays off.
+  const result = (): PassResult => {
+    const remap = new Map<number, number>()
+    for (let s = 0; s < sheetCount; s++) if (placements.some((pl) => pl.sheet === s)) remap.set(s, remap.size)
+    const compact = compactPlacements(
+      ctx.instances,
+      placements.map((pl) => ({ ...pl, sheet: remap.get(pl.sheet)! })),
+      margin,
+      Math.max(0, ctx.opts.gap)
+    )
+    const sheets: SheetInfo[] = compact.extents.map((e, s) => ({
+      usedW: e.maxX + margin,
+      usedH: e.maxY + margin,
+      placed: compact.placements.filter((pl) => pl.sheet === s).length,
+    }))
+    let usedArea = 0
+    for (const s of sheets) usedArea += s.usedW * s.usedH
+    const measured = measureLayout(ctx, compact.placements, sheets, engine)
+    return {
+      ...pass,
+      placements: compact.placements,
+      sheets,
+      stockArea: sheetStockArea(ctx, sheets),
+      usedArea,
+      leftoverScore: measured.leftover.score,
+      sharedCut: (measured.sharedCut ?? 0) / Math.min(sheetW, sheetH),
+    }
+  }
+  let best = pass
+  if (moved > 0) {
+    const tidied = result()
+    if (betterPass(tidied, best)) best = tidied
+  }
+
+  // Second round: a small part on a later sheet goes to an earlier one if
+  // there is a spot for it outside the offcuts. That costs no leftover there,
+  // and what it leaves behind can close up or join an offcut.
+  let gathered = 0
+  for (const i of candidates) {
+    const from = placements[i].sheet
+    for (let s = 0; s < from; s++) {
+      const fit = engine.place(instanceOf.get(placements[i].partId)!, s, false)
+      if (!fit || fit.sheet !== s) continue
+      engine.stamp(s, fit.mask, fit.x, fit.y, false, false)
+      placements[i] = { partId: fit.partId, sheet: s, theta: fit.theta, mirror: fit.mirror, tx: margin + fit.x * res - fit.offX, ty: margin + fit.y * res - fit.offY }
+      gathered++
+      break
+    }
+  }
+  if (gathered > 0) {
+    const tidied = result()
+    if (betterPass(tidied, best)) best = tidied
+  }
+  return best
+}
+
+/** As in betterPass: a difference in leftover has to be worth having before it decides. */
+const MIN_GAIN = 0.002
+
+/**
  * Build the final NestResult from the winning pass, compacted on the exact
  * part geometry first (see compact.ts): the grid leaves neighbours up to a
  * pixel further apart than the spacing asks for.
  */
-export function finalizeNest(ctx: NestContext, best: PassResult): NestResult {
+export function finalizeNest(ctx: NestContext, best: PassResult, engine: RasterEngine = tsRaster(ctx)): NestResult {
+  // Small parts out of the offcuts first, if that makes a better layout.
+  best = tidySmallParts(ctx, best, engine)
   let { placements, sheets, stockArea } = best
   if (placements.length > 0) {
     const compact = compactPlacements(ctx.instances, placements, ctx.margin, Math.max(0, ctx.opts.gap))
@@ -1210,7 +1411,7 @@ export function finalizeNest(ctx: NestContext, best: PassResult): NestResult {
     resolution: ctx.res,
     utilization: stockArea > 0 ? best.placedArea / stockArea : 0,
     failures: best.failures,
-    ...measureLayout(ctx, placements, sheets),
+    ...measureLayout(ctx, placements, sheets, engine),
   }
 }
 
@@ -1232,18 +1433,23 @@ export function nest(
   experiments: Experiments = {},
   /** "Keep improving" after the planned passes (see planImprove): a number of
    * extra passes, or a time budget in milliseconds as the app uses. */
-  improve: number | { ms: number } = 0
+  improve: number | { ms: number } = 0,
+  /** The grid engine to run the passes on, given the context it must match
+   * (wasmRaster on a session built from the same parts and options); default:
+   * the TypeScript engine. */
+  makeEngine: (ctx: NestContext) => RasterEngine = tsRaster
 ): NestResult {
   const ctx = createNestContext(parts, opts, experiments)
   if (!ctx) {
     return { placements: [], sheets: [], sheetW: 0, sheetH: null, resolution: 1, utilization: 0, failures: [], leftover: { pieces: [], area: 0, worth: 0, score: 0 }, sharedCut: null }
   }
+  const engine = makeEngine(ctx)
   const n = ctx.instances.length
   const stage1 = planStage1(ctx)
   let total = n * stage1.length
   let done = 0
   const run = (spec: PassSpec): PassResult => {
-    const pass = runPassSpec(ctx, spec, (d) => onProgress?.(done + d, total))
+    const pass = runPassSpec(ctx, spec, (d) => onProgress?.(done + d, total), engine)
     done += n
     return pass
   }
@@ -1285,7 +1491,7 @@ export function nest(
     }
     done += batch.length
   }
-  return finalizeNest(ctx, best)
+  return finalizeNest(ctx, best, engine)
 }
 
 /** How many extra rows of a mask findFit() checks for room (Mask.probes). */

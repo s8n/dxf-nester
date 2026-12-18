@@ -5,6 +5,7 @@
 //! is driven from TypeScript.
 
 pub mod grid;
+pub mod leftover;
 pub mod nest;
 
 use wasm_bindgen::prelude::*;
@@ -81,6 +82,28 @@ impl NestSession {
     /// Mark a placed part as occupied (see RasterEngine.stamp in nester.ts).
     pub fn stamp(&mut self, sheet: usize, mask: usize, x: usize, y: usize, span_x: bool, span_y: bool) {
         self.ctx.stamp(sheet, mask, x, y, span_x, span_y);
+    }
+
+    /// The mask a placed part was placed with: [mask, offX, offY, wU, hU], or
+    /// an empty array (RasterEngine.maskOf in nester.ts).
+    #[wasm_bindgen(js_name = maskOf)]
+    pub fn mask_of(&mut self, instance: usize, theta: f64, mirror: bool) -> Vec<f64> {
+        match self.ctx.mask_of(instance, theta, mirror) {
+            None => Vec::new(),
+            Some((mask, off_x, off_y, w_u, h_u)) => vec![mask as f64, off_x, off_y, w_u, h_u],
+        }
+    }
+
+    /// Mark a rectangle of pixels as taken (RasterEngine.block in nester.ts).
+    pub fn block(&mut self, sheet: usize, x0: usize, y0: usize, x1: usize, y1: usize) {
+        self.ctx.block(sheet, x0, y0, x1, y1);
+    }
+
+    /// The leftover pieces of one sheet, [x, y, w, h, weight] each; placements
+    /// are [part id, mirrored, cos, sin, tx, ty] each (RasterEngine.sheetLeftover).
+    #[wasm_bindgen(js_name = sheetLeftover)]
+    pub fn sheet_leftover(&self, placements: &[f64], w: f64, h: f64, min_share: f64, min_width: f64) -> Vec<f64> {
+        self.ctx.sheet_leftover(placements, w, h, min_share, min_width)
     }
 
     #[wasm_bindgen(js_name = sheetCount)]
