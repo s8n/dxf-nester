@@ -6,6 +6,8 @@
 //   npx vite-node bench/run.ts -- --only skylark,case   only jobs whose id contains one of the words
 //   npx vite-node bench/run.ts -- --repeat 3            time each job as the best of 3 runs
 //   npx vite-node bench/run.ts -- --improve 100         with 100 extra "keep improving" passes per job
+//   npx vite-node bench/run.ts -- --improve-seconds 5   keep improving for 5 s per job, as the app does by default
+//   npx vite-node bench/run.ts -- --out file.json       also write the figures to a file
 //
 // Every job is nested with nest(): the same passes the app runs, single-threaded
 // in the TypeScript engine. Results are deterministic; only the times vary.
@@ -43,7 +45,8 @@ for (const name of (flag('--exp') ?? '').split(',').filter(Boolean)) {
 }
 const only = (flag('--only') ?? '').split(',').filter(Boolean)
 const repeat = Math.max(1, parseInt(flag('--repeat') ?? '1', 10) || 1)
-const improve = Math.max(0, parseInt(flag('--improve') ?? '0', 10) || 0)
+const improveSeconds = parseFloat(flag('--improve-seconds') ?? '0') || 0
+const improve = improveSeconds > 0 ? { ms: improveSeconds * 1000 } : Math.max(0, parseInt(flag('--improve') ?? '0', 10) || 0)
 const baselineFile = join(BENCH_DIR, 'baseline.json')
 const baseline: Run = existsSync(baselineFile) ? (JSON.parse(readFileSync(baselineFile, 'utf8')) as Run) : {}
 
@@ -113,6 +116,8 @@ for (const [name, s] of summary) {
       (Object.keys(baseline).length ? ` (baseline ${s.baseTime.toFixed(1)}s)` : '')
   )
 }
+const outFile = flag('--out')
+if (outFile) writeFileSync(outFile, JSON.stringify(run, null, 2) + '\n')
 if (args.includes('--save')) {
   writeFileSync(baselineFile, JSON.stringify(run, null, 2) + '\n')
   console.log(`\nsaved as the new baseline: ${baselineFile}`)

@@ -931,8 +931,9 @@ export function nest(
   opts: NestOptions,
   onProgress?: ProgressFn,
   experiments: Experiments = {},
-  /** Extra "keep improving" passes to run after the planned ones (see planImprove). */
-  improvePasses = 0
+  /** "Keep improving" after the planned passes (see planImprove): a number of
+   * extra passes, or a time budget in milliseconds as the app uses. */
+  improve: number | { ms: number } = 0
 ): NestResult {
   const ctx = createNestContext(parts, opts, experiments)
   if (!ctx) {
@@ -962,9 +963,11 @@ export function nest(
     }
     if (best.sheets.length >= sheets) break
   }
-  for (let done = 0; done < improvePasses; ) {
+  const improvePasses = typeof improve === 'number' ? improve : Infinity
+  const deadline = typeof improve === 'number' ? Infinity : performance.now() + improve.ms
+  for (let done = 0; done < improvePasses && performance.now() < deadline; ) {
     // In batches, so that later specs deal across the best sheet count so far.
-    const batch = planImprove(ctx, best, done, Math.min(8, improvePasses - done))
+    const batch = planImprove(ctx, best, done, Math.min(typeof improve === 'number' ? 8 : 1, improvePasses - done))
     total += n * batch.length
     for (const spec of batch) {
       const pass = run(spec)
