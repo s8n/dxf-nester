@@ -130,6 +130,46 @@ struct Sheet {
     /// Pixel extent of what has been stamped (usedW / usedH in nester.ts).
     used_w: usize,
     used_h: usize,
+    /// Per pixel row / column: the first and one-past-last cell any stamped
+    /// part's box covers (hi 0 = nothing there). rowLo.. in nester.ts.
+    row_lo: Vec<usize>,
+    row_hi: Vec<usize>,
+    col_lo: Vec<usize>,
+    col_hi: Vec<usize>,
+}
+
+/// How much wider the nest gets row by row, and taller column by column, with
+/// a w x h box at (x, y): spanGrowth() in nester.ts.
+fn span_growth(sheet: &Sheet, x: usize, y: usize, w: usize, h: usize) -> i64 {
+    let one = |lo: &[usize], hi: &[usize], i: usize, a: usize, len: usize| -> i64 {
+        let cur_hi = hi.get(i).copied().unwrap_or(0);
+        if cur_hi == 0 {
+            len as i64
+        } else {
+            let cur_lo = lo[i];
+            (cur_hi.max(a + len) - cur_lo.min(a)) as i64 - (cur_hi - cur_lo) as i64
+        }
+    };
+    let mut sum = 0i64;
+    for r in y..y + h {
+        sum += one(&sheet.row_lo, &sheet.row_hi, r, x, w);
+    }
+    for c in x..x + w {
+        sum += one(&sheet.col_lo, &sheet.col_hi, c, y, h);
+    }
+    sum
+}
+
+/// Record a stamped box in the per-row / per-column extents.
+fn span_stamp(lo: &mut Vec<usize>, hi: &mut Vec<usize>, from: usize, to: usize, a: usize, b: usize) {
+    if hi.len() < to {
+        hi.resize(to, 0);
+        lo.resize(to, 0);
+    }
+    for i in from..to {
+        lo[i] = if hi[i] == 0 { a } else { lo[i].min(a) };
+        hi[i] = hi[i].max(b);
+    }
 }
 
 /// Where the grid search put a part (RasterFit in nester.ts).
@@ -582,6 +622,10 @@ fn new_sheet(ctx: &NestContext) -> Sheet {
         fits_cap: [HashMap::new(), HashMap::new()],
         used_w: 0,
         used_h: 0,
+        row_lo: Vec::new(),
+        row_hi: Vec::new(),
+        col_lo: Vec::new(),
+        col_hi: Vec::new(),
         fits_over: HashMap::new(),
     }
 }
@@ -608,6 +652,7 @@ fn best_on_sheet(ctx: &mut NestContext, pi: usize, sheet: &mut Sheet, overhang: 
     let mut sheet_best: Option<(usize, usize, usize)> = None;
     let mut best_contact: i64 = -1;
     let mut best_growth: i64 = i64::MAX;
+    let mut best_span: i64 = i64::MAX;
     let rotations = ctx.rotations_for(pi);
     for mir_i in 0..ctx.mirrors.len() {
         let mir = ctx.mirrors[mir_i];
@@ -642,6 +687,10 @@ fn best_on_sheet(ctx: &mut NestContext, pi: usize, sheet: &mut Sheet, overhang: 
             }
             for (x, y) in candidates.into_iter().flatten() {
                 let g = if fill > 0 { growth(sheet, x, y) } else { 0 };
+                if sheet_best.is_some() && g > best_growth {
+                    continue;
+                }
+                let sp = if fill > 0 { span_growth(sheet, x, y, mask.w, mask.h) } else { 0 };
                 let c = if policy == Policy::Contact {
                     ensure_contact(sheet, y + pad_c + mask.h, pad_c, inner_w);
                     overlap_count(&sheet.occ_c, &mask.grid, x + pad_c, y + pad_c) as i64
@@ -652,13 +701,15 @@ fn best_on_sheet(ctx: &mut NestContext, pi: usize, sheet: &mut Sheet, overhang: 
                     None => true,
                     Some((_, bx, by)) => {
                         g < best_growth
-                            || (g == best_growth && (c > best_contact || (c == best_contact && (y < by || (y == by && x < bx)))))
+                            || sp < best_span
+                            || (sp == best_span && (c > best_contact || (c == best_contact && (y < by || (y == by && x < bx)))))
                     }
                 };
                 if better {
                     sheet_best = Some((mi, x, y));
                     best_contact = c;
                     best_growth = g;
+                    best_span = sp;
                 }
             }
         }
@@ -776,6 +827,9 @@ impl NestContext {
         sheet.top_nest = sheet.top_nest.max(y + span_y as usize + m.h + gap_px);
         sheet.used_w = sheet.used_w.max(x + span_x as usize + m.w);
         sheet.used_h = sheet.used_h.max(y + span_y as usize + m.h);
+        let (x1, y1) = (x + span_x as usize + m.w, y + span_y as usize + m.h);
+        span_stamp(&mut sheet.row_lo, &mut sheet.row_hi, y, y1, x, x1);
+        span_stamp(&mut sheet.col_lo, &mut sheet.col_hi, x, x1, y, y1);
     }
 }
 

@@ -750,7 +750,7 @@ function showStats(
     })
     const c = cut as { w: number; h: number; sheet: number } | null
     const where = c && r.sheets.length > 1 ? ` (sheet ${c.sheet})` : ''
-    rows.push(['Largest offcut', c && Math.min(c.w, c.h) >= 1 ? `${fmt(c.w)} × ${fmt(c.h)} u${where}` : 'none'])
+    rows.push(['Largest offcut', c ? `${fmt(c.w)} × ${fmt(c.h)} u${where}` : 'none'])
   }
   rows.push(['Resolution', `${r.resolution.toFixed(3)} u/px`])
   rows.push(['Nest time', elapsedMs < 9500 ? `${(elapsedMs / 1000).toFixed(2)} s` : `${(elapsedMs / 1000).toFixed(1)} s`])

@@ -97,8 +97,11 @@ shorter part) over a lower one that would make the nest's bounding box bigger; s
 also stack a big part squarely on the one below instead of staggering it sideways. The
 best pass is kept, judged by parts placed, then sheet count, then on fixed sheets by
 the **offcuts**: the largest rectangle one straight cut gives back from each sheet
-(everything right of the nest or everything above it). The result panel shows the
-largest one.
+(everything right of the nest or everything above it; a sliver under a tenth of the
+sheet's short side does not count), with one big offcut preferred over the same area
+spread across sheets. Between layouts that tie there, the one that keeps to itself
+wins: small parts in a frame's window rather than in the slack beside the frame. The
+result panel shows the largest offcut.
 
 Positions are searched on a grid, the **nesting resolution** (auto-chosen from sheet
 and part sizes, overridable under *Advanced*). Each part is rasterized into exactly the

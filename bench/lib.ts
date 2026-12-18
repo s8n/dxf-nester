@@ -208,7 +208,8 @@ export interface Measured {
    * Stock consumed, as an absolute figure that does not jump when a job spills
    * onto one more sheet. Fixed sheets: each sheet counts for what is left of it
    * after the largest straight-cut offcut (everything right of the nest or
-   * everything above it) is taken back, so 8.15 means eight sheets and a bit.
+   * everything above it; slivers under a tenth of the sheet's short side do not
+   * count) is taken back, so 8.15 means eight sheets and a bit.
    * A strip: its used length.
    */
   consumed: number
@@ -227,8 +228,14 @@ export function measure(loaded: LoadedJob, res: NestResult): Measured {
   // back — the nester's own measure (sheetOffcut), repeated here so this file
   // also runs against older versions of the nester.
   const sheetArea = res.sheetW * (res.sheetH ?? 1)
-  const kept = (s: { usedW: number; usedH: number }): number =>
-    1 - Math.max(Math.max(0, res.sheetW - s.usedW) * (res.sheetH ?? 0), res.sheetW * Math.max(0, (res.sheetH ?? 0) - s.usedH)) / sheetArea
+  // An offcut narrower than a tenth of the sheet's short side does not count
+  // (MIN_OFFCUT in nester.ts).
+  const least = 0.1 * Math.min(res.sheetW, res.sheetH ?? 0)
+  const kept = (s: { usedW: number; usedH: number }): number => {
+    const right = res.sheetW - s.usedW >= least ? (res.sheetW - s.usedW) * (res.sheetH ?? 0) : 0
+    const top = (res.sheetH ?? 0) - s.usedH >= least ? res.sheetW * ((res.sheetH ?? 0) - s.usedH) : 0
+    return 1 - Math.max(right, top) / sheetArea
+  }
   return {
     pieces: loaded.parts.reduce((s, p) => s + p.count, 0),
     placed: res.placements.length,

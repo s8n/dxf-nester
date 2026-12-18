@@ -101,6 +101,12 @@ interface Sheet {
   /** Pixel extent of everything stamped so far. */
   usedW: number
   usedH: number
+  /** Per pixel row / column: the first and one-past-last cell any stamped
+   * part's box covers (hi 0 = nothing there). See spanGrowth(). */
+  rowLo: number[]
+  rowHi: number[]
+  colLo: number[]
+  colHi: number[]
 }
 
 /**
@@ -174,10 +180,24 @@ export interface PassResult {
   stockArea: number
   /** Sum of per-sheet used bounding areas — lower = more compact nests, bigger offcuts. */
   usedArea: number
-  /** Fixed-size sheets: the sum over sheets of the largest piece one straight
-   * cut across the sheet frees (see sheetOffcut). 0 otherwise. */
-  offcutArea: number
+  /**
+   * Fixed-size sheets: what the layout leaves to reuse. Per sheet, the largest
+   * piece one straight cut across it frees (see sheetOffcut), as a share of
+   * the sheet `s`; the score is the sum of s + s²/2. Mostly it is the total
+   * given back; the square makes one big piece count for more than the same
+   * area spread over several sheets, so a full sheet and a nearly empty one
+   * beat two part-used ones unless spreading really saves material.
+   * 0 otherwise.
+   */
+  offcutScore: number
   failures: number[]
+  /**
+   * Fixed-size sheets: how far the parts' boxes reach across each row plus up
+   * each column, summed (in SPAN_STEPS-ths of the sheet). Lower = the nest
+   * keeps to itself, e.g. small parts sit in a frame's window and not in the
+   * slack beside the frame. 0 otherwise.
+   */
+  spanArea: number
   /** PassSpec.settle of the pass that produced this. */
   settle: boolean
   /** PassSpec.fill of the pass that produced this. */
@@ -512,6 +532,9 @@ export function planStage1(ctx: NestContext): PassSpec[] {
  */
 export const MAX_BALANCE_ROUNDS = 8
 
+/** Grid for PassResult.spanArea: this many rows and columns per sheet. */
+const SPAN_STEPS = 256
+
 export function planBalanced(ctx: NestContext, best: PassResult): PassSpec[] {
   const wantSheets = best.sheets.length
   if (ctx.sheetH == null || wantSheets <= 1 || ctx.instances.length <= wantSheets || best.failures.length > 0) {
@@ -606,14 +629,20 @@ export function betterPass(a: PassResult, b: PassResult): boolean {
   if (a.sheets.length !== b.sheets.length) return a.sheets.length < b.sheets.length
   if (Math.abs(a.stockArea - b.stockArea) > 1e-9) return a.stockArea < b.stockArea
   // The same sheets consumed: what differs is what is left of them to reuse.
-  if (Math.abs(a.offcutArea - b.offcutArea) > 1e-9) return a.offcutArea > b.offcutArea
+  if (Math.abs(a.offcutScore - b.offcutScore) > 1e-9) return a.offcutScore > b.offcutScore
+  if (Math.abs(a.spanArea - b.spanArea) > 1e-6) return a.spanArea < b.spanArea
   return a.usedArea < b.usedArea - 1e-9
 }
+
+/** An offcut narrower than this share of the sheet's short side is a sliver,
+ * not stock: it does not count. */
+export const MIN_OFFCUT = 0.1
 
 /**
  * The largest rectangle one straight cut across a fixed-size sheet frees:
  * everything right of the nest, or everything above it, whichever is bigger.
- * Null when the stock is not a fixed sheet or nothing is left.
+ * Null when the stock is not a fixed sheet or nothing worth keeping is left
+ * (see MIN_OFFCUT).
  */
 export function sheetOffcut(
   opts: { sheetWidth?: number | null; sheetHeight?: number | null },
@@ -622,10 +651,12 @@ export function sheetOffcut(
   const W = opts.sheetWidth
   const H = opts.sheetHeight
   if (W == null || H == null) return null
-  const right = { w: Math.max(0, W - sheet.usedW), h: H }
-  const top = { w: W, h: Math.max(0, H - sheet.usedH) }
-  const best = right.w * right.h >= top.w * top.h ? right : top
-  return best.w * best.h > 1e-9 ? best : null
+  const least = MIN_OFFCUT * Math.min(W, H)
+  const right = { w: W - sheet.usedW, h: H }
+  const top = { w: W, h: H - sheet.usedH }
+  const area = (c: { w: number; h: number }): number => (Math.min(c.w, c.h) >= least ? c.w * c.h : 0)
+  const best = area(right) >= area(top) ? right : top
+  return area(best) > 0 ? best : null
 }
 
 /** Where the grid search put a part: a sheet, an orientation and a pixel position. */
@@ -684,7 +715,7 @@ export function tsRaster(ctx: NestContext): RasterEngine {
     const occC = new BitGrid(innerW + 2 * PADC + OVERHANG + 1, Math.max(128, PADC + 1))
     // Sheet floor counts as contact.
     for (let y = 0; y <= PADC; y++) occC.fillSpan(y, 0, occC.w - 1)
-    return { occ: new BitGrid(innerW + 2 * PAD + OVERHANG + 1, 128), occC, contactRows: 0, topNest: 0, fits: new Map(), fitsOver: new Map(), fitsCap: [new Map(), new Map()], usedW: 0, usedH: 0 }
+    return { occ: new BitGrid(innerW + 2 * PAD + OVERHANG + 1, 128), occC, contactRows: 0, topNest: 0, fits: new Map(), fitsOver: new Map(), fitsCap: [new Map(), new Map()], usedW: 0, usedH: 0, rowLo: [], rowHi: [], colLo: [], colHi: [] }
   }
 
   // Keep occC's left/right sheet-edge columns marked as rows grow.
@@ -723,20 +754,41 @@ export function tsRaster(ctx: NestContext): RasterEngine {
       const h = Math.max(sheet.usedH, y + mask.h)
       return strip ? h - sheet.usedH : w * h - sheet.usedW * sheet.usedH
     }
+    // Among positions that grow the box equally (usually: not at all), how
+    // much wider the nest gets row by row and taller column by column. A spot
+    // in a frame's window adds nothing; the slack beside a staggered frame
+    // does, and is better left joined to the offcut.
+    const spanGrowth = (mask: Mask, x: number, y: number): number => {
+      let sum = 0
+      for (let r = y; r < y + mask.h; r++) {
+        const hi = sheet.rowHi[r] ?? 0
+        sum += hi === 0 ? mask.w : Math.max(hi, x + mask.w) - Math.min(sheet.rowLo[r], x) - (hi - sheet.rowLo[r])
+      }
+      for (let c = x; c < x + mask.w; c++) {
+        const hi = sheet.colHi[c] ?? 0
+        sum += hi === 0 ? mask.h : Math.max(hi, y + mask.h) - Math.min(sheet.colLo[c], y) - (hi - sheet.colLo[c])
+      }
+      return sum
+    }
     let sheetBest: { mask: Mask; x: number; y: number } | null = null
     let bestContact = -1
     let bestGrowth = Infinity
+    let bestSpan = Infinity
     const offer = (mask: Mask, x: number, y: number): void => {
       const g = fillFirst ? growth(mask, x, y) : 0
+      if (sheetBest && g > bestGrowth) return
+      const sp = fillFirst ? spanGrowth(mask, x, y) : 0
       const c = policy === 'contact' ? contactAt(sheet, mask, x, y) : 0
       const better =
         !sheetBest ||
         g < bestGrowth ||
-        (g === bestGrowth && (c > bestContact || (c === bestContact && posBetter(y, x, sheetBest))))
+        sp < bestSpan ||
+        (sp === bestSpan && (c > bestContact || (c === bestContact && posBetter(y, x, sheetBest))))
       if (better) {
         sheetBest = { mask, x, y }
         bestContact = c
         bestGrowth = g
+        bestSpan = sp
       }
     }
     for (const mir of mirrors) {
@@ -831,6 +883,18 @@ export function tsRaster(ctx: NestContext): RasterEngine {
       sheet.topNest = Math.max(sheet.topNest, y + (spanY ? 1 : 0) + mask.h + gapPx)
       sheet.usedW = Math.max(sheet.usedW, x + (spanX ? 1 : 0) + mask.w)
       sheet.usedH = Math.max(sheet.usedH, y + (spanY ? 1 : 0) + mask.h)
+      const x1 = x + (spanX ? 1 : 0) + mask.w
+      const y1 = y + (spanY ? 1 : 0) + mask.h
+      for (let r = y; r < y1; r++) {
+        const hi = sheet.rowHi[r] ?? 0
+        sheet.rowLo[r] = hi === 0 ? x : Math.min(sheet.rowLo[r], x)
+        sheet.rowHi[r] = Math.max(hi, x1)
+      }
+      for (let c = x; c < x1; c++) {
+        const hi = sheet.colHi[c] ?? 0
+        sheet.colLo[c] = hi === 0 ? y : Math.min(sheet.colLo[c], y)
+        sheet.colHi[c] = Math.max(hi, y1)
+      }
     },
 
     sheetCount: () => sheets.length,
@@ -958,15 +1022,50 @@ export function runPassSpec(
   })
   for (const pl of placements) pl.sheet = remap.get(pl.sheet)!
 
+  // PassResult.spanArea, on a coarse grid over the sheet.
+  let spanArea = 0
+  if (ctx.sheetH != null) {
+    const stepX = ctx.innerWU / SPAN_STEPS
+    const stepY = ctx.innerHU! / SPAN_STEPS
+    const lo = new Float64Array(2 * SPAN_STEPS)
+    const hi = new Float64Array(2 * SPAN_STEPS)
+    for (let si = 0; si < sheetInfos.length; si++) {
+      lo.fill(Infinity)
+      hi.fill(-Infinity)
+      placements.forEach((pl, i) => {
+        if (pl.sheet !== si) return
+        const x0 = pl.tx + fits[i].offX - margin
+        const y0 = pl.ty + fits[i].offY - margin
+        const x1 = x0 + fits[i].wU
+        const y1 = y0 + fits[i].hU
+        const cell = (v: number, step: number): number => Math.min(SPAN_STEPS - 1, Math.max(0, Math.floor(v / step)))
+        for (let r = cell(y0 + 1e-9, stepY); r <= cell(y1 - 1e-9, stepY); r++) {
+          lo[r] = Math.min(lo[r], x0)
+          hi[r] = Math.max(hi[r], x1)
+        }
+        for (let c = cell(x0 + 1e-9, stepX); c <= cell(x1 - 1e-9, stepX); c++) {
+          lo[SPAN_STEPS + c] = Math.min(lo[SPAN_STEPS + c], y0)
+          hi[SPAN_STEPS + c] = Math.max(hi[SPAN_STEPS + c], y1)
+        }
+      })
+      for (let k = 0; k < 2 * SPAN_STEPS; k++) {
+        if (hi[k] > lo[k]) spanArea += (hi[k] - lo[k]) / (k < SPAN_STEPS ? ctx.innerWU : ctx.innerHU!)
+      }
+    }
+  }
+
   const stockArea = sheetStockArea(ctx, sheetInfos)
   let usedArea = 0
-  let offcutArea = 0
+  let offcutScore = 0
   for (const s of sheetInfos) {
     usedArea += s.usedW * s.usedH
     const cut = sheetOffcut(ctx.opts, s)
-    if (cut) offcutArea += cut.w * cut.h
+    if (cut) {
+      const share = (cut.w * cut.h) / (ctx.opts.sheetWidth! * ctx.opts.sheetHeight!)
+      offcutScore += share + (share * share) / 2
+    }
   }
-  return { placements, sheets: sheetInfos, placedArea, stockArea, usedArea, offcutArea, failures: [...failures], settle: !!spec.settle, fill: !!spec.fill, stack: !!(spec.fill && spec.stack) }
+  return { placements, sheets: sheetInfos, placedArea, stockArea, usedArea, offcutScore, spanArea, failures: [...failures], settle: !!spec.settle, fill: !!spec.fill, stack: !!(spec.fill && spec.stack) }
 }
 
 /**
