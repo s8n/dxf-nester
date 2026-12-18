@@ -212,7 +212,10 @@ npm run bench         # nest every job and compare stock consumed with bench/bas
 the optimization goal (for a strip, the used length), so one small part on an extra
 sheet costs a fraction of a sheet, not a whole one.
 
-`npm run bench -- --improve 100` adds 100 keep-improving passes per job.
+`npm run bench -- --improve 200` adds 200 keep-improving layouts per job, as the app
+does by default. `npm run bench -- --parallel 8` nests eight jobs at a time, each in its
+own process: much quicker for comparing stock, but the jobs then share the machine, so
+compare times from a plain run.
 `npm run bench -- --save` makes the current results the new baseline, and
 `npm run bench -- --exp name` runs with an experiment switch on (see `Experiments`
 in `src/nest/nester.ts`), which is how a placement idea is tried against all jobs

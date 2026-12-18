@@ -8,21 +8,26 @@
 //   npx vite-node bench/run.ts -- --improve 100         with 100 extra "keep improving" passes per job
 //   npx vite-node bench/run.ts -- --improve-seconds 5   keep improving for 5 s per job, as the app does by default
 //   npx vite-node bench/run.ts -- --out file.json       also write the figures to a file
+//   npx vite-node bench/run.ts -- --parallel 8          nest up to 8 jobs at a time, each in its own process
 //
 // Every job is nested with nest(): the same passes the app runs, single-threaded
 // in the TypeScript engine. Results are deterministic; only the times vary.
+// With --parallel the jobs share the machine, so their times run longer and
+// vary more: use it to compare stock, and a plain run to compare times.
 //
 // The figure compared is "stock consumed" (see measure() in lib.ts): sheets
 // minus the leftover worth keeping, or strip length.
 // Lower is better. Strip jobs with a published result also show their density
 // (percent of the used strip covered) next to the best published one.
 
+import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { nest } from '../src/nest/nester'
 import type { Experiments } from '../src/nest/nester'
 import { BENCH_DIR, jobAvailable, loadJob, measure, readManifest } from './lib'
-import type { Job } from './lib'
+import type { Job, Measured } from './lib'
 
 interface Row {
   placed: number
@@ -47,6 +52,9 @@ const only = (flag('--only') ?? '').split(',').filter(Boolean)
 const repeat = Math.max(1, parseInt(flag('--repeat') ?? '1', 10) || 1)
 const improveSeconds = parseFloat(flag('--improve-seconds') ?? '0') || 0
 const improve = improveSeconds > 0 ? { ms: improveSeconds * 1000 } : Math.max(0, parseInt(flag('--improve') ?? '0', 10) || 0)
+const parallel = Math.max(1, parseInt(flag('--parallel') ?? '1', 10) || 1)
+// Set by the parent of a --parallel run: nest this one job and print its figures as JSON.
+const only1 = flag('--job')
 const baselineFile = join(BENCH_DIR, 'baseline.json')
 const baseline: Run = existsSync(baselineFile) ? (JSON.parse(readFileSync(baselineFile, 'utf8')) as Run) : {}
 
@@ -60,15 +68,12 @@ const manifest = readManifest()
 const run: Run = {}
 const summary = new Map<string, { n: number; logRatio: number; better: number; worse: number; logWaste: number; time: number; baseTime: number }>()
 
-console.log(
-  `${pad('job', 26)}${lead('placed', 10)}${lead('sheets', 8)}${lead('consumed', 11)}${lead('vs base', 9)}${lead('no waste', 10)}${lead('density/best', 15)}${lead('time', 8)}`
-)
-for (const job of manifest.jobs) {
-  if (only.length && !only.some((w) => job.id.includes(w))) continue
-  if (!jobAvailable(job)) {
-    console.log(`${pad(job.id, 26)}  files missing (run: npm run bench:fetch)`)
-    continue
-  }
+interface Outcome {
+  row: Row
+  m: Measured
+}
+
+function nestJob(job: Job): Outcome {
   const loaded = loadJob(job)
   let seconds = Infinity
   let res = nest(loaded.parts, loaded.opts, undefined, experiments, improve)
@@ -78,7 +83,27 @@ for (const job of manifest.jobs) {
     seconds = Math.min(seconds, (performance.now() - t0) / 1000)
   }
   const m = measure(loaded, res)
-  const row: Row = { placed: m.placed, pieces: m.pieces, sheets: m.sheets, consumed: m.consumed, ideal: m.ideal, seconds }
+  return { row: { placed: m.placed, pieces: m.pieces, sheets: m.sheets, consumed: m.consumed, ideal: m.ideal, seconds }, m }
+}
+
+/** The same in a process of its own: this script again, with --job. */
+function nestJobApart(job: Job): Promise<Outcome> {
+  return new Promise((resolve, reject) => {
+    const pass = args.filter((a, i) => !['--parallel', '--only', '--out', '--save'].includes(a) && !['--parallel', '--only', '--out'].includes(args[i - 1]))
+    const child = spawn(process.execPath, [...process.execArgv, process.argv[1], fileURLToPath(import.meta.url), '--', ...pass, '--job', job.id], { stdio: ['ignore', 'pipe', 'inherit'] })
+    let out = ''
+    child.stdout.on('data', (d: Buffer) => (out += d.toString()))
+    child.on('error', reject)
+    child.on('exit', (code) => {
+      const line = out.split('\n').find((l) => l.startsWith('{"row"'))
+      if (code === 0 && line) resolve(JSON.parse(line) as Outcome)
+      else reject(new Error(`job ${job.id} failed (exit ${code})`))
+    })
+  })
+}
+
+function printJob(job: Job, { row, m }: Outcome): void {
+  const seconds = row.seconds
   run[job.id] = row
 
   const base = baseline[job.id]
@@ -106,6 +131,47 @@ for (const job of manifest.jobs) {
   console.log(
     `${pad(job.id, 26)}${lead(`${m.placed}/${m.pieces}`, 10)}${lead(m.length != null ? '-' : String(m.sheets), 8)}${lead(fig(m.consumed), 11)}${lead(vsBase, 9)}${lead(fig(m.ideal), 10)}${lead(vsBest, 15)}${lead(seconds.toFixed(2) + 's', 8)}`
   )
+}
+
+if (only1 != null) {
+  const job = manifest.jobs.find((j) => j.id === only1)
+  if (!job) throw new Error(`no job ${only1}`)
+  console.log(JSON.stringify(nestJob(job)))
+  process.exit(0)
+}
+
+console.log(
+  `${pad('job', 26)}${lead('placed', 10)}${lead('sheets', 8)}${lead('consumed', 11)}${lead('vs base', 9)}${lead('no waste', 10)}${lead('density/best', 15)}${lead('time', 8)}`
+)
+const wanted = manifest.jobs.filter((job) => !only.length || only.some((w) => job.id.includes(w)))
+// Jobs are started in order, up to `parallel` at a time, and printed in order.
+const started: (Promise<Outcome> | null)[] = []
+let running = 0
+let next = 0
+const startMore = (): void => {
+  while (running < parallel && next < wanted.length) {
+    const job = wanted[next++]
+    if (!jobAvailable(job)) {
+      started.push(null)
+      continue
+    }
+    running++
+    const p = parallel > 1 ? nestJobApart(job) : Promise.resolve().then(() => nestJob(job))
+    started.push(p)
+    void p.then(
+      () => {
+        running--
+        startMore()
+      },
+      () => {}
+    )
+  }
+}
+for (let i = 0; i < wanted.length; i++) {
+  startMore()
+  const p = started[i]
+  if (!p) console.log(`${pad(wanted[i].id, 26)}  files missing (run: npm run bench:fetch)`)
+  else printJob(wanted[i], await p)
 }
 
 console.log('')
