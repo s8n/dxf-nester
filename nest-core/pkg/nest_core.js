@@ -38,10 +38,99 @@ export class NestSession {
         wasm.nestsession_block(this.__wbg_ptr, sheet, x0, y0, x1, y1);
     }
     /**
+     * The finished nest from the winning pass, tidied and compacted
+     * (driver::finalize): a NestResult as JSON.
+     * @param {string} pass_json
+     * @returns {string}
+     */
+    finalize(pass_json) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(pass_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.nestsession_finalize(this.__wbg_ptr, ptr0, len0);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
+     * A pass on the pixel grid alone (driver::grid_pass): Placement[] JSON.
+     * @param {string} spec_json
+     * @returns {string}
+     */
+    gridPass(spec_json) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(spec_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.nestsession_gridPass(this.__wbg_ptr, ptr0, len0);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
      * @returns {number}
      */
     instanceCount() {
         const ret = wasm.nestsession_instanceCount(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * The reusable leftover of a layout (driver::layout_leftover):
+     * placements_json is Placement[], sheets_json SheetInfo[]; Leftover JSON.
+     * @param {string} placements_json
+     * @param {string} sheets_json
+     * @returns {string}
+     */
+    leftover(placements_json, sheets_json) {
+        let deferred4_0;
+        let deferred4_1;
+        try {
+            const ptr0 = passStringToWasm0(placements_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ptr1 = passStringToWasm0(sheets_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len1 = WASM_VECTOR_LEN;
+            const ret = wasm.nestsession_leftover(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+            var ptr3 = ret[0];
+            var len3 = ret[1];
+            if (ret[3]) {
+                ptr3 = 0; len3 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred4_0 = ptr3;
+            deferred4_1 = len3;
+            return getStringFromWasm0(ptr3, len3);
+        } finally {
+            wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+        }
+    }
+    /**
+     * How many distinct orientations of a part have been rasterized so far.
+     * @param {number} part_id
+     * @returns {number}
+     */
+    maskCount(part_id) {
+        const ret = wasm.nestsession_maskCount(this.__wbg_ptr, part_id);
         return ret >>> 0;
     }
     /**
@@ -59,9 +148,28 @@ export class NestSession {
         return v1;
     }
     /**
+     * The whole nest on this session: every planned pass, `improve` more
+     * layouts, tidy and finalize (driver::nest_in). A NestResult as JSON.
+     * @param {number} improve
+     * @returns {string}
+     */
+    nest(improve) {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.nestsession_nest(this.__wbg_ptr, improve);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
      * parts_json: NestPart[]; opts_json: NestOptions — the exact TS shapes.
      * rotations_json: { partId: degrees[] }, each part's allowed orientations
-     * (rotationsJson() in wasm-raster.ts); parts left out use the rotation steps.
+     * (rotationsJson() in wasm-raster.ts); parts left out use the rotation
+     * steps. "" has the session work them out itself (nest::part_orientations).
      * @param {string} parts_json
      * @param {string} opts_json
      * @param {string} rotations_json
@@ -95,6 +203,126 @@ export class NestSession {
         var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
         return v1;
+    }
+    /**
+     * Passes that deal the parts across sheets, planned from the best
+     * PassResult so far (driver::plan_balanced).
+     * @param {string} best_json
+     * @returns {string}
+     */
+    planBalanced(best_json) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(best_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.nestsession_planBalanced(this.__wbg_ptr, ptr0, len0);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
+    }
+    /**
+     * `count` more layouts to try from number `start` on; `from_json`: the
+     * spec of the best pass to climb from, or "" for random orders
+     * (driver::plan_improve).
+     * @param {string} best_json
+     * @param {number} start
+     * @param {number} count
+     * @param {string} from_json
+     * @returns {string}
+     */
+    planImprove(best_json, start, count, from_json) {
+        let deferred4_0;
+        let deferred4_1;
+        try {
+            const ptr0 = passStringToWasm0(best_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ptr1 = passStringToWasm0(from_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len1 = WASM_VECTOR_LEN;
+            const ret = wasm.nestsession_planImprove(this.__wbg_ptr, ptr0, len0, start, count, ptr1, len1);
+            var ptr3 = ret[0];
+            var len3 = ret[1];
+            if (ret[3]) {
+                ptr3 = 0; len3 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred4_0 = ptr3;
+            deferred4_1 = len3;
+            return getStringFromWasm0(ptr3, len3);
+        } finally {
+            wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+        }
+    }
+    /**
+     * The planned first passes, as PassSpec[] JSON (driver::plan_stage1).
+     * @returns {string}
+     */
+    planStage1() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.nestsession_planStage1(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * The grid resolution in use, in drawing units per pixel.
+     * @returns {number}
+     */
+    resolution() {
+        const ret = wasm.nestsession_resolution(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * The orientations a part may take, in degrees.
+     * @param {number} part_id
+     * @returns {Float64Array}
+     */
+    rotationsOf(part_id) {
+        const ret = wasm.nestsession_rotationsOf(this.__wbg_ptr, part_id);
+        var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+        return v1;
+    }
+    /**
+     * Run one pass (driver::run_pass): spec_json is a PassSpec, the result a
+     * PassResult as JSON. `progress`, if given, is called with (done, total).
+     * @param {string} spec_json
+     * @param {Function | null} [progress]
+     * @returns {string}
+     */
+    runPass(spec_json, progress) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(spec_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.nestsession_runPass(this.__wbg_ptr, ptr0, len0, isLikeNone(progress) ? 0 : addToExternrefTable0(progress));
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
     }
     /**
      * @returns {number}
@@ -133,8 +361,140 @@ export class NestSession {
     stamp(sheet, mask, x, y, span_x, span_y) {
         wasm.nestsession_stamp(this.__wbg_ptr, sheet, mask, x, y, span_x, span_y);
     }
+    /**
+     * A pass with its small parts moved out of the offcuts
+     * (driver::tidy_small_parts): PassResult JSON, or "" if nothing came of it.
+     * @param {string} pass_json
+     * @returns {string}
+     */
+    tidy(pass_json) {
+        let deferred3_0;
+        let deferred3_1;
+        try {
+            const ptr0 = passStringToWasm0(pass_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.nestsession_tidy(this.__wbg_ptr, ptr0, len0);
+            var ptr2 = ret[0];
+            var len2 = ret[1];
+            if (ret[3]) {
+                ptr2 = 0; len2 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred3_0 = ptr2;
+            deferred3_1 = len2;
+            return getStringFromWasm0(ptr2, len2);
+        } finally {
+            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
+        }
+    }
 }
 if (Symbol.dispose) NestSession.prototype[Symbol.dispose] = NestSession.prototype.free;
+
+/**
+ * Whether pass `a` is better than pass `b` (driver::better_pass); both PassResult JSON.
+ * @param {string} a_json
+ * @param {string} b_json
+ * @returns {boolean}
+ */
+export function betterPass(a_json, b_json) {
+    const ptr0 = passStringToWasm0(a_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ptr1 = passStringToWasm0(b_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len1 = WASM_VECTOR_LEN;
+    const ret = wasm.betterPass(ptr0, len0, ptr1, len1);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return ret[0] !== 0;
+}
+
+/**
+ * Slide every placed part down and left on its exact outline until it is
+ * `gap` from a neighbour or at the margin (compact.rs). parts_json:
+ * NestPart[], placements_json: Placement[]. Returns the moved placements and,
+ * per sheet, the far corner of what is on it, as JSON:
+ * { placements, extents: [{ maxX, maxY }] }.
+ * @param {string} parts_json
+ * @param {string} placements_json
+ * @param {number} margin
+ * @param {number} gap
+ * @returns {string}
+ */
+export function compactPlacements(parts_json, placements_json, margin, gap) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const ptr0 = passStringToWasm0(parts_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(placements_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.compactPlacements(ptr0, len0, ptr1, len1, margin, gap);
+        var ptr3 = ret[0];
+        var len3 = ret[1];
+        if (ret[3]) {
+            ptr3 = 0; len3 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
+ * Whether improvement layout number `start` of `attempts` climbs from the
+ * best pass so far (driver::improve_from).
+ * @param {number} start
+ * @param {number} attempts
+ * @returns {boolean}
+ */
+export function improveFrom(start, attempts) {
+    const ret = wasm.improveFrom(start, attempts);
+    return ret !== 0;
+}
+
+/**
+ * How many balanced rounds follow the first passes at most (driver::MAX_BALANCE_ROUNDS).
+ * @returns {number}
+ */
+export function maxBalanceRounds() {
+    const ret = wasm.maxBalanceRounds();
+    return ret >>> 0;
+}
+
+/**
+ * Nest parts in one call (driver::nest): parts_json is NestPart[], opts_json
+ * NestOptions, `improve` the number of extra layouts to try after the planned
+ * passes. Returns a NestResult as JSON.
+ * @param {string} parts_json
+ * @param {string} opts_json
+ * @param {number} improve
+ * @returns {string}
+ */
+export function nest(parts_json, opts_json, improve) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const ptr0 = passStringToWasm0(parts_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(opts_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.nest(ptr0, len0, ptr1, len1, improve);
+        var ptr3 = ret[0];
+        var len3 = ret[1];
+        if (ret[3]) {
+            ptr3 = 0; len3 = 0;
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+    }
+}
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
@@ -144,6 +504,15 @@ function __wbg_get_imports() {
         },
         __wbg___wbindgen_throw_344f42d3211c4765: function(arg0, arg1) {
             throw new Error(getStringFromWasm0(arg0, arg1));
+        },
+        __wbg_call_e3b662382210db98: function() { return handleError(function (arg0, arg1, arg2, arg3) {
+            const ret = arg0.call(arg1, arg2, arg3);
+            return ret;
+        }, arguments); },
+        __wbindgen_cast_0000000000000001: function(arg0) {
+            // Cast intrinsic for `F64 -> Externref`.
+            const ret = arg0;
+            return ret;
         },
         __wbindgen_init_externref_table: function() {
             const table = wasm.__wbindgen_externrefs;
@@ -164,6 +533,12 @@ function __wbg_get_imports() {
 const NestSessionFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_nestsession_free(ptr, 1));
+
+function addToExternrefTable0(obj) {
+    const idx = wasm.__externref_table_alloc();
+    wasm.__wbindgen_externrefs.set(idx, obj);
+    return idx;
+}
 
 function getArrayF64FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
@@ -188,6 +563,19 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function handleError(f, args) {
+    try {
+        return f.apply(this, args);
+    } catch (e) {
+        const idx = addToExternrefTable0(e);
+        wasm.__wbindgen_exn_store(idx);
+    }
+}
+
+function isLikeNone(x) {
+    return x === undefined || x === null;
 }
 
 function passArrayF64ToWasm0(arg, malloc) {

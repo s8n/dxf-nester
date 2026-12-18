@@ -1,3 +1,4 @@
+import { cos, sin } from './trig'
 import type { Pt } from '../geom'
 import { ExactLayout, compactPlacements } from './compact'
 import { DEFAULT_LEFTOVER_RULES, measureSheet, nestLeftover, pieceScore, sharedCutLength } from './leftover'
@@ -260,7 +261,8 @@ export interface PassResult {
 /**
  * Switches for placement ideas that are being evaluated against the benchmark
  * (bench/run.ts). Off by default; one that proves itself becomes the normal
- * behaviour and loses its switch. Only the TypeScript engine reads them.
+ * behaviour (in both engines) and loses its switch. Only the TypeScript engine
+ * reads them: run the benchmark with --engine ts.
  */
 export interface Experiments {
   // Add a switch here, read it via ctx.experiments, and run
@@ -494,8 +496,8 @@ function minBoxAngle(p: NestPart): { angle: number; area: number } {
     const a = hull[i]
     const b = hull[(i + 1) % hull.length]
     const turn = -Math.atan2(b.y - a.y, b.x - a.x)
-    const c = Math.cos(turn)
-    const s = Math.sin(turn)
+    const c = cos(turn)
+    const s = sin(turn)
     let minX = Infinity
     let minY = Infinity
     let maxX = -Infinity
@@ -1513,8 +1515,8 @@ function autoResolution(innerWU: number, minPartDim: number): number {
 }
 
 function orientedBBox(p: NestPart, theta: number): { w: number; h: number } {
-  const c = Math.cos(theta)
-  const s = Math.sin(theta)
+  const c = cos(theta)
+  const s = sin(theta)
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
@@ -1534,8 +1536,8 @@ function orientedBBox(p: NestPart, theta: number): { w: number; h: number } {
 }
 
 function buildMask(p: NestPart, theta: number, mirror: boolean, scale: number): Mask | null {
-  const c = Math.cos(theta)
-  const s = Math.sin(theta)
+  const c = cos(theta)
+  const s = sin(theta)
   const xf = (pt: Pt): Pt => {
     const px = mirror ? -pt.x : pt.x
     return { x: px * c - pt.y * s, y: px * s + pt.y * c }

@@ -1,12 +1,54 @@
-//! WASM bindings for the nesting core. A NestSession mirrors one worker's
-//! NestContext on the TS side: built once from (parts, opts), then any number
-//! of passes run against it so the rasterized mask cache warms up once. It
-//! exposes the grid half of a pass (RasterEngine in nester.ts); the pass itself
-//! is driven from TypeScript.
+//! Nesting of flat parts onto sheets or a strip: the engine of the
+//! dxf-nester web app, usable on its own.
+//!
+//! ```
+//! use nest_core::{nest, NestOptions, NestPart, Pt};
+//!
+//! let rect = |w: f64, h: f64| vec![Pt { x: 0.0, y: 0.0 }, Pt { x: w, y: 0.0 }, Pt { x: w, y: h }, Pt { x: 0.0, y: h }];
+//! let parts = vec![
+//!     NestPart::new(1, vec![rect(120.0, 80.0)], vec![], 3),
+//!     NestPart::new(2, vec![rect(40.0, 40.0)], vec![], 6),
+//! ];
+//! let opts = NestOptions {
+//!     gap: 2.0,
+//!     sheet_width: Some(300.0),
+//!     sheet_height: Some(200.0),
+//!     rotation_step: 90.0,
+//!     ..Default::default()
+//! };
+//! // 100 more layouts are tried after the planned passes.
+//! let result = nest(parts, opts, 100, |_done, _total| {});
+//! assert!(result.failures.is_empty());
+//! for p in &result.placements {
+//!     // Sheet p.sheet; the part turned by p.theta (radians, about its own
+//!     // origin, mirrored first if p.mirror), then moved by (p.tx, p.ty).
+//!     let _ = (p.part_id, p.sheet, p.theta, p.mirror, p.tx, p.ty);
+//! }
+//! ```
+//!
+//! [`nest`] does everything the app does for one nest: it plans placement
+//! passes, runs them (a search on a pixel grid, then exact positioning on the
+//! parts' outlines), keeps the best by parts placed, stock used, shared cut
+//! line and reusable leftover, tries more layouts, tidies small parts out of
+//! the offcuts and compacts the result. The steps are public too
+//! ([`driver`]), for callers that want to spread passes over threads or show
+//! intermediate results, as the app does.
+//!
+//! The rest of this file is the WASM interface the web app uses: a
+//! NestSession mirrors one worker's context, built once from (parts, opts),
+//! then any number of passes run against it so the rasterized mask cache
+//! warms up once. Everything crosses the boundary as JSON in the shapes of
+//! src/nest/nester.ts.
 
+pub mod compact;
+pub mod driver;
 pub mod grid;
 pub mod leftover;
 pub mod nest;
+pub mod trig;
+
+pub use driver::{better_pass, finalize, nest, plan_balanced, plan_improve, plan_stage1, run_pass, Leftover, LeftoverPiece, NestResult};
+pub use nest::{NestContext, NestOptions, NestPart, PassResult, PassSpec, Placement, Policy, Pt, SheetInfo};
 
 use wasm_bindgen::prelude::*;
 
@@ -19,13 +61,18 @@ pub struct NestSession {
 impl NestSession {
     /// parts_json: NestPart[]; opts_json: NestOptions — the exact TS shapes.
     /// rotations_json: { partId: degrees[] }, each part's allowed orientations
-    /// (rotationsJson() in wasm-raster.ts); parts left out use the rotation steps.
+    /// (rotationsJson() in wasm-raster.ts); parts left out use the rotation
+    /// steps. "" has the session work them out itself (nest::part_orientations).
     #[wasm_bindgen(constructor)]
     pub fn new(parts_json: &str, opts_json: &str, rotations_json: &str) -> Result<NestSession, JsError> {
         let parts: Vec<nest::NestPart> =
             serde_json::from_str(parts_json).map_err(|e| JsError::new(&format!("bad parts: {e}")))?;
         let opts: nest::NestOptions =
             serde_json::from_str(opts_json).map_err(|e| JsError::new(&format!("bad options: {e}")))?;
+        if rotations_json.is_empty() {
+            let ctx = nest::NestContext::with_own_rotations(parts, opts).ok_or_else(|| JsError::new("nothing to nest"))?;
+            return Ok(NestSession { ctx });
+        }
         let by_id: std::collections::HashMap<String, Vec<f64>> =
             serde_json::from_str(rotations_json).map_err(|e| JsError::new(&format!("bad rotations: {e}")))?;
         let mut rotations = std::collections::HashMap::new();
@@ -36,6 +83,103 @@ impl NestSession {
         let ctx =
             nest::NestContext::new(parts, opts, rotations).ok_or_else(|| JsError::new("nothing to nest"))?;
         Ok(NestSession { ctx })
+    }
+
+    /// The planned first passes, as PassSpec[] JSON (driver::plan_stage1).
+    #[wasm_bindgen(js_name = planStage1)]
+    pub fn plan_stage1(&self) -> String {
+        serde_json::to_string(&driver::plan_stage1(&self.ctx)).unwrap_or_default()
+    }
+
+    /// Passes that deal the parts across sheets, planned from the best
+    /// PassResult so far (driver::plan_balanced).
+    #[wasm_bindgen(js_name = planBalanced)]
+    pub fn plan_balanced(&self, best_json: &str) -> Result<String, JsError> {
+        let best: nest::PassResult = serde_json::from_str(best_json).map_err(|e| JsError::new(&format!("bad pass: {e}")))?;
+        Ok(serde_json::to_string(&driver::plan_balanced(&self.ctx, &best)).unwrap_or_default())
+    }
+
+    /// `count` more layouts to try from number `start` on; `from_json`: the
+    /// spec of the best pass to climb from, or "" for random orders
+    /// (driver::plan_improve).
+    #[wasm_bindgen(js_name = planImprove)]
+    pub fn plan_improve(&self, best_json: &str, start: usize, count: usize, from_json: &str) -> Result<String, JsError> {
+        let best: nest::PassResult = serde_json::from_str(best_json).map_err(|e| JsError::new(&format!("bad pass: {e}")))?;
+        let from: Option<nest::PassSpec> = if from_json.is_empty() {
+            None
+        } else {
+            Some(serde_json::from_str(from_json).map_err(|e| JsError::new(&format!("bad spec: {e}")))?)
+        };
+        Ok(serde_json::to_string(&driver::plan_improve(&self.ctx, &best, start, count, from.as_ref())).unwrap_or_default())
+    }
+
+    /// Run one pass (driver::run_pass): spec_json is a PassSpec, the result a
+    /// PassResult as JSON. `progress`, if given, is called with (done, total).
+    #[wasm_bindgen(js_name = runPass)]
+    pub fn run_pass(&mut self, spec_json: &str, progress: Option<js_sys::Function>) -> Result<String, JsError> {
+        let spec: nest::PassSpec = serde_json::from_str(spec_json).map_err(|e| JsError::new(&format!("bad spec: {e}")))?;
+        let pass = driver::run_pass(&mut self.ctx, &spec, |done, total| {
+            if let Some(f) = &progress {
+                let _ = f.call2(&JsValue::NULL, &JsValue::from(done as u32), &JsValue::from(total as u32));
+            }
+        });
+        Ok(serde_json::to_string(&pass).unwrap_or_default())
+    }
+
+    /// The finished nest from the winning pass, tidied and compacted
+    /// (driver::finalize): a NestResult as JSON.
+    pub fn finalize(&mut self, pass_json: &str) -> Result<String, JsError> {
+        let pass: nest::PassResult = serde_json::from_str(pass_json).map_err(|e| JsError::new(&format!("bad pass: {e}")))?;
+        Ok(serde_json::to_string(&driver::finalize(&mut self.ctx, &pass)).unwrap_or_default())
+    }
+
+    /// The whole nest on this session: every planned pass, `improve` more
+    /// layouts, tidy and finalize (driver::nest_in). A NestResult as JSON.
+    pub fn nest(&mut self, improve: usize) -> String {
+        serde_json::to_string(&driver::nest_in(&mut self.ctx, improve, &mut |_, _| {})).unwrap_or_default()
+    }
+
+    /// A pass on the pixel grid alone (driver::grid_pass): Placement[] JSON.
+    #[wasm_bindgen(js_name = gridPass)]
+    pub fn grid_pass(&mut self, spec_json: &str) -> Result<String, JsError> {
+        let spec: nest::PassSpec = serde_json::from_str(spec_json).map_err(|e| JsError::new(&format!("bad spec: {e}")))?;
+        Ok(serde_json::to_string(&driver::grid_pass(&mut self.ctx, &spec)).unwrap_or_default())
+    }
+
+    /// A pass with its small parts moved out of the offcuts
+    /// (driver::tidy_small_parts): PassResult JSON, or "" if nothing came of it.
+    pub fn tidy(&mut self, pass_json: &str) -> Result<String, JsError> {
+        let pass: nest::PassResult = serde_json::from_str(pass_json).map_err(|e| JsError::new(&format!("bad pass: {e}")))?;
+        Ok(match driver::tidy_small_parts(&mut self.ctx, &pass) {
+            Some(tidied) => serde_json::to_string(&tidied).unwrap_or_default(),
+            None => String::new(),
+        })
+    }
+
+    /// The reusable leftover of a layout (driver::layout_leftover):
+    /// placements_json is Placement[], sheets_json SheetInfo[]; Leftover JSON.
+    pub fn leftover(&self, placements_json: &str, sheets_json: &str) -> Result<String, JsError> {
+        let placements: Vec<nest::Placement> =
+            serde_json::from_str(placements_json).map_err(|e| JsError::new(&format!("bad placements: {e}")))?;
+        let sheets: Vec<nest::SheetInfo> = serde_json::from_str(sheets_json).map_err(|e| JsError::new(&format!("bad sheets: {e}")))?;
+        Ok(serde_json::to_string(&driver::layout_leftover(&self.ctx, &placements, &sheets)).unwrap_or_default())
+    }
+
+    /// The grid resolution in use, in drawing units per pixel.
+    pub fn resolution(&self) -> f64 {
+        self.ctx.resolution()
+    }
+
+    /// The orientations a part may take, in degrees.
+    #[wasm_bindgen(js_name = rotationsOf)]
+    pub fn rotations_of(&self, part_id: i32) -> Vec<f64> {
+        self.ctx.rotations_of(part_id)
+    }
+
+    /// How many distinct orientations of a part have been rasterized so far.
+    #[wasm_bindgen(js_name = maskCount)]
+    pub fn mask_count(&self, part_id: i32) -> usize {
+        self.ctx.mask_count(part_id)
     }
 
     #[wasm_bindgen(js_name = instanceCount)]
@@ -110,4 +254,54 @@ impl NestSession {
     pub fn sheet_count(&self) -> usize {
         self.ctx.sheet_count()
     }
+}
+
+/// Slide every placed part down and left on its exact outline until it is
+/// `gap` from a neighbour or at the margin (compact.rs). parts_json:
+/// NestPart[], placements_json: Placement[]. Returns the moved placements and,
+/// per sheet, the far corner of what is on it, as JSON:
+/// { placements, extents: [{ maxX, maxY }] }.
+#[wasm_bindgen(js_name = compactPlacements)]
+pub fn compact_placements(parts_json: &str, placements_json: &str, margin: f64, gap: f64) -> Result<String, JsError> {
+    let parts: Vec<nest::NestPart> =
+        serde_json::from_str(parts_json).map_err(|e| JsError::new(&format!("bad parts: {e}")))?;
+    let placements: Vec<nest::Placement> =
+        serde_json::from_str(placements_json).map_err(|e| JsError::new(&format!("bad placements: {e}")))?;
+    let r = compact::compact_placements(&parts, &placements, margin, gap);
+    let extents: Vec<serde_json::Value> =
+        r.extents.iter().map(|e| serde_json::json!({ "maxX": e.0, "maxY": e.1 })).collect();
+    Ok(serde_json::json!({ "placements": r.placements, "extents": extents }).to_string())
+}
+
+/// Whether pass `a` is better than pass `b` (driver::better_pass); both PassResult JSON.
+#[wasm_bindgen(js_name = betterPass)]
+pub fn better_pass_json(a_json: &str, b_json: &str) -> Result<bool, JsError> {
+    let a: nest::PassResult = serde_json::from_str(a_json).map_err(|e| JsError::new(&format!("bad pass: {e}")))?;
+    let b: nest::PassResult = serde_json::from_str(b_json).map_err(|e| JsError::new(&format!("bad pass: {e}")))?;
+    Ok(driver::better_pass(&a, &b))
+}
+
+/// Nest parts in one call (driver::nest): parts_json is NestPart[], opts_json
+/// NestOptions, `improve` the number of extra layouts to try after the planned
+/// passes. Returns a NestResult as JSON.
+#[wasm_bindgen(js_name = nest)]
+pub fn nest_json(parts_json: &str, opts_json: &str, improve: usize) -> Result<String, JsError> {
+    let parts: Vec<nest::NestPart> =
+        serde_json::from_str(parts_json).map_err(|e| JsError::new(&format!("bad parts: {e}")))?;
+    let opts: nest::NestOptions =
+        serde_json::from_str(opts_json).map_err(|e| JsError::new(&format!("bad options: {e}")))?;
+    Ok(serde_json::to_string(&driver::nest(parts, opts, improve, |_, _| {})).unwrap_or_default())
+}
+
+/// Whether improvement layout number `start` of `attempts` climbs from the
+/// best pass so far (driver::improve_from).
+#[wasm_bindgen(js_name = improveFrom)]
+pub fn improve_from(start: usize, attempts: usize) -> bool {
+    driver::improve_from(start, attempts)
+}
+
+/// How many balanced rounds follow the first passes at most (driver::MAX_BALANCE_ROUNDS).
+#[wasm_bindgen(js_name = maxBalanceRounds)]
+pub fn max_balance_rounds() -> usize {
+    driver::MAX_BALANCE_ROUNDS
 }

@@ -2,6 +2,7 @@
 // measures layouts are compared by once parts placed and material used are
 // equal (see "Optimization goal" in the README). Depends on geometry only, so
 // the benchmark can apply it to the result of any version of the nester.
+import { cos, sin } from './trig'
 import type { Pt } from '../geom'
 import { rasterize } from './raster'
 
@@ -75,12 +76,12 @@ const GRID = 256
 const MAX_PIECES = 16
 
 function placedRings(shape: PlacedShape, pl: PlacedAt): Pt[][] {
-  const cos = Math.cos(pl.theta)
-  const sin = Math.sin(pl.theta)
+  const c = cos(pl.theta)
+  const s = sin(pl.theta)
   return shape.rings.map((ring) =>
     ring.map((p) => {
       const x = pl.mirror ? -p.x : p.x
-      return { x: x * cos - p.y * sin + pl.tx, y: x * sin + p.y * cos + pl.ty }
+      return { x: x * c - p.y * s + pl.tx, y: x * s + p.y * c + pl.ty }
     })
   )
 }
@@ -200,9 +201,18 @@ export function measureSheet(shapes: Map<number, PlacedShape>): SheetMeasure {
   }
 }
 
-/** What a piece adds to Leftover.score. */
+/**
+ * What a piece adds to Leftover.score: its weighted share of the stock to the
+ * power rules.exponent. The three powers the options offer are taken by square
+ * roots, which every platform (and the Rust engine) rounds the same way;
+ * Math.pow may differ in the last digit from one to the next.
+ */
 export function pieceScore(piece: LeftoverPiece, w: number, h: number, rules: LeftoverRules): number {
-  return Math.pow(((piece.w * piece.h) / (w * h)) * piece.weight, rules.exponent)
+  const share = ((piece.w * piece.h) / (w * h)) * piece.weight
+  if (rules.exponent === 1) return share
+  if (rules.exponent === 1.5) return share * Math.sqrt(share)
+  if (rules.exponent === 1.25) return share * Math.sqrt(Math.sqrt(share))
+  return Math.pow(share, rules.exponent)
 }
 
 /**

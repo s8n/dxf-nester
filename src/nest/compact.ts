@@ -1,3 +1,4 @@
+import { cos, sin } from './trig'
 import { pointInPolygon, polygonArea } from '../geom'
 import type { Pt } from '../geom'
 import type { NestPart, Placement } from './nester'
@@ -694,8 +695,8 @@ function pairDistGap(
 }
 
 function buildShape(part: NestPart, theta: number, mirror: boolean): Shape {
-  const c = Math.cos(theta)
-  const s = Math.sin(theta)
+  const c = cos(theta)
+  const s = sin(theta)
   const shape: Shape = { polys: [], minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity, down: null, left: null, downGap: null, leftGap: null }
   const add = (src: Pt[], closed: boolean): Pt[] => {
     const pts = src.map((pt) => {

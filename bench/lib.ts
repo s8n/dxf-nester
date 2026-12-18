@@ -11,10 +11,9 @@ import type { Entity } from '../src/dxf/types'
 import { polygonArea } from '../src/geom'
 import type { Pt } from '../src/geom'
 import { nestLeftover } from '../src/nest/leftover'
-import { initSync, NestSession } from '../nest-core/pkg/nest_core'
-import { tsRaster } from '../src/nest/nester'
-import type { NestContext, RasterEngine } from '../src/nest/nester'
-import { rotationsJson, wasmRaster } from '../src/nest/wasm-raster'
+import { initSync, nest as wasmNest } from '../nest-core/pkg/nest_core'
+import { nest } from '../src/nest/nester'
+import type { Experiments } from '../src/nest/nester'
 import type { NestOptions, NestPart, NestResult } from '../src/nest/nester'
 import { buildParts, resetPartIds } from '../src/parts'
 import type { GroupingMode } from '../src/parts'
@@ -273,15 +272,15 @@ function skewed(part: NestPart, seed: number): NestPart {
 let wasmReady = false
 
 /**
- * The grid engine to nest a job with, as nest() takes it: 'wasm' is the Rust
- * engine the app runs (nest-core, as built into nest-core/pkg), 'ts' the
- * TypeScript one. Both give the same nests; the Rust one is faster.
+ * Nest a job: on the Rust core, start to finish (nest-core, as built into
+ * nest-core/pkg: what the app runs), or on the TypeScript engine, which gives
+ * the same nest more slowly and is the one that reads experiment switches.
  */
-export function engineFor(kind: 'wasm' | 'ts', loaded: LoadedJob): (ctx: NestContext) => RasterEngine {
-  if (kind === 'ts') return tsRaster
+export function nestWith(kind: 'wasm' | 'ts', loaded: LoadedJob, experiments: Experiments, improve: number): NestResult {
+  if (kind === 'ts') return nest(loaded.parts, loaded.opts, undefined, experiments, improve)
   if (!wasmReady) {
     initSync({ module: readFileSync(join(BENCH_DIR, '..', 'nest-core', 'pkg', 'nest_core_bg.wasm')) })
     wasmReady = true
   }
-  return (ctx) => wasmRaster(new NestSession(JSON.stringify(loaded.parts), JSON.stringify(loaded.opts), rotationsJson(ctx)))
+  return JSON.parse(wasmNest(JSON.stringify(loaded.parts), JSON.stringify(loaded.opts), improve)) as NestResult
 }

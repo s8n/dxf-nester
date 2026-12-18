@@ -1,12 +1,15 @@
 import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { initSync, NestSession } from '../nest-core/pkg/nest_core'
+import { betterPass as wasmBetterPass, initSync, nest as wasmNest, NestSession } from '../nest-core/pkg/nest_core'
 import {
   MAX_BALANCE_ROUNDS,
   betterPass,
   createNestContext,
   finalizeNest,
+  improveFrom,
+  nest,
   planBalanced,
+  planImprove,
   planStage1,
   runPassSpec,
 } from '../src/nest/nester'
@@ -16,10 +19,11 @@ import { parseDxf } from '../src/dxf/parse'
 import { buildParts, resetPartIds } from '../src/parts'
 import fancaseDxf from './fixtures/fancase.dxf?raw'
 
-// The Rust core must be a bit-exact port of the TS raster engine: same instance
-// ordering, same rasterization, same fits. Each scenario runs every planned
-// pass (with and without exact settling) through the shared pass driver on
-// both engines and compares the PassResults.
+// The Rust core and the TypeScript engine must agree bit for bit: the same
+// plans, the same pass results (grid search, exact positioning, scoring), the
+// same finished nest. Each scenario plans and runs every pass on both, folds
+// the results the way the app does, finalizes, and then nests start to finish
+// on each side.
 
 beforeAll(() => {
   const bytes = readFileSync(new URL('../nest-core/pkg/nest_core_bg.wasm', import.meta.url))
@@ -38,7 +42,15 @@ function rectPart(id: number, w: number, h: number, count = 1): NestPart {
   return { id, rings, opens: [], width: w, height: h, area: w * h, count }
 }
 
-/** Run the full staged flow on both engines, comparing pass-by-pass. */
+/** A spec as data: both sides leave a flag out where the other says false. */
+function plain(specs: PassSpec[]): unknown[] {
+  return specs.map((s) => ({ order: s.order, policy: s.policy, assign: s.assign ?? null, settle: !!s.settle, fill: !!s.fill, stack: !!s.stack }))
+}
+
+/** Layouts tried after the planned passes, in the scenarios below. */
+const IMPROVE = 16
+
+/** Run the full staged flow on both engines, comparing plan by plan and pass by pass. */
 function compareEngines(parts: NestPart[], opts: NestOptions): { ts: PassResult; passes: number } {
   const ctx = createNestContext(parts, opts)!
   expect(ctx).not.toBeNull()
@@ -46,29 +58,40 @@ function compareEngines(parts: NestPart[], opts: NestOptions): { ts: PassResult;
   expect(session.instanceCount()).toBe(ctx.instances.length)
 
   let passes = 0
-  const runBoth = (spec: PassSpec): PassResult => {
-    const ts = runPassSpec(ctx, spec)
-    const wasm = runPassSpec(ctx, spec, undefined, wasmRaster(session))
-    expect(wasm).toEqual(ts)
-    passes++
-    return ts
+  let best: PassResult | null = null
+  let bestSpec: PassSpec | null = null
+  const runBoth = (specs: PassSpec[], planned: string): void => {
+    expect(plain(JSON.parse(planned) as PassSpec[])).toEqual(plain(specs))
+    for (const spec of specs) {
+      const ts = runPassSpec(ctx, spec)
+      expect(JSON.parse(session.runPass(JSON.stringify(spec), undefined))).toEqual(ts)
+      // The grid engine alone, under the TypeScript pass driver.
+      expect(runPassSpec(ctx, spec, undefined, wasmRaster(session))).toEqual(ts)
+      passes++
+      if (best) expect(wasmBetterPass(JSON.stringify(ts), JSON.stringify(best))).toBe(betterPass(ts, best))
+      if (!best || betterPass(ts, best)) {
+        best = ts
+        bestSpec = spec
+      }
+    }
   }
 
-  const stage1 = planStage1(ctx).map(runBoth)
-  let best = stage1[0]
-  for (const pass of stage1.slice(1)) if (betterPass(pass, best)) best = pass
+  runBoth(planStage1(ctx), session.planStage1())
   for (let round = 0; round < MAX_BALANCE_ROUNDS; round++) {
-    const sheets = best.sheets.length
-    for (const spec of planBalanced(ctx, best)) {
-      const pass = runBoth(spec)
-      if (betterPass(pass, best)) best = pass
-    }
-    if (best.sheets.length >= sheets) break
+    const sheets = best!.sheets.length
+    runBoth(planBalanced(ctx, best!), session.planBalanced(JSON.stringify(best)))
+    if (best!.sheets.length >= sheets) break
   }
-  // The finished nest too: tidying small parts and the leftover measure run on the engine.
-  expect(finalizeNest(ctx, best, wasmRaster(session))).toEqual(finalizeNest(ctx, best))
+  for (let tried = 0; tried < IMPROVE; tried += 8) {
+    const from = improveFrom(tried, IMPROVE) ? bestSpec : null
+    runBoth(planImprove(ctx, best!, tried, 8, from), session.planImprove(JSON.stringify(best), tried, 8, from ? JSON.stringify(from) : ''))
+  }
+  // The finished nest: tidied, compacted and measured.
+  expect(JSON.parse(session.finalize(JSON.stringify(best)))).toEqual(finalizeNest(ctx, best!))
   session.free()
-  return { ts: best, passes }
+  // And start to finish, each side working out the orientations itself.
+  expect(JSON.parse(wasmNest(JSON.stringify(parts), JSON.stringify(opts), IMPROVE))).toEqual(nest(parts, opts, undefined, {}, IMPROVE))
+  return { ts: best!, passes }
 }
 
 describe('wasm engine equivalence', () => {

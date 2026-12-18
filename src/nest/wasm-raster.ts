@@ -1,3 +1,4 @@
+import { cos, sin } from './trig'
 import type { NestSession } from '../../nest-core/pkg/nest_core'
 import type { NestContext, RasterEngine } from './nester'
 
@@ -32,7 +33,7 @@ export function wasmRaster(session: NestSession): RasterEngine {
     sheetLeftover(placements, w, h, rules) {
       // The turn goes over as cosine and sine, so both engines use the same values.
       const flat = new Float64Array(placements.length * 6)
-      placements.forEach((pl, i) => flat.set([pl.partId, pl.mirror ? 1 : 0, Math.cos(pl.theta), Math.sin(pl.theta), pl.tx, pl.ty], i * 6))
+      placements.forEach((pl, i) => flat.set([pl.partId, pl.mirror ? 1 : 0, cos(pl.theta), sin(pl.theta), pl.tx, pl.ty], i * 6))
       const r = session.sheetLeftover(flat, w, h, rules.minShare, rules.minWidth)
       const pieces = []
       for (let k = 0; k < r.length; k += 5) pieces.push({ sheet: 0, x: r[k], y: r[k + 1], w: r[k + 2], h: r[k + 3], weight: r[k + 4] })

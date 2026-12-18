@@ -184,15 +184,23 @@ with a plain scan, in about a quarter of the time on the benchmark jobs.
 
 ## The Rust core
 
-The placement engine lives in [`nest-core/`](nest-core/), a dependency-light Rust
-crate compiled to WebAssembly and run inside the app's worker pool (candidate
-placement passes are planned in TypeScript and fanned out across workers; each
-worker runs them through the WASM engine). The crate is a bit-exact port of the
-TypeScript engine in `src/nest/` — `tests/wasm.test.ts` asserts both produce
-identical results, and the TS engine remains as an automatic fallback when WASM
-is unavailable. Besides the grid search it measures the reusable leftover of a sheet
-(`leftover.rs`), which every pass is scored by; sliding parts on their exact outlines
-and the shared cut line are TypeScript on either engine. The result panel shows which engine ran.
+Nesting is done by [`nest-core/`](nest-core/), a dependency-light Rust crate compiled
+to WebAssembly: the grid search, the exact positioning of parts on their outlines, the
+scoring, the planning of passes, the tidying and the final compaction. The app plans
+the passes and fans them out across a pool of workers; each worker runs its passes in
+the crate and the chosen one is finalized there. The result panel shows which engine
+ran.
+
+The crate is also a library in its own right: `nest_core::nest(parts, options,
+improve, progress)` gives another program the same nests as the app. See
+[`nest-core/README.md`](nest-core/README.md).
+
+`src/nest/` holds the same engine in TypeScript. It is the fallback when WebAssembly
+is unavailable, and the two are held to identical results: `tests/wasm.test.ts` runs
+every scenario on both and compares plans, every pass and the finished nest bit for
+bit. A change to how nesting works therefore goes into both. (Sine and cosine come
+from a routine of their own on both sides, `trig.rs` / `trig.ts`, since the platform's
+differ in the last digit from one maths library to the next.)
 
 Rebuilding the WASM module after changing the crate needs the `wasm32-unknown-unknown`
 target and `wasm-bindgen-cli` (matching the `wasm-bindgen` version in `Cargo.lock`):
@@ -204,8 +212,7 @@ npm run build:wasm
 ```
 
 The generated `nest-core/pkg/` is committed, so the web app builds without a Rust
-toolchain. `nest-core` is also usable as a plain Rust library (`cargo test` runs
-its native tests) if you want nesting outside the browser.
+toolchain.
 
 ## Benchmark jobs
 
@@ -224,16 +231,15 @@ npm run bench         # nest every job and compare stock consumed with bench/bas
 the optimization goal (for a strip, the used length), so one small part on an extra
 sheet costs a fraction of a sheet, not a whole one.
 
-The jobs run on the Rust engine, as in the app (from `nest-core/pkg`, so rebuild it
+The jobs run on the Rust core, as in the app (from `nest-core/pkg`, so rebuild it
 after changing the crate); `npm run bench -- --engine ts` uses the TypeScript engine,
-which gives the same nests more slowly and is the one that reads experiment switches
-inside the grid search. `npm run bench -- --improve 200` adds 200 keep-improving
+which gives the same nests more slowly and is the one that reads experiment switches. `npm run bench -- --improve 200` adds 200 keep-improving
 layouts per job, as the app does by default. `npm run bench -- --parallel 8` nests eight jobs at a time, each in its
 own process: much quicker for comparing stock, but the jobs then share the machine, so
 compare times from a plain run.
 `npm run bench -- --save` makes the current results the new baseline, and
-`npm run bench -- --exp name` runs with an experiment switch on (see `Experiments`
-in `src/nest/nester.ts`), which is how a placement idea is tried against all jobs
+`npm run bench -- --engine ts --exp name` runs with an experiment switch on (see
+`Experiments` in `src/nest/nester.ts`), which is how a placement idea is tried against all jobs
 before it is adopted. The academic instances also show their density next to the best
 published one.
 

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
-#[derive(Deserialize, Clone, Copy)]
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct Pt {
     pub x: f64,
     pub y: f64,
@@ -28,7 +28,52 @@ pub struct NestPart {
     pub count: u32,
 }
 
-#[derive(Deserialize, Clone)]
+impl NestPart {
+    /// A part from its outlines, in any units and anywhere in the plane:
+    /// `rings` are closed outlines (the outer one and any holes, in any order
+    /// and direction; a ring inside an even number of others bounds material),
+    /// `opens` open polylines that travel with the part. Size and area are
+    /// worked out here. `count` copies are nested.
+    pub fn new(id: i32, rings: Vec<Vec<Pt>>, opens: Vec<Vec<Pt>>, count: u32) -> NestPart {
+        let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for p in rings.iter().chain(opens.iter()).flatten() {
+            min_x = min_x.min(p.x);
+            min_y = min_y.min(p.y);
+            max_x = max_x.max(p.x);
+            max_y = max_y.max(p.y);
+        }
+        let shoelace = |r: &[Pt]| -> f64 {
+            let mut s = 0.0;
+            for i in 0..r.len() {
+                let (a, b) = (r[i], r[(i + 1) % r.len()]);
+                s += a.x * b.y - b.x * a.y;
+            }
+            (s / 2.0).abs()
+        };
+        let inside = |p: Pt, r: &[Pt]| -> bool {
+            let mut hit = false;
+            for i in 0..r.len() {
+                let (a, b) = (r[i], r[(i + r.len() - 1) % r.len()]);
+                if ((a.y > p.y) != (b.y > p.y)) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x {
+                    hit = !hit;
+                }
+            }
+            hit
+        };
+        let mut area = 0.0;
+        for (i, ring) in rings.iter().enumerate() {
+            if ring.is_empty() {
+                continue;
+            }
+            let depth = rings.iter().enumerate().filter(|(j, other)| *j != i && inside(ring[0], other)).count();
+            area += if depth % 2 == 0 { shoelace(ring) } else { -shoelace(ring) };
+        }
+        let (width, height) = if min_x.is_finite() { (max_x - min_x, max_y - min_y) } else { (0.0, 0.0) };
+        NestPart { id, rings, opens, width, height, area, count }
+    }
+}
+
+#[derive(Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct NestOptions {
     pub gap: f64,
@@ -38,18 +83,45 @@ pub struct NestOptions {
     pub sheet_height: Option<f64>,
     pub rotation_step: f64,
     pub mirror: bool,
+    /// Use the rotation steps only: no squared-up orientation for parts drawn askew.
+    #[serde(default)]
+    pub exact_rotations: bool,
+    /// The smallest leftover worth keeping, as a share of the stock (default 0.03).
+    #[serde(default)]
+    pub min_offcut: Option<f64>,
+    /// The narrowest leftover worth keeping, as a share of the stock's short side (default 0.1).
+    #[serde(default)]
+    pub min_offcut_width: Option<f64>,
+    /// How leftover pieces compare: "larger" (default), "balanced" or "total".
+    #[serde(default)]
+    pub offcuts: Option<String>,
+    /// With gap 0, what decides first: "shared" (default) or "leftover".
+    #[serde(default)]
+    pub prefer: Option<String>,
 }
 
-#[derive(Deserialize)]
+/// One greedy placement pass (PassSpec in nester.ts): an instance order, a
+/// position policy, optionally a target sheet per order entry, and how parts
+/// are positioned and where they prefer to go.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PassSpec {
     pub order: Vec<usize>,
     pub policy: Policy,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assign: Option<Vec<usize>>,
+    /// Slide each part into its exact position as soon as it is placed.
+    #[serde(default)]
+    pub settle: Option<bool>,
+    /// Prefer a position inside what the sheet already uses.
+    #[serde(default)]
+    pub fill: Option<bool>,
+    /// With `fill`: also consider stacking squarely on what is there.
+    #[serde(default)]
+    pub stack: Option<bool>,
 }
 
-#[derive(Deserialize, Clone, Copy, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
 pub enum Policy {
     #[serde(rename = "bl")]
     Bl,
@@ -57,7 +129,7 @@ pub enum Policy {
     Contact,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Placement {
     pub part_id: i32,
@@ -68,7 +140,7 @@ pub struct Placement {
     pub ty: f64,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SheetInfo {
     pub used_w: f64,
@@ -76,15 +148,29 @@ pub struct SheetInfo {
     pub placed: u32,
 }
 
-#[derive(Serialize, Clone)]
+/// Outcome of one pass (PassResult in nester.ts): enough to compare passes
+/// and to build the final result from the winner.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PassResult {
     pub placements: Vec<Placement>,
     pub sheets: Vec<SheetInfo>,
     pub placed_area: f64,
     pub stock_area: f64,
+    /// Sum of per-sheet used bounding areas.
     pub used_area: f64,
+    /// The reusable free stock, as a score (leftover.rs).
+    pub leftover_score: f64,
+    /// Gap 0: length of cut line the parts share, in stock short sides; else 0.
+    pub shared_cut: f64,
+    /// Gap 0 and shared cut line preferred: it decides before the leftover.
+    pub shared_first: bool,
     pub failures: Vec<i32>,
+    /// Fixed-size sheets: how far the parts' boxes reach across rows and columns.
+    pub span_area: f64,
+    pub settle: bool,
+    pub fill: bool,
+    pub stack: bool,
 }
 
 /// Pixels past the sheet's far edges an overhang search may reach (OVERHANG in nester.ts).
@@ -93,7 +179,7 @@ const OVERHANG: usize = 2;
 /// Most grid cells along either side of the sheet (MAX_GRID in nester.ts).
 const MAX_GRID: f64 = 8000.0;
 
-struct Mask {
+pub(crate) struct Mask {
     grid: BitGrid,
     w: usize,
     h: usize,
@@ -143,7 +229,7 @@ fn key_run(grid: &BitGrid, w: usize, h: usize) -> (usize, usize, usize) {
     (row, col, run)
 }
 
-struct Sheet {
+pub(crate) struct Sheet {
     occ: BitGrid,
     occ_c: BitGrid,
     contact_rows: usize,
@@ -226,35 +312,43 @@ pub struct Fit {
 }
 
 pub struct NestContext {
-    opts: NestOptions,
-    rotations: Vec<f64>,
-    mirrors: Vec<bool>,
-    margin: f64,
-    sheet_w: f64,
-    sheet_h: Option<f64>,
-    res: f64,
-    scale: f64,
+    pub(crate) opts: NestOptions,
+    pub(crate) rotations: Vec<f64>,
+    pub(crate) mirrors: Vec<bool>,
+    pub(crate) margin: f64,
+    pub(crate) sheet_w: f64,
+    pub(crate) sheet_h: Option<f64>,
+    pub(crate) res: f64,
+    pub(crate) scale: f64,
+    pub(crate) inner_w_u: f64,
+    pub(crate) inner_h_u: Option<f64>,
+    pub(crate) total_area: f64,
+    /// Candidate placement orders as indices into `instances` (see nester.ts).
+    pub(crate) orders: Vec<Vec<usize>>,
+    /// Instances that are mostly empty inside and the rest, both biggest first.
+    pub(crate) containers: Vec<usize>,
+    pub(crate) fillers: Vec<usize>,
     /// Grid columns covering the usable width (the last one may be partial).
-    inner_w: usize,
+    pub(crate) inner_w: usize,
     /// Exact usable width / height in pixels.
-    inner_w_px: f64,
-    inner_h_px: Option<f64>,
-    gap_px: usize,
-    pad: usize,
-    pad_c: usize,
+    pub(crate) inner_w_px: f64,
+    pub(crate) inner_h_px: Option<f64>,
+    pub(crate) gap_px: usize,
+    pub(crate) pad: usize,
+    pub(crate) pad_c: usize,
     /// Placement instances (one entry per copy, referencing `parts`), biggest first.
-    instances: Vec<usize>,
-    parts: Vec<NestPart>,
-    mask_cache: HashMap<(i32, u64, bool), Option<usize>>,
+    pub(crate) instances: Vec<usize>,
+    pub(crate) parts: Vec<NestPart>,
+    pub(crate) mask_cache: HashMap<(i32, u64, bool), Option<usize>>,
     /// The distinct masks built so far for each part id (see get_mask).
-    part_masks: HashMap<i32, Vec<usize>>,
-    masks: Vec<Mask>,
-    part_rotations: HashMap<i32, Vec<f64>>,
+    pub(crate) part_masks: HashMap<i32, Vec<usize>>,
+    pub(crate) masks: Vec<Mask>,
+    pub(crate) part_rotations: HashMap<i32, Vec<f64>>,
     /// The pass in progress (begin_pass / place / stamp).
-    policy: Policy,
+    pub(crate) policy: Policy,
     /// The pass in progress: 0 = no fill, 1 = PassSpec.fill, 2 = with PassSpec.stack.
-    fill: u8,
-    sheets: Vec<Sheet>,
+    pub(crate) fill: u8,
+    pub(crate) sheets: Vec<Sheet>,
 }
 
 impl NestContext {
@@ -338,6 +432,26 @@ impl NestContext {
                 .then(b.width.max(b.height).partial_cmp(&a.width.max(a.height)).unwrap())
         });
 
+        // Placement orders: plain biggest-first, plus orders that lead with
+        // mostly-empty parts so that others can nest into them (nester.ts).
+        let void_area = |p: &NestPart| (p.width * p.height - p.area).max(0.0);
+        let is_container = |p: &NestPart| void_area(p) >= p.area;
+        let could_nest = usable.iter().enumerate().filter(|(_, c)| is_container(c)).any(|(ci, c)| {
+            c.count > 1 || usable.iter().enumerate().any(|(pi, p)| pi != ci && p.area <= void_area(c))
+        });
+        let base: Vec<usize> = (0..instances.len()).collect();
+        let nesting = instances.len() > 1 && could_nest;
+        let containers: Vec<usize> =
+            if nesting { base.iter().copied().filter(|&i| is_container(&usable[instances[i]])).collect() } else { Vec::new() };
+        let fillers: Vec<usize> =
+            if nesting { base.iter().copied().filter(|&i| !is_container(&usable[instances[i]])).collect() } else { Vec::new() };
+        let mut orders: Vec<Vec<usize>> = vec![base];
+        for k in [containers.len(), 1, 2] {
+            if let Some(order) = lead_order(&containers, &fillers, k) {
+                add_order(&usable, &instances, &mut orders, order);
+            }
+        }
+
         Some(NestContext {
             opts,
             rotations,
@@ -347,6 +461,12 @@ impl NestContext {
             sheet_h,
             res,
             scale,
+            inner_w_u,
+            inner_h_u,
+            total_area,
+            orders,
+            containers,
+            fillers,
             inner_w,
             inner_w_px,
             inner_h_px,
@@ -365,9 +485,47 @@ impl NestContext {
         })
     }
 
+    /// The same, with each part's orientations worked out here
+    /// (part_orientations) instead of handed in.
+    pub fn with_own_rotations(parts: Vec<NestPart>, opts: NestOptions) -> Option<NestContext> {
+        let mut rotations = vec![0.0f64];
+        if opts.rotation_step > 0.0 {
+            let mut a = opts.rotation_step;
+            while a < 360.0 - 1e-9 {
+                rotations.push(a);
+                a += opts.rotation_step;
+            }
+        }
+        let by_id = parts
+            .iter()
+            .filter(|p| p.count > 0 && (!p.rings.is_empty() || !p.opens.is_empty()))
+            .map(|p| (p.id, part_orientations(p, &rotations, &opts)))
+            .collect();
+        NestContext::new(parts, opts, by_id)
+    }
+
     /// The orientations part `pi` may take, in degrees.
-    fn rotations_for(&self, pi: usize) -> Vec<f64> {
+    pub(crate) fn rotations_for(&self, pi: usize) -> Vec<f64> {
         self.part_rotations.get(&self.parts[pi].id).unwrap_or(&self.rotations).clone()
+    }
+
+    /// The grid resolution in use, in drawing units per pixel.
+    pub fn resolution(&self) -> f64 {
+        self.res
+    }
+
+    /// The orientations a part may take, in degrees (empty for an unknown id).
+    pub fn rotations_of(&self, part_id: i32) -> Vec<f64> {
+        match self.parts.iter().position(|p| p.id == part_id) {
+            Some(pi) => self.rotations_for(pi),
+            None => Vec::new(),
+        }
+    }
+
+    /// How many distinct orientations of a part have been rasterized so far
+    /// (a symmetric part looks the same in several, which are scanned once).
+    pub fn mask_count(&self, part_id: i32) -> usize {
+        self.part_masks.get(&part_id).map_or(0, |m| m.len())
     }
 
     pub fn instance_count(&self) -> usize {
@@ -406,6 +564,113 @@ impl NestContext {
     }
 }
 
+/// The order that places `lead` containers first, then everything else, then
+/// the remaining containers; None if there are not that many containers.
+pub(crate) fn lead_order(containers: &[usize], fillers: &[usize], lead: usize) -> Option<Vec<usize>> {
+    if lead < 1 || lead > containers.len() {
+        return None;
+    }
+    Some([&containers[..lead], fillers, &containers[lead..]].concat())
+}
+
+/// Add an order unless it places the same parts in the same sequence as one already there.
+pub(crate) fn add_order(parts: &[NestPart], instances: &[usize], orders: &mut Vec<Vec<usize>>, order: Vec<usize>) {
+    let same = |o: &Vec<usize>| order.iter().enumerate().all(|(i, &idx)| parts[instances[idx]].id == parts[instances[o[i]]].id);
+    if !orders.iter().any(same) {
+        orders.push(order);
+    }
+}
+
+/// A squared-up orientation is added when it shrinks a part's bounding box to
+/// this share of what the rotation steps manage, or less.
+const SQUARE_UP_GAIN: f64 = 0.9;
+
+/// A part's allowed orientations in degrees: the rotation steps, plus, for a
+/// part drawn askew, the angle at which its bounding box is smallest and the
+/// three quarter turns from there (partOrientations in nester.ts).
+pub fn part_orientations(p: &NestPart, rotations: &[f64], opts: &NestOptions) -> Vec<f64> {
+    if opts.exact_rotations || opts.rotation_step <= 0.0 || opts.rotation_step > 90.0 {
+        return rotations.to_vec();
+    }
+    let (angle, area) = min_box_angle(p);
+    let mut step_area = f64::INFINITY;
+    for &r in rotations {
+        let (w, h) = oriented_bbox(p, r * PI / 180.0);
+        step_area = step_area.min(w * h);
+    }
+    if area > step_area * SQUARE_UP_GAIN {
+        return rotations.to_vec();
+    }
+    let mut out = rotations.to_vec();
+    for q in [0.0, 90.0, 180.0, 270.0] {
+        // JavaScript's %, which keeps the sign of the dividend, twice over.
+        out.push((((angle + q) % 360.0) + 360.0) % 360.0);
+    }
+    out
+}
+
+/// The rotation (degrees) that makes a part's bounding box smallest, and that
+/// box's area: one of the turns that level an edge of the convex hull.
+fn min_box_angle(p: &NestPart) -> (f64, f64) {
+    let pts: Vec<Pt> = p.rings.iter().chain(p.opens.iter()).flatten().copied().collect();
+    if pts.len() < 3 {
+        return (0.0, p.width * p.height);
+    }
+    // Convex hull (Andrew's monotone chain).
+    let mut sorted = pts.clone();
+    sorted.sort_by(|a, b| {
+        let d = if a.x - b.x != 0.0 { a.x - b.x } else { a.y - b.y };
+        d.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let cross = |o: Pt, a: Pt, b: Pt| (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    let half = |list: &[Pt]| -> Vec<Pt> {
+        let mut out: Vec<Pt> = Vec::new();
+        for &q in list {
+            while out.len() >= 2 && cross(out[out.len() - 2], out[out.len() - 1], q) <= 0.0 {
+                out.pop();
+            }
+            out.push(q);
+        }
+        out.pop();
+        out
+    };
+    let mut hull = half(&sorted);
+    sorted.reverse();
+    hull.extend(half(&sorted));
+    let mut best_area = f64::INFINITY;
+    let mut best = 0.0;
+    for i in 0..hull.len() {
+        let a = hull[i];
+        let b = hull[(i + 1) % hull.len()];
+        let turn = -(b.y - a.y).atan2(b.x - a.x);
+        let c = crate::trig::cos(turn);
+        let s = crate::trig::sin(turn);
+        let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for q in &hull {
+            let x = q.x * c - q.y * s;
+            let y = q.x * s + q.y * c;
+            if x < min_x {
+                min_x = x;
+            }
+            if x > max_x {
+                max_x = x;
+            }
+            if y < min_y {
+                min_y = y;
+            }
+            if y > max_y {
+                max_y = y;
+            }
+        }
+        let area = (max_x - min_x) * (max_y - min_y);
+        if area < best_area - 1e-9 {
+            best_area = area;
+            best = (turn * 180.0) / PI;
+        }
+    }
+    (best, best_area)
+}
+
 fn same_mask(a: &Mask, b: &Mask) -> bool {
     a.w == b.w
         && a.h == b.h
@@ -421,9 +686,9 @@ fn auto_resolution(inner_w_u: f64, min_part_dim: f64) -> f64 {
     floor.max(base.min(fine))
 }
 
-fn oriented_bbox(p: &NestPart, theta: f64) -> (f64, f64) {
-    let c = theta.cos();
-    let s = theta.sin();
+pub(crate) fn oriented_bbox(p: &NestPart, theta: f64) -> (f64, f64) {
+    let c = crate::trig::cos(theta);
+    let s = crate::trig::sin(theta);
     let mut min_x = f64::INFINITY;
     let mut min_y = f64::INFINITY;
     let mut max_x = f64::NEG_INFINITY;
@@ -461,8 +726,8 @@ fn oriented_bbox(p: &NestPart, theta: f64) -> (f64, f64) {
 }
 
 fn build_mask(p: &NestPart, theta: f64, mirror: bool, scale: f64) -> Option<Mask> {
-    let c = theta.cos();
-    let s = theta.sin();
+    let c = crate::trig::cos(theta);
+    let s = crate::trig::sin(theta);
     let xf = |pt: &Pt| -> GPt {
         let px = if mirror { -pt.x } else { pt.x };
         GPt { x: px * c - pt.y * s, y: px * s + pt.y * c }
@@ -1042,74 +1307,4 @@ impl NestContext {
             }
         }
     }
-}
-
-/// A grid-only placement pass, for using the crate without the TypeScript
-/// driver: every part stays at the pixel position the search gives it (the
-/// app's runPassSpec() additionally slides parts on their exact geometry).
-pub fn run_pass<F: FnMut(usize, usize)>(ctx: &mut NestContext, spec: &PassSpec, mut on_progress: F) -> PassResult {
-    let total = spec.order.len();
-    let pool = spec.assign.as_ref().map_or(0, |a| a.iter().map(|&si| si + 1).max().unwrap_or(0));
-    ctx.begin_pass(spec.policy, pool, 0);
-
-    let mut fits: Vec<Fit> = Vec::new();
-    let mut failures: Vec<i32> = Vec::new();
-    let mut placed_area = 0.0f64;
-    for (oi, &ii) in spec.order.iter().enumerate() {
-        let pi = ctx.instances[ii];
-        let target = spec.assign.as_ref().map(|a| a[oi]);
-        match ctx.place(ii, target, false) {
-            Some(fit) => {
-                ctx.stamp(fit.sheet, fit.mask, fit.x, fit.y, false, false);
-                fits.push(fit);
-                placed_area += ctx.parts[pi].area;
-            }
-            None => {
-                let id = ctx.parts[pi].id;
-                if !failures.contains(&id) {
-                    failures.push(id);
-                }
-            }
-        }
-        on_progress(oi + 1, total);
-    }
-
-    // Per-sheet stats; sheets that ended up empty (possible with `assign`) are
-    // dropped and the rest renumbered.
-    let mut used: Vec<(f64, f64, u32)> = vec![(0.0, 0.0, 0); ctx.sheet_count()];
-    for f in &fits {
-        let u = &mut used[f.sheet];
-        u.0 = u.0.max(ctx.margin + f.x as f64 * ctx.res + f.w_u);
-        u.1 = u.1.max(ctx.margin + f.y as f64 * ctx.res + f.h_u);
-        u.2 += 1;
-    }
-    let mut remap: HashMap<usize, usize> = HashMap::new();
-    let mut sheet_infos: Vec<SheetInfo> = Vec::new();
-    for (i, u) in used.iter().enumerate() {
-        if u.2 > 0 {
-            remap.insert(i, sheet_infos.len());
-            sheet_infos.push(SheetInfo { used_w: u.0 + ctx.margin, used_h: u.1 + ctx.margin, placed: u.2 });
-        }
-    }
-    let placements: Vec<Placement> = fits
-        .iter()
-        .map(|f| Placement {
-            part_id: f.part_id,
-            sheet: remap[&f.sheet],
-            theta: f.theta,
-            mirror: f.mirror,
-            tx: ctx.margin + f.x as f64 * ctx.res - f.off_x,
-            ty: ctx.margin + f.y as f64 * ctx.res - f.off_y,
-        })
-        .collect();
-    let mut stock_area = 0.0f64;
-    let mut used_area = 0.0f64;
-    for s in &sheet_infos {
-        stock_area += match ctx.sheet_h {
-            Some(sh) => ctx.sheet_w * sh,
-            None => (if ctx.opts.sheet_width.is_some() { ctx.sheet_w } else { s.used_w }) * s.used_h,
-        };
-        used_area += s.used_w * s.used_h;
-    }
-    PassResult { placements, sheets: sheet_infos, placed_area, stock_area, used_area, failures }
 }
