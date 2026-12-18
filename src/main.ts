@@ -5,7 +5,7 @@ import { writeDxf } from './dxf/write'
 import type { PlacedGroup } from './dxf/write'
 import { buildParts, resetPartIds } from './parts'
 import type { GroupingMode, Part } from './parts'
-import { MAX_BALANCE_ROUNDS, betterPass, createNestContext, finalizeNest, planBalanced, planStage1 } from './nest/nester'
+import { MAX_BALANCE_ROUNDS, betterPass, createNestContext, finalizeNest, planBalanced, planImprove, planStage1 } from './nest/nester'
 import type { NestContext, NestOptions, NestPart, NestResult, PassResult, PassSpec } from './nest/nester'
 import { CanvasView, drawPartShape, layoutSheets, partColor } from './render'
 import { demoEntities } from './demo'
@@ -24,6 +24,8 @@ const state = {
   tab: 'parts' as 'parts' | 'nested',
   pool: null as Worker[] | null,
   engine: null as 'wasm' | 'ts' | null,
+  /** Set while the keep-improving phase runs: call it to stop and keep the best result so far. */
+  stopImproving: null as (() => void) | null,
 }
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T
@@ -48,6 +50,7 @@ const els = {
   sheetH: $<HTMLInputElement>('opt-sheet-h'),
   margin: $<HTMLInputElement>('opt-margin'),
   resolution: $<HTMLInputElement>('opt-resolution'),
+  improve: $<HTMLInputElement>('opt-improve'),
   joinTol: $<HTMLInputElement>('opt-join-tol'),
   curveTol: $<HTMLInputElement>('opt-curve-tol'),
   mergeTol: $<HTMLInputElement>('opt-merge-tol'),
@@ -56,6 +59,7 @@ const els = {
   nestBtn: $<HTMLButtonElement>('nest-btn'),
   cancelBtn: $<HTMLButtonElement>('cancel-btn'),
   busy: $('nest-busy'),
+  busyText: $('nest-busy-text'),
   progress: $<HTMLProgressElement>('nest-progress'),
   resultSection: $('result-section'),
   stats: $('stats'),
@@ -100,6 +104,7 @@ const settingControls: Record<string, HTMLInputElement | HTMLSelectElement> = {
   sheetH: els.sheetH,
   margin: els.margin,
   resolution: els.resolution,
+  improve: els.improve,
   joinTol: els.joinTol,
   curveTol: els.curveTol,
   mergeTol: els.mergeTol,
@@ -453,6 +458,8 @@ function startNest(): void {
   state.pool = pool
   els.nestBtn.disabled = true
   els.cancelBtn.hidden = false
+  els.cancelBtn.textContent = 'Cancel'
+  els.busyText.textContent = 'this might take a bit'
   els.busy.hidden = false
   els.progress.hidden = false
   els.progress.value = 0
@@ -505,11 +512,109 @@ async function orchestrateNest(
     // Compacting a big nest takes a moment: do it off the main thread.
     const result = await finalizeOnWorker(pool[0], ctx, best)
     if (state.pool !== pool) return
-    finishNest(result, performance.now() - t0, ctx.opts.resolution)
+    const budgetMs = Math.max(0, num(els.improve, 5)) * 1000
+    if (budgetMs <= 0 || ctx.instances.length < 2) {
+      finishNest(result, performance.now() - t0, ctx.opts.resolution)
+      return
+    }
+    showResult(result, performance.now() - t0, true)
+    reportProblems(result, ctx.opts.resolution)
+    await keepImproving(ctx, best, pool, growPool, t0, budgetMs, seq)
   } catch (err) {
     if (state.pool !== pool) return
     message(`Nesting failed: ${err instanceof Error ? err.message : String(err)}`, 'error')
     stopPool(false)
+  }
+}
+
+/**
+ * The result is on screen; keep looking for a better one until the time is up
+ * or the user stops it. Batches of loosened orders (planImprove) go to the
+ * pool; every improvement is finalized and shown straight away. Nothing found
+ * here can make the result worse.
+ */
+async function keepImproving(
+  ctx: NestContext,
+  best: PassResult,
+  pool: Worker[],
+  growPool: (specs: number) => void,
+  t0: number,
+  budgetMs: number,
+  seq: number
+): Promise<void> {
+  const parts = state.parts
+  const started = performance.now()
+  const deadline = started + budgetMs
+  growPool(maxWorkers())
+  // Two ways to end: the time runs out, or the user clicks Stop. When time
+  // runs out no new batch starts, and the one in flight gets a short grace
+  // period to finish, so its work counts and the workers stay reusable. Stop,
+  // or the end of the grace period, abandons it.
+  let stopped = false
+  let timeUp = false
+  const stop = new Promise<'stop'>((resolve) => {
+    state.stopImproving = () => {
+      stopped = true
+      resolve('stop')
+    }
+  })
+  const grace = Math.min(1000, budgetMs * 0.2)
+  els.cancelBtn.textContent = 'Stop'
+  els.progress.value = 0
+  const tick = setInterval(() => {
+    const left = Math.max(0, deadline - performance.now())
+    els.progress.value = 1 - left / budgetMs
+    els.busyText.textContent = `improving · ${Math.ceil(left / 1000)} s left`
+  }, 100)
+  let graceTimer: ReturnType<typeof setTimeout> | undefined
+  const timer = setTimeout(() => {
+    timeUp = true
+    graceTimer = setTimeout(() => state.stopImproving?.(), grace)
+  }, budgetMs)
+
+  let tried = 0
+  let improved = 0
+  let next = 0
+  // Workers left mid-pass when time runs out cannot be reused.
+  let busy = false
+  try {
+    while (!stopped && !timeUp && state.pool === pool && state.parts === parts) {
+      const specs = planImprove(ctx, best, next, pool.length)
+      next += specs.length
+      const batch = runSpecsOnPool(pool, specs, seq, [], () => {})
+      seq += specs.length
+      const done = await Promise.race([batch, stop])
+      if (done === 'stop') {
+        busy = true
+        break
+      }
+      tried += done.length
+      let better = false
+      for (const pass of done) {
+        if (betterPass(pass, best)) {
+          best = pass
+          better = true
+        }
+      }
+      if (better && state.pool === pool && state.parts === parts) {
+        improved++
+        const sheets = state.result?.sheets.length
+        const result = await finalizeOnWorker(pool[0], ctx, best)
+        if (state.pool !== pool || state.parts !== parts) break
+        // Keep the user's view unless the sheets themselves changed.
+        showResult(result, performance.now() - t0, result.sheets.length !== sheets, false)
+      }
+    }
+  } finally {
+    clearInterval(tick)
+    clearTimeout(timer)
+    clearTimeout(graceTimer)
+    state.stopImproving = null
+  }
+  if (state.pool !== pool) return // cancelled outright, or the parts were replaced
+  stopPool(!busy)
+  if (state.result && state.parts === parts) {
+    showStats(state.result, performance.now() - t0, { tried, improved, seconds: (performance.now() - started) / 1000 })
   }
 }
 
@@ -589,9 +694,25 @@ function stopPool(keepWorkers: boolean): void {
 
 function finishNest(result: NestResult, elapsedMs: number, askedResolution: number | null): void {
   stopPool(true)
+  showResult(result, elapsedMs, true)
+  reportProblems(result, askedResolution)
+}
+
+/**
+ * Put a result on screen. `fit`: also zoom the preview to it. `first`: this is
+ * a new nest, not an improved version of the one showing — an update leaves
+ * the sidebar alone, so a quantity being typed is not disturbed.
+ */
+function showResult(result: NestResult, elapsedMs: number, fit: boolean, first = true): void {
   state.result = result
-  syncUi()
+  if (first) syncUi()
   showStats(result, elapsedMs)
+  setTab('nested')
+  if (fit) fitNestedView()
+  else canvasView.request()
+}
+
+function reportProblems(result: NestResult, askedResolution: number | null): void {
   if (askedResolution != null && result.resolution > askedResolution * 1.000001) {
     message(`Resolution ${askedResolution} is too fine for this sheet; used ${result.resolution.toFixed(3)} u/px instead.`, 'warn')
   }
@@ -601,11 +722,13 @@ function finishNest(result: NestResult, elapsedMs: number, askedResolution: numb
       .slice(0, 4)
     message(`Could not fit: ${names.join(', ')}${result.failures.length > 4 ? '…' : ''}. Increase the sheet size or allow rotation.`, 'error')
   }
-  setTab('nested')
-  fitNestedView()
 }
 
-function showStats(r: NestResult, elapsedMs: number): void {
+function showStats(
+  r: NestResult,
+  elapsedMs: number,
+  search?: { tried: number; improved: number; seconds: number }
+): void {
   const rows: [string, string][] = []
   const placed = r.placements.length
   const total = state.parts.reduce((s, p) => s + p.count, 0)
@@ -618,6 +741,10 @@ function showStats(r: NestResult, elapsedMs: number): void {
   rows.push(['Material used', `${(r.utilization * 100).toFixed(1)} %`])
   rows.push(['Resolution', `${r.resolution.toFixed(3)} u/px`])
   rows.push(['Nest time', elapsedMs < 9500 ? `${(elapsedMs / 1000).toFixed(2)} s` : `${(elapsedMs / 1000).toFixed(1)} s`])
+  if (search) {
+    const found = search.improved === 0 ? 'nothing better' : `improved ${search.improved}×`
+    rows.push(['Extra search', `${search.tried} layouts in ${search.seconds.toFixed(1)} s, ${found}`])
+  }
   if (state.engine) rows.push(['Engine', state.engine === 'wasm' ? 'Rust / WASM' : 'TypeScript'])
   els.stats.innerHTML = ''
   for (const [k, v] of rows) {
@@ -743,6 +870,11 @@ els.sheetMode.dispatchEvent(new Event('change'))
 
 els.nestBtn.addEventListener('click', startNest)
 els.cancelBtn.addEventListener('click', () => {
+  // While improving there is already a result: stopping keeps it.
+  if (state.stopImproving) {
+    state.stopImproving()
+    return
+  }
   stopPool(false)
   message('Nesting cancelled.', 'warn')
 })

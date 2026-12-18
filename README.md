@@ -45,6 +45,12 @@ drawing units of your DXF.
   placement. With quarter turns or finer allowed, a part that was drawn askew is also
   tried squared up (at the angle where its bounding box is smallest), so a drawing's
   odd angle does not cost material.
+- **Keep improving** — the first nest appears right away; the app then keeps trying
+  other placement orders in the background for a set time (5 s by default, `0` turns
+  it off) and swaps in every better nest it finds. **Stop** ends the search early and
+  keeps the best so far. How much it gains depends on the job: a lot where irregular
+  parts leave gaps that a different order fills, nothing where the first nest is
+  already tight.
 - **Nesting inside parts** — parts are placed inside the holes, pockets and
   concavities of other parts when they fit (spacing respected). Works for open
   profiles too: a part may protrude through the opening of a C-channel while its body
@@ -134,6 +140,7 @@ npm run bench:show    # nest every job, write bench/out/nests.html with a drawin
 npm run bench         # nest every job and compare stock consumed with bench/baseline.json
 ```
 
+`npm run bench -- --improve 100` adds 100 keep-improving passes per job.
 `npm run bench -- --save` makes the current results the new baseline, and
 `npm run bench -- --exp name` runs with an experiment switch on (see `Experiments`
 in `src/nest/nester.ts`), which is how a placement idea is tried against all jobs

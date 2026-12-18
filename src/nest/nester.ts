@@ -512,6 +512,55 @@ export function planBalanced(ctx: NestContext, best: PassResult): PassSpec[] {
 }
 
 /**
+ * Passes for the "keep improving" phase: after the planned passes have given a
+ * result, more of the same with the placement order loosened. A greedy pass
+ * never revisits a choice, so the order parts go down in decides a lot, and
+ * biggest-first is only usually right. Each spec sorts by area times a random
+ * factor (similar-sized parts trade places, big ones mostly stay early; how
+ * much varies from spec to spec) and cycles through the placement policies,
+ * with and without exact settling. When the best result so far needs several
+ * fixed-size sheets, most specs also deal the parts across that many sheets.
+ *
+ * Deterministic: spec number `start + i` is always the same for a given
+ * context and sheet count, so a run is reproducible up to how many specs the
+ * time budget lets through.
+ */
+export function planImprove(ctx: NestContext, best: PassResult, start: number, count: number): PassSpec[] {
+  const base = ctx.orders[0]
+  const pool = ctx.sheetH != null && best.failures.length === 0 ? best.sheets.length : 1
+  const specs: PassSpec[] = []
+  for (let k = start; k < start + count; k++) {
+    // A small seeded generator (mulberry32), so every spec has its own stream.
+    let seed = (Math.imul(k + 1, 0x9e3779b1) ^ 0x5bd1e995) >>> 0
+    const rnd = (): number => {
+      seed = (seed + 0x6d2b79f5) >>> 0
+      let t = seed
+      t = Math.imul(t ^ (t >>> 15), t | 1)
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+    const spread = 0.3 + (1.4 * (k % 16)) / 15
+    const key = base.map((i) => ctx.instances[i].area * Math.exp((rnd() - 0.5) * spread))
+    const order = base
+      .map((_, n) => n)
+      .sort((a, b) => key[b] - key[a] || a - b)
+      .map((n) => base[n])
+    const spec: PassSpec = { order, policy: k % 2 ? 'contact' : 'bl', settle: (k >> 1) % 2 === 1 }
+    if (pool > 1 && k % 3 !== 0) {
+      const load = new Array<number>(pool).fill(0)
+      spec.assign = order.map((idx) => {
+        let si = 0
+        for (let i = 1; i < pool; i++) if (load[i] < load[si]) si = i
+        load[si] += ctx.instances[idx].area
+        return si
+      })
+    }
+    specs.push(spec)
+  }
+  return specs
+}
+
+/**
  * Pass comparison: more parts placed > fewer sheets > less stock consumed >
  * tighter per-sheet nests. The used-area tiebreak matters for fixed-size
  * sheets, where every layout with the same sheet count consumes the same stock:
@@ -877,7 +926,14 @@ function sheetStockArea(ctx: NestContext, sheets: SheetInfo[]): number {
 
 /** Sequential driver: plan, run every pass in order, keep the best, finalize.
  * The app runs the same stages on a worker pool instead (see nest/worker.ts). */
-export function nest(parts: NestPart[], opts: NestOptions, onProgress?: ProgressFn, experiments: Experiments = {}): NestResult {
+export function nest(
+  parts: NestPart[],
+  opts: NestOptions,
+  onProgress?: ProgressFn,
+  experiments: Experiments = {},
+  /** Extra "keep improving" passes to run after the planned ones (see planImprove). */
+  improvePasses = 0
+): NestResult {
   const ctx = createNestContext(parts, opts, experiments)
   if (!ctx) {
     return { placements: [], sheets: [], sheetW: 0, sheetH: null, resolution: 1, utilization: 0, failures: [] }
@@ -905,6 +961,16 @@ export function nest(parts: NestPart[], opts: NestOptions, onProgress?: Progress
       if (betterPass(pass, best)) best = pass
     }
     if (best.sheets.length >= sheets) break
+  }
+  for (let done = 0; done < improvePasses; ) {
+    // In batches, so that later specs deal across the best sheet count so far.
+    const batch = planImprove(ctx, best, done, Math.min(8, improvePasses - done))
+    total += n * batch.length
+    for (const spec of batch) {
+      const pass = run(spec)
+      if (betterPass(pass, best)) best = pass
+    }
+    done += batch.length
   }
   return finalizeNest(ctx, best)
 }

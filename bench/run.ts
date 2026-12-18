@@ -5,6 +5,7 @@
 //   npx vite-node bench/run.ts -- --exp pairing         run with experiment switches on (comma-separated)
 //   npx vite-node bench/run.ts -- --only skylark,case   only jobs whose id contains one of the words
 //   npx vite-node bench/run.ts -- --repeat 3            time each job as the best of 3 runs
+//   npx vite-node bench/run.ts -- --improve 100         with 100 extra "keep improving" passes per job
 //
 // Every job is nested with nest(): the same passes the app runs, single-threaded
 // in the TypeScript engine. Results are deterministic; only the times vary.
@@ -42,6 +43,7 @@ for (const name of (flag('--exp') ?? '').split(',').filter(Boolean)) {
 }
 const only = (flag('--only') ?? '').split(',').filter(Boolean)
 const repeat = Math.max(1, parseInt(flag('--repeat') ?? '1', 10) || 1)
+const improve = Math.max(0, parseInt(flag('--improve') ?? '0', 10) || 0)
 const baselineFile = join(BENCH_DIR, 'baseline.json')
 const baseline: Run = existsSync(baselineFile) ? (JSON.parse(readFileSync(baselineFile, 'utf8')) as Run) : {}
 
@@ -66,10 +68,10 @@ for (const job of manifest.jobs) {
   }
   const loaded = loadJob(job)
   let seconds = Infinity
-  let res = nest(loaded.parts, loaded.opts, undefined, experiments)
+  let res = nest(loaded.parts, loaded.opts, undefined, experiments, improve)
   for (let i = 0; i < repeat; i++) {
     const t0 = performance.now()
-    res = nest(loaded.parts, loaded.opts, undefined, experiments)
+    res = nest(loaded.parts, loaded.opts, undefined, experiments, improve)
     seconds = Math.min(seconds, (performance.now() - t0) / 1000)
   }
   const m = measure(loaded, res)

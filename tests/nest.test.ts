@@ -6,6 +6,7 @@ import {
   finalizeNest,
   nest,
   planBalanced,
+  planImprove,
   planStage1,
   runPassSpec,
 } from '../src/nest/nester'
@@ -671,5 +672,51 @@ describe('nest', () => {
     // A part that is already square to the axes gets no extra orientations.
     const ctx = createNestContext([rectPart(2, 300, 100)], opts)!
     expect(ctx.partRotations.get(2)).toBe(ctx.rotations)
+  })
+
+  it('plans improvement passes that are reproducible, valid orders', () => {
+    const parts = [rectPart(1, 70, 70, 2), rectPart(2, 30, 30, 4), rectPart(3, 45, 20, 3)]
+    const ctx = createNestContext(parts, { ...baseOpts, gap: 0, resolution: 0.25, sheetWidth: 102, sheetHeight: 102 })!
+    const best = runPassSpec(ctx, planStage1(ctx)[0])
+    expect(best.sheets.length).toBeGreaterThan(1)
+
+    const specs = planImprove(ctx, best, 0, 24)
+    const all = ctx.instances.map((_, i) => i)
+    for (const spec of specs) {
+      // Every instance exactly once.
+      expect([...spec.order].sort((a, b) => a - b)).toEqual(all)
+      // Dealt across the sheets the best result needs, when dealt at all.
+      if (spec.assign) {
+        expect(spec.assign).toHaveLength(all.length)
+        expect(Math.max(...spec.assign)).toBeLessThan(best.sheets.length)
+      }
+    }
+    // Not all the same order, and both kinds of pass are there.
+    expect(new Set(specs.map((s) => s.order.join())).size).toBeGreaterThan(12)
+    expect(specs.some((s) => s.settle)).toBe(true)
+    expect(specs.some((s) => s.assign)).toBe(true)
+    expect(specs.some((s) => !s.assign)).toBe(true)
+    // Spec k is the same however the range is cut up.
+    expect(planImprove(ctx, best, 10, 5)).toEqual(specs.slice(10, 15))
+  })
+
+  it('never gets worse with improvement passes', () => {
+    const tri = (id: number, w: number, h: number, count: number): NestPart => ({
+      id,
+      rings: [[{ x: 0, y: 0 }, { x: w, y: 0 }, { x: 0, y: h }]],
+      opens: [],
+      width: w,
+      height: h,
+      area: (w * h) / 2,
+      count,
+    })
+    const parts = [tri(1, 60, 40, 4), tri(2, 35, 50, 4), rectPart(3, 45, 25, 3), rectPart(4, 20, 20, 5)]
+    const opts = { ...baseOpts, gap: 0, resolution: 1, sheetWidth: 120, sheetHeight: null }
+    const plain = nest(parts, opts)
+    const improved = nest(parts, opts, undefined, {}, 12)
+    expect(improved.placements).toHaveLength(plain.placements.length)
+    expect(improved.sheets[0].usedH).toBeLessThanOrEqual(plain.sheets[0].usedH + 1e-9)
+    // Reproducible: the same passes give the same nest.
+    expect(nest(parts, opts, undefined, {}, 12)).toEqual(improved)
   })
 })
