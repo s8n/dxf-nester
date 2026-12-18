@@ -894,6 +894,7 @@ for (const el of Object.values(settingControls)) {
 els.advanced.addEventListener('toggle', saveSettings)
 els.resetSettings.addEventListener('click', resetSettings)
 
+document.getElementById('app-version')!.textContent = __APP_VERSION__
 loadSettings()
 els.sheetMode.dispatchEvent(new Event('change'))
 
