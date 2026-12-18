@@ -1,5 +1,4 @@
-//! Exact-geometry compaction: src/nest/compact.ts, which this must match bit
-//! for bit (same arithmetic in the same order, same neighbour order).
+//! Exact-geometry compaction.
 //!
 //! The grid search places parts on a pixel grid, so neighbours end up with up
 //! to a pixel of slack on top of the requested spacing. Here parts slide on
@@ -14,8 +13,10 @@ use crate::nest::{NestPart, Placement, Pt};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// Math.hypot as V8 computes it (scaled, with Kahan summation), so lengths
-/// come out the same as in the TypeScript engine.
+/// The length of (a, b), computed the way V8's Math.hypot does (scaled, with
+/// Kahan summation) instead of by the platform's hypot, whose last digit
+/// varies: lengths come out the same everywhere, and as they did when this
+/// engine was written in TypeScript.
 pub fn js_hypot(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() {
         return if a.is_infinite() || b.is_infinite() { f64::INFINITY } else { f64::NAN };
@@ -215,8 +216,8 @@ impl ItemGrid {
         }
     }
 
-    /// Every part whose bounding box may reach into the given box, in the
-    /// order the TypeScript grid gives them.
+    /// Every part whose bounding box may reach into the given box, cell by
+    /// cell in a fixed order (results depend on it).
     fn query(&mut self, items: &mut [Item], x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<usize> {
         let mut out = Vec::new();
         self.stamp += 1;
@@ -367,8 +368,26 @@ fn lower_bound(arr: &[f64], n: usize, u: f64) -> usize {
     lo
 }
 
-/// How far A can move toward -v before touching B, or `limit` if B does not
-/// stop it sooner. See pairDist() in compact.ts for the reasoning.
+/// How far A can move toward -v before touching B, or `limit` (the distance
+/// already known to be the most A can move) if B does not stop it sooner.
+/// (au, av) / (bu, bv) are the parts' translations in this direction's (u, v)
+/// frame.
+///
+/// First contact between two outlines always involves a vertex, so comparing
+/// every pair of segments over their shared u-range at its two ends is exact.
+/// A pair only counts when the shared u-range has real width: outlines that
+/// merely graze (a part sliding along a wall it already touches) do not block.
+/// Segments parallel to the motion have no u-range of their own; they block
+/// only where they meet the interior of a segment, or a vertex the other
+/// outline passes straight through (so a lone line still lands on a flat edge
+/// that happens to have a vertex right below it).
+///
+/// Solid parts can only meet face to face: a leading face of A (material
+/// behind it) against a trailing face of B (material ahead of it). Pairs
+/// facing any other way are skipped, above all two coincident edges where A
+/// is the one backing away, e.g. a frame sliding off a panel that rests
+/// against its inner wall, which would otherwise read as a contact and pin
+/// both parts.
 #[allow(clippy::too_many_arguments)]
 fn pair_dist(ga: &DirGeom, au: f64, av: f64, gb: &DirGeom, bu: f64, bv: f64, eps: f64, limit: f64) -> f64 {
     let lo = fmax(ga.u_min + au, gb.u_min + bu);
@@ -554,7 +573,7 @@ fn build_seg_set(segs: &[[f64; 4]], u_min: f64, u_max: f64) -> SegSet {
 }
 
 /// One part orientation prepared for sliding with a clearance: the outline
-/// split by which way it faces (see GapGeom in compact.ts).
+/// split by which way it faces.
 struct GapGeom {
     u_min: f64,
     u_max: f64,
@@ -634,7 +653,7 @@ fn build_gap_geom(shape: &Shape, swap: bool, eps: f64) -> GapGeom {
     }
 }
 
-/// Work limits (see compact.ts): slides each time a part is settled, and
+/// Work limits: slides each time a part is settled, and
 /// times a part is settled.
 const MAX_ROUNDS: usize = 3;
 const MAX_VISITS: u32 = 6;
@@ -793,8 +812,8 @@ fn sweep(
                     *best = 0.0; // closer than the gap already: leave it alone
                     return;
                 }
-                // The full capsule holds whatever the thin one does; if the line
-                // misses it all the same, the TypeScript code reads the thin span.
+                // The full capsule holds whatever the thin one does; should
+                // rounding make the line miss it all the same, the thin span stands.
                 let (lo, hi) = capsule_span(pu, u0, v0, u1, v1, gap).unwrap_or((span_lo, span_hi));
                 let d = if moving { pv - hi } else { lo - pv };
                 if d < *best {

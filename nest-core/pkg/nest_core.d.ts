@@ -6,11 +6,11 @@ export class NestSession {
     [Symbol.dispose](): void;
     /**
      * Start a pass: policy is "bl" or "contact", with `pool` sheets open;
-     * `fill`: 0 = off, 1 = PassSpec.fill, 2 = fill with PassSpec.stack (nester.ts).
+     * `fill`: 0 = off, 1 = PassSpec.fill, 2 = fill with PassSpec.stack.
      */
     beginPass(policy: string, pool: number, fill: number): void;
     /**
-     * Mark a rectangle of pixels as taken (RasterEngine.block in nester.ts).
+     * Mark a rectangle of pixels as taken.
      */
     block(sheet: number, x0: number, y0: number, x1: number, y1: number): void;
     /**
@@ -34,7 +34,7 @@ export class NestSession {
     maskCount(part_id: number): number;
     /**
      * The mask a placed part was placed with: [mask, offX, offY, wU, hU], or
-     * an empty array (RasterEngine.maskOf in nester.ts).
+     * an empty array.
      */
     maskOf(instance: number, theta: number, mirror: boolean): Float64Array;
     /**
@@ -45,7 +45,7 @@ export class NestSession {
     /**
      * parts_json: NestPart[]; opts_json: NestOptions — the exact TS shapes.
      * rotations_json: { partId: degrees[] }, each part's allowed orientations
-     * (rotationsJson() in wasm-raster.ts); parts left out use the rotation
+     * ; parts left out use the rotation
      * steps. "" has the session work them out itself (nest::part_orientations).
      */
     constructor(parts_json: string, opts_json: string, rotations_json: string);
@@ -90,7 +90,7 @@ export class NestSession {
      */
     sheetLeftover(placements: Float64Array, w: number, h: number, min_share: number, min_width: number): Float64Array;
     /**
-     * Mark a placed part as occupied (see RasterEngine.stamp in nester.ts).
+     * Mark a placed part as occupied.
      */
     stamp(sheet: number, mask: number, x: number, y: number, span_x: boolean, span_y: boolean): void;
     /**

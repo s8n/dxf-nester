@@ -4,7 +4,8 @@ A browser-based DXF nesting tool: drop in DXF files and it packs the parts onto 
 smallest possible sheet (or onto your fixed-size workpieces), then exports a nested DXF.
 Everything runs locally in the browser — files never leave your machine.
 
-Built with TypeScript + Vite, no runtime dependencies.
+Built with TypeScript + Vite around a Rust nesting core (WebAssembly), no runtime
+dependencies.
 
 ## Usage
 
@@ -104,7 +105,7 @@ Finding the best nest by these measures is not something a program can guarantee
 problem is NP-hard); the goal says what "better" means when two layouts are compared,
 and what the placement rules should aim at.
 
-How it is measured (`src/nest/leftover.ts`):
+How it is measured (`nest-core/src/leftover.rs`, and `shared_cut_length` in `driver.rs`):
 
 - **Leftover:** the free space of each sheet, windows inside parts included, is taken
   apart into rectangles, the most valuable first. Three Advanced settings say what a
@@ -184,23 +185,23 @@ with a plain scan, in about a quarter of the time on the benchmark jobs.
 
 ## The Rust core
 
-Nesting is done by [`nest-core/`](nest-core/), a dependency-light Rust crate compiled
-to WebAssembly: the grid search, the exact positioning of parts on their outlines, the
-scoring, the planning of passes, the tidying and the final compaction. The app plans
-the passes and fans them out across a pool of workers; each worker runs its passes in
-the crate and the chosen one is finalized there. The result panel shows which engine
-ran.
+All nesting is done by [`nest-core/`](nest-core/), a dependency-light Rust crate
+compiled to WebAssembly: the grid search, the exact positioning of parts on their
+outlines, the scoring, the planning of passes, the tidying and the final compaction.
+The app plans the passes and fans them out across a pool of workers; each worker runs
+its passes in the crate and the chosen one is finalized there. `src/nest/core.ts` is
+the only TypeScript in between: typed wrappers that pass JSON to the crate and back.
+Reading and writing DXF, grouping entities into parts, and the user interface are
+TypeScript.
 
-The crate is also a library in its own right: `nest_core::nest(parts, options,
-improve, progress)` gives another program the same nests as the app. See
+The crate is a library in its own right: `nest_core::nest(parts, options, improve,
+progress)` gives another program the same nests as the app. See
 [`nest-core/README.md`](nest-core/README.md).
 
-`src/nest/` holds the same engine in TypeScript. It is the fallback when WebAssembly
-is unavailable, and the two are held to identical results: `tests/wasm.test.ts` runs
-every scenario on both and compares plans, every pass and the finished nest bit for
-bit. A change to how nesting works therefore goes into both. (Sine and cosine come
-from a routine of their own on both sides, `trig.rs` / `trig.ts`, since the platform's
-differ in the last digit from one maths library to the next.)
+A nest is deterministic to the last digit, on any platform (the crate computes sine
+and cosine itself, since those differ from one maths library to the next). The tests
+make use of that: `tests/golden.test.ts` holds a few nests on record, and any change
+that moves a part shows up there.
 
 Rebuilding the WASM module after changing the crate needs the `wasm32-unknown-unknown`
 target and `wasm-bindgen-cli` (matching the `wasm-bindgen` version in `Cargo.lock`):
@@ -212,7 +213,8 @@ npm run build:wasm
 ```
 
 The generated `nest-core/pkg/` is committed, so the web app builds without a Rust
-toolchain.
+toolchain. `npm test` runs the behaviour tests against it; `cargo test` in `nest-core/`
+runs the crate's own.
 
 ## Benchmark jobs
 
@@ -231,17 +233,14 @@ npm run bench         # nest every job and compare stock consumed with bench/bas
 the optimization goal (for a strip, the used length), so one small part on an extra
 sheet costs a fraction of a sheet, not a whole one.
 
-The jobs run on the Rust core, as in the app (from `nest-core/pkg`, so rebuild it
-after changing the crate); `npm run bench -- --engine ts` uses the TypeScript engine,
-which gives the same nests more slowly and is the one that reads experiment switches. `npm run bench -- --improve 200` adds 200 keep-improving
-layouts per job, as the app does by default. `npm run bench -- --parallel 8` nests eight jobs at a time, each in its
-own process: much quicker for comparing stock, but the jobs then share the machine, so
-compare times from a plain run.
-`npm run bench -- --save` makes the current results the new baseline, and
-`npm run bench -- --engine ts --exp name` runs with an experiment switch on (see
-`Experiments` in `src/nest/nester.ts`), which is how a placement idea is tried against all jobs
-before it is adopted. The academic instances also show their density next to the best
-published one.
+The jobs run on the Rust core as built into `nest-core/pkg`, so rebuild it after
+changing the crate. `npm run bench -- --improve 200` adds 200 keep-improving layouts
+per job, as the app does by default. `npm run bench -- --parallel 8` nests eight jobs
+at a time, each in its own process: much quicker for comparing stock, but the jobs
+then share the machine, so compare times from a plain run. `npm run bench -- --save`
+makes the current results the new baseline. To try a placement idea, change the crate,
+rebuild, and run the benchmark against the saved baseline before adopting it. The
+academic instances also show their density next to the best published one.
 
 The third-party drawings are not committed: `bench/manifest.json` names each source
 repository, the exact commit, its licence and the files used, and `bench/fetch.mjs`

@@ -21,8 +21,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      # Runs against the committed nest-core/pkg, including the check that the
-      # wasm engine and the TypeScript engine agree (tests/wasm.test.ts).
+      # Runs against the committed nest-core/pkg, including the recorded nests
+      # (tests/golden.test.ts).
       - run: npm test
       - run: npm run build
 
@@ -53,10 +53,11 @@ jobs:
         if: steps.bindgen-cache.outputs.cache-hit != 'true'
         run: cargo install wasm-bindgen-cli --version "${{ steps.bindgen.outputs.version }}" --locked
       - run: rustup target add wasm32-unknown-unknown
-      # Rebuild the wasm from the Rust source and run the engine-equivalence
-      # tests against that build. The committed pkg is checked the same way in
-      # the other job, so together they catch a Rust change that was committed
+      # Rebuild the wasm from the Rust source and run the tests against that
+      # build. They include nests recorded to the last digit
+      # (tests/golden.test.ts), which the committed pkg has to reproduce in the
+      # other job: together they catch a Rust change that was committed
       # without rebuilding nest-core/pkg (the binary itself is not compared: it
       # is not reproducible across compiler versions).
       - run: npm run build:wasm
-      - run: npx vitest run tests/wasm.test.ts
+      - run: npm test

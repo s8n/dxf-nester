@@ -2,19 +2,16 @@
 //
 //   npx vite-node bench/run.ts                          run, compare with bench/baseline.json
 //   npx vite-node bench/run.ts -- --save                run and make this the new baseline
-//   npx vite-node bench/run.ts -- --exp pairing         run with experiment switches on (comma-separated)
 //   npx vite-node bench/run.ts -- --only skylark,case   only jobs whose id contains one of the words
 //   npx vite-node bench/run.ts -- --repeat 3            time each job as the best of 3 runs
 //   npx vite-node bench/run.ts -- --improve 100         with 100 extra "keep improving" passes per job
 //   npx vite-node bench/run.ts -- --out file.json       also write the figures to a file
 //   npx vite-node bench/run.ts -- --parallel 8          nest up to 8 jobs at a time, each in its own process
-//   npx vite-node bench/run.ts -- --engine ts           on the TypeScript engine (default: wasm, the Rust one)
 //
 // Every job is nested with nest(): the same passes the app runs, one after the
-// other, on the Rust core as in the app (nest-core/pkg: run `npm run
-// build:wasm` after changing the crate) or on the TypeScript engine, which
-// gives the same nests more slowly and reads the --exp switches. Results are
-// deterministic; only the times vary.
+// other, on the Rust core as built into nest-core/pkg (run `npm run
+// build:wasm` after changing the crate). Results are deterministic; only the
+// times vary.
 // With --parallel the jobs share the machine, so their times run longer and
 // vary more: use it to compare stock, and a plain run to compare times.
 //
@@ -27,8 +24,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Experiments } from '../src/nest/nester'
-import { BENCH_DIR, jobAvailable, loadJob, measure, nestWith, readManifest } from './lib'
+import { BENCH_DIR, jobAvailable, loadJob, measure, nestJob, readManifest } from './lib'
 import type { Job, Measured } from './lib'
 
 interface Row {
@@ -46,14 +42,9 @@ const flag = (name: string): string | null => {
   const i = args.indexOf(name)
   return i >= 0 ? (args[i + 1] ?? '') : null
 }
-const experiments: Experiments = {}
-for (const name of (flag('--exp') ?? '').split(',').filter(Boolean)) {
-  ;(experiments as Record<string, boolean>)[name] = true
-}
 const only = (flag('--only') ?? '').split(',').filter(Boolean)
 const repeat = Math.max(1, parseInt(flag('--repeat') ?? '1', 10) || 1)
 const improve = Math.max(0, parseInt(flag('--improve') ?? '0', 10) || 0)
-const engineKind = flag('--engine') === 'ts' ? 'ts' : 'wasm'
 const parallel = Math.max(1, parseInt(flag('--parallel') ?? '1', 10) || 1)
 // Set by the parent of a --parallel run: nest this one job and print its figures as JSON.
 const only1 = flag('--job')
@@ -75,13 +66,13 @@ interface Outcome {
   m: Measured
 }
 
-function nestJob(job: Job): Outcome {
+function runJob(job: Job): Outcome {
   const loaded = loadJob(job)
   let seconds = Infinity
-  let res = nestWith(engineKind, loaded, experiments, improve)
+  let res = nestJob(loaded, improve)
   for (let i = 0; i < repeat; i++) {
     const t0 = performance.now()
-    res = nestWith(engineKind, loaded, experiments, improve)
+    res = nestJob(loaded, improve)
     seconds = Math.min(seconds, (performance.now() - t0) / 1000)
   }
   const m = measure(loaded, res)
@@ -138,7 +129,7 @@ function printJob(job: Job, { row, m }: Outcome): void {
 if (only1 != null) {
   const job = manifest.jobs.find((j) => j.id === only1)
   if (!job) throw new Error(`no job ${only1}`)
-  console.log(JSON.stringify(nestJob(job)))
+  console.log(JSON.stringify(runJob(job)))
   process.exit(0)
 }
 
@@ -158,7 +149,7 @@ const startMore = (): void => {
       continue
     }
     running++
-    const p = parallel > 1 ? nestJobApart(job) : Promise.resolve().then(() => nestJob(job))
+    const p = parallel > 1 ? nestJobApart(job) : Promise.resolve().then(() => runJob(job))
     started.push(p)
     void p.then(
       () => {

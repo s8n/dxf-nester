@@ -34,9 +34,9 @@ for p in &result.placements {
   whatever unit the drawing uses; everything else is in the same unit.
 - **Options** (`NestOptions`): spacing, sheet margin, sheet size (fixed sheets, a strip
   of fixed width, or none), rotation step, mirroring, and what counts as leftover worth
-  keeping (`min_offcut`, `min_offcut_width`, `offcuts`, `prefer`). The fields and their
-  defaults are those of `NestOptions` in `src/nest/nester.ts`, where they are described
-  at length.
+  keeping (`min_offcut`, `min_offcut_width`, `offcuts`, `prefer`). Every field is
+  described on `NestOptions` in `src/nest.rs`; `Default` gives no sheet, no spacing and
+  no rotation.
 - **`improve`**: how many more layouts to try after the planned passes. The app's
   default is 200; 0 gives the first nest, which is quick.
 
@@ -89,10 +89,12 @@ npm run build:wasm               # from the repository root; writes nest-core/pk
 ```
 
 `src/lib.rs` holds the WebAssembly interface (`NestSession`, `nest`), which passes
-everything as JSON in the shapes of `src/nest/nester.ts`.
+everything as JSON. `src/nest/core.ts` in the repository declares those shapes as
+TypeScript types and wraps the calls.
 
 ## Tests
 
-`cargo test` runs the crate's own tests and the example above. The stronger check is
-in the repository: `tests/wasm.test.ts` runs every scenario on this crate and on the
-TypeScript engine and requires identical plans, passes and finished nests.
+`cargo test` runs the crate's own tests and the example above. The behaviour tests are
+in the repository and run against the WebAssembly build (`npm test`): what nests into
+what, spacing and margins held exactly, sheets counted, and a few nests recorded to the
+last digit (`tests/golden.test.ts`).

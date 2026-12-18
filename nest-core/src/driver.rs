@@ -1,8 +1,8 @@
 //! The nesting pipeline on top of the grid engine: planning passes, running
 //! them (grid search plus exact positioning), comparing their results, tidying
-//! and finalizing the winner, and `nest()`, which does all of it. This is what
-//! src/nest/nester.ts does in the app, and the two must agree: the same specs,
-//! the same results, bit for bit.
+//! and finalizing the winner, and `nest()`, which does all of it. Everything
+//! here is deterministic: the same parts and options give the same specs and
+//! the same results, bit for bit, on any thread and any platform.
 
 use crate::compact::{compact_placements, js_hypot, ExactLayout};
 use crate::grid::{snap_px, Pt as GPt};
@@ -23,7 +23,7 @@ pub struct LeftoverPiece {
     pub weight: f64,
 }
 
-/// What a nest leaves behind (Leftover in leftover.ts).
+/// What a nest leaves behind.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Leftover {
     pub pieces: Vec<LeftoverPiece>,
@@ -35,7 +35,7 @@ pub struct Leftover {
     pub score: f64,
 }
 
-/// The finished nest (NestResult in nester.ts).
+/// The finished nest.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct NestResult {
@@ -52,7 +52,7 @@ pub struct NestResult {
     pub shared_cut: Option<f64>,
 }
 
-/// How many balanced rounds follow stage 1 at most (MAX_BALANCE_ROUNDS in nester.ts).
+/// How many balanced rounds follow stage 1 at most.
 pub const MAX_BALANCE_ROUNDS: usize = 8;
 
 /// Grid for PassResult::span_area: this many rows and columns per sheet.
@@ -138,7 +138,7 @@ fn stock_rect(ctx: &NestContext, s: &SheetInfo) -> (f64, f64) {
     }
 }
 
-/// Leftover and shared cut line of a layout (measureLayout in nester.ts).
+/// Leftover and shared cut line of a layout.
 fn measure_layout(ctx: &NestContext, placements: &[Placement], sheets: &[SheetInfo]) -> (Leftover, Option<f64>) {
     let by_id = part_by_id(ctx);
     let rules = leftover_rules(&ctx.opts);
@@ -164,8 +164,8 @@ fn measure_layout(ctx: &NestContext, placements: &[Placement], sheets: &[SheetIn
 
 /// Total length of cut line that parts on the same sheet share: stretches
 /// where a straight edge of one lies on a straight edge of another, within
-/// `tol`. Only edges of at least `min_edge` are looked at (sharedCutLength in
-/// leftover.ts).
+/// `tol`. Only edges of at least `min_edge` are looked at, which leaves out the
+/// short chords curves are made of (they hardly ever coincide, and there are many).
 fn shared_cut_length(ctx: &NestContext, by_id: &HashMap<i32, usize>, placements: &[Placement], tol: f64, min_edge: f64) -> f64 {
     struct Seg {
         ax: f64,
@@ -259,7 +259,7 @@ fn sheet_stock_area(ctx: &NestContext, sheets: &[SheetInfo]) -> f64 {
     area
 }
 
-/// Run one greedy placement pass (runPassSpec in nester.ts). Each part is
+/// Run one greedy placement pass. Each part is
 /// given a free position on the pixel grid and stamped there. With
 /// `spec.settle` it is first slid on its exact outline until it is the spacing
 /// away from what is already placed; otherwise the whole pass is compacted the
@@ -476,7 +476,7 @@ pub fn layout_leftover(ctx: &NestContext, placements: &[Placement], sheets: &[Sh
 /// Pass comparison, in the order of the optimization goal: more parts placed,
 /// fewer sheets, less stock, then shared cut line and reusable leftover (in
 /// the order the options ask for), a nest that keeps to itself, tighter
-/// per-sheet boxes. Ties keep `b` (betterPass in nester.ts).
+/// per-sheet boxes. Ties keep `b`.
 pub fn better_pass(a: &PassResult, b: &PassResult) -> bool {
     if a.placements.len() != b.placements.len() {
         return a.placements.len() > b.placements.len();
@@ -515,7 +515,7 @@ fn spec(order: Vec<usize>, policy: Policy, settle: bool, fill: bool, stack: bool
 
 /// Stage-1 passes: contact-scored passes over every candidate order, a classic
 /// bottom-left pass, then the plain order with exact settling and with the
-/// fill preferences (planStage1 in nester.ts).
+/// fill preferences.
 pub fn plan_stage1(ctx: &NestContext) -> Vec<PassSpec> {
     let base = &ctx.orders[0];
     let mut specs: Vec<PassSpec> = ctx.orders.iter().map(|o| spec(o.clone(), Policy::Contact, false, false, false)).collect();
@@ -549,7 +549,7 @@ fn deal_across(ctx: &NestContext, order: &[usize], pool: usize) -> Vec<usize> {
 
 /// Stage-2 passes, planned from the best result so far: when several
 /// fixed-size sheets are needed, deal the parts across a pool of sheets, also
-/// a smaller pool than the best result used (planBalanced in nester.ts).
+/// a smaller pool than the best result used.
 pub fn plan_balanced(ctx: &NestContext, best: &PassResult) -> Vec<PassSpec> {
     let want = best.sheets.len();
     let (Some(_), Some(inner_h_u)) = (ctx.sheet_h, ctx.inner_h_u) else { return Vec::new() };
@@ -591,7 +591,7 @@ impl Seeded {
     }
 }
 
-/// Passes for the "keep improving" phase (planImprove in nester.ts). Without
+/// Passes for the "keep improving" phase. Without
 /// `from`, each spec sorts by area times a random factor and cycles through
 /// the placement policies. With `from`, the spec of the best pass so far, each
 /// one is that spec with a small change to its order: two parts swapped, or
@@ -655,7 +655,7 @@ pub fn improve_from(start: usize, attempts: usize) -> bool {
     (start as f64) >= attempts as f64 / 4.0
 }
 
-/// Move small parts out of the offcuts (tidySmallParts in nester.ts). With the
+/// Move small parts out of the offcuts. With the
 /// layout back on the grid and every leftover piece worth keeping marked as
 /// taken, each part smaller than the smallest such piece is taken out in turn;
 /// if that frees leftover, it moves to the lowest spot on any sheet that is in
@@ -845,7 +845,7 @@ pub fn tidy_small_parts(ctx: &mut NestContext, pass: &PassResult) -> Option<Pass
 
 /// Build the final result from the winning pass: small parts tidied out of
 /// the offcuts, then everything compacted on the exact part geometry
-/// (finalizeNest in nester.ts).
+///.
 pub fn finalize(ctx: &mut NestContext, best: &PassResult) -> NestResult {
     let tidied = tidy_small_parts(ctx, best);
     let best = tidied.as_ref().unwrap_or(best);
@@ -870,7 +870,7 @@ pub fn finalize(ctx: &mut NestContext, best: &PassResult) -> NestResult {
         sheet_h: ctx.sheet_h,
         resolution: ctx.res,
         utilization: if stock_area > 0.0 { best.placed_area / stock_area } else { 0.0 },
-        failures: best.failures.clone(),
+        failures: best.failures.iter().chain(ctx.broken.iter()).copied().collect(),
         leftover,
         shared_cut,
     }

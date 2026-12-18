@@ -3,9 +3,9 @@
 //! A turned part's coordinates go through sin and cos, and the last digit of
 //! those differs between maths libraries (Rust's and a JavaScript engine's
 //! disagree on about one angle in a hundred). To make a nest reproducible on
-//! any platform, and identical between this crate and src/nest/trig.ts, both
-//! use this one routine: fdlibm's, written out in basic arithmetic, which is
-//! correctly rounded by every IEEE 754 machine. Angles beyond about 2^19 * pi/2
+//! any platform, the crate uses this one routine: fdlibm's, written out in
+//! basic arithmetic, which every IEEE 754 machine rounds the same way (and
+//! whose values are those of V8's Math.sin and Math.cos). Angles beyond about 2^19 * pi/2
 //! fall back to the platform's functions; no nest has one.
 
 const HALF: f64 = 0.5;

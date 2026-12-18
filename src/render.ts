@@ -1,6 +1,6 @@
 import type { Pt } from './geom'
 import type { Part } from './parts'
-import type { NestResult } from './nest/nester'
+import type { NestResult } from './nest/core'
 
 export function partColor(id: number, alpha = 0.55): string {
   const hue = (id * 137.508) % 360

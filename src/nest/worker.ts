@@ -1,7 +1,5 @@
-import { createNestContext, finalizeNest, runPassSpec } from './nester'
-import type { NestContext, NestOptions, NestPart, NestResult, PassResult, PassSpec } from './nester'
-import { rotationsJson } from './wasm-raster'
-import initWasm, { NestSession } from '../../nest-core/pkg/nest_core'
+import { createNestContext, finalizeNest, initCore, runPassSpec } from './core'
+import type { NestContext, NestOptions, NestPart, NestResult, PassResult, PassSpec } from './core'
 import wasmUrl from '../../nest-core/pkg/nest_core_bg.wasm?url'
 
 export type WorkerRequest =
@@ -10,7 +8,7 @@ export type WorkerRequest =
   | { kind: 'finalize'; pass: PassResult }
 
 export type WorkerResponse =
-  | { type: 'ready'; engine: 'wasm' | 'ts' }
+  | { type: 'ready' }
   | { type: 'pass-progress'; seq: number; done: number; total: number }
   | { type: 'pass-done'; seq: number; pass: PassResult }
   | { type: 'final'; result: NestResult }
@@ -18,17 +16,10 @@ export type WorkerResponse =
 
 const post = (msg: WorkerResponse): void => self.postMessage(msg)
 
-// Passes and the finished nest come from the Rust core (nest-core, compiled to
-// WASM): the grid search, the exact positioning of parts, the scoring, the
-// tidying and the final compaction all run there. The TypeScript engine in
-// this folder does the same work and takes over if the wasm module fails to
-// load or instantiate. Both give identical results (see tests/wasm.test.ts),
-// so the choice is invisible to the caller.
-//
-// The state (context, wasm session and its rasterized mask cache) lives until
-// the next 'init' and is shared across passes. Workers are kept between
-// nests: a later 'init' reuses the already compiled wasm module.
-let session: NestSession | null = null
+// One worker of the pool. It runs passes, and finalizes the chosen one, in the
+// Rust core (nest-core, compiled to WASM). The context (with its cache of
+// rasterized masks) lives until the next 'init' and is shared across passes.
+// Workers are kept between nests: a later 'init' reuses the compiled module.
 let ctx: NestContext | null = null
 
 // Message handling is chained so a 'pass' never starts while the async wasm
@@ -41,26 +32,16 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
 async function handle(msg: WorkerRequest): Promise<void> {
   try {
     if (msg.kind === 'init') {
-      session?.free()
-      session = null
+      ctx?.free()
+      ctx = null
+      await initCore({ module_or_path: wasmUrl })
       ctx = createNestContext(msg.parts, msg.opts)
-      let engine: 'wasm' | 'ts' = 'ts'
-      try {
-        await initWasm({ module_or_path: wasmUrl })
-        if (!ctx) throw new Error('nothing to nest')
-        session = new NestSession(JSON.stringify(msg.parts), JSON.stringify(msg.opts), rotationsJson(ctx))
-        engine = 'wasm'
-      } catch (err) {
-        console.warn('nest-core wasm unavailable, falling back to the TS engine:', err)
-        session = null
-      }
-      post({ type: 'ready', engine })
+      post({ type: 'ready' })
       return
     }
     if (!ctx) throw new Error('nest worker has nothing to nest')
     if (msg.kind === 'finalize') {
-      const result = session ? (JSON.parse(session.finalize(JSON.stringify(msg.pass))) as NestResult) : finalizeNest(ctx, msg.pass)
-      post({ type: 'final', result })
+      post({ type: 'final', result: finalizeNest(ctx, msg.pass) })
       return
     }
     let lastPost = 0
@@ -71,8 +52,7 @@ async function handle(msg: WorkerRequest): Promise<void> {
         post({ type: 'pass-progress', seq: msg.seq, done, total })
       }
     }
-    const pass = session ? (JSON.parse(session.runPass(JSON.stringify(msg.spec), onProgress)) as PassResult) : runPassSpec(ctx, msg.spec, onProgress)
-    post({ type: 'pass-done', seq: msg.seq, pass })
+    post({ type: 'pass-done', seq: msg.seq, pass: runPassSpec(ctx, msg.spec, onProgress) })
   } catch (err) {
     post({ type: 'error', message: err instanceof Error ? err.message : String(err) })
   }

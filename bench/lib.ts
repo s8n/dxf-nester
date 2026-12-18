@@ -10,11 +10,8 @@ import { parseDxf } from '../src/dxf/parse'
 import type { Entity } from '../src/dxf/types'
 import { polygonArea } from '../src/geom'
 import type { Pt } from '../src/geom'
-import { nestLeftover } from '../src/nest/leftover'
-import { initSync, nest as wasmNest } from '../nest-core/pkg/nest_core'
-import { nest } from '../src/nest/nester'
-import type { Experiments } from '../src/nest/nester'
-import type { NestOptions, NestPart, NestResult } from '../src/nest/nester'
+import { initCoreSync, nest } from '../src/nest/core'
+import type { NestOptions, NestPart, NestResult } from '../src/nest/core'
 import { buildParts, resetPartIds } from '../src/parts'
 import type { GroupingMode } from '../src/parts'
 
@@ -228,13 +225,10 @@ export function measure(loaded: LoadedJob, res: NestResult): Measured {
   const placedArea = res.placements.reduce((s, pl) => s + areaOf.get(pl.partId)!, 0)
   const strip = res.sheetH == null
   const length = strip ? Math.max(0, ...res.sheets.map((s) => s.usedH)) : null
-  // Fixed sheets: the sheets used, minus the leftover worth keeping (the
-  // nester's own measure, leftover.ts; computed here from the placements so
-  // this file also runs against older versions of the nester).
+  // Fixed sheets: the sheets used, minus the leftover worth keeping, as the
+  // nester measures it (the jobs leave the leftover rules at their defaults).
   const sheetArea = res.sheetW * (res.sheetH ?? 1)
-  const kept = strip
-    ? 0
-    : nestLeftover(new Map(loaded.parts.map((p) => [p.id, p])), res.placements, res.sheets.length, () => ({ w: res.sheetW, h: res.sheetH! })).worth / sheetArea
+  const kept = strip ? 0 : res.leftover.worth / sheetArea
   return {
     pieces: loaded.parts.reduce((s, p) => s + p.count, 0),
     placed: res.placements.length,
@@ -269,18 +263,14 @@ function skewed(part: NestPart, seed: number): NestPart {
   return { ...part, rings, opens, width: Math.max(...all.map((p) => p.x)), height: Math.max(...all.map((p) => p.y)) }
 }
 
-let wasmReady = false
+let coreReady = false
 
-/**
- * Nest a job: on the Rust core, start to finish (nest-core, as built into
- * nest-core/pkg: what the app runs), or on the TypeScript engine, which gives
- * the same nest more slowly and is the one that reads experiment switches.
- */
-export function nestWith(kind: 'wasm' | 'ts', loaded: LoadedJob, experiments: Experiments, improve: number): NestResult {
-  if (kind === 'ts') return nest(loaded.parts, loaded.opts, undefined, experiments, improve)
-  if (!wasmReady) {
-    initSync({ module: readFileSync(join(BENCH_DIR, '..', 'nest-core', 'pkg', 'nest_core_bg.wasm')) })
-    wasmReady = true
+/** Nest a job on the Rust core, start to finish (nest-core, as built into
+ * nest-core/pkg: what the app runs), trying `improve` layouts after the planned passes. */
+export function nestJob(loaded: LoadedJob, improve: number): NestResult {
+  if (!coreReady) {
+    initCoreSync({ module: readFileSync(join(BENCH_DIR, '..', 'nest-core', 'pkg', 'nest_core_bg.wasm')) })
+    coreReady = true
   }
-  return JSON.parse(wasmNest(JSON.stringify(loaded.parts), JSON.stringify(loaded.opts), improve)) as NestResult
+  return nest(loaded.parts, loaded.opts, improve)
 }

@@ -23,4 +23,6 @@ export default defineConfig({
   worker: { format: 'es' },
   build: { target: 'es2020' },
   define: { __APP_VERSION__: JSON.stringify(appVersion()) },
+  // Vitest (not typed here, to keep vite's own config type).
+  ...{ test: { setupFiles: ['tests/setup.ts'] } },
 })

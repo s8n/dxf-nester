@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import caseDxf from './fixtures/case.dxf?raw'
 import { parseDxf } from '../src/dxf/parse'
-import { compactPlacements } from '../src/nest/compact'
 import { buildParts, resetPartIds } from '../src/parts'
-import { createNestContext, nest, planStage1, runPassSpec } from '../src/nest/nester'
-import { gridPass } from './grid-pass'
-import type { NestPart, Placement } from '../src/nest/nester'
+import { compactPlacements, createNestContext, gridPass, nest, planStage1, runPassSpec } from '../src/nest/core'
+import type { NestPart, Placement } from '../src/nest/core'
 import { polygonArea } from '../src/geom'
 import type { Pt } from '../src/geom'
 

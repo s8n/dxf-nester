@@ -5,8 +5,9 @@ import { writeDxf } from './dxf/write'
 import type { PlacedGroup } from './dxf/write'
 import { buildParts, resetPartIds } from './parts'
 import type { GroupingMode, Part } from './parts'
-import { MAX_BALANCE_ROUNDS, betterPass, createNestContext, finalizeNest, improveFrom, planBalanced, planImprove, planStage1 } from './nest/nester'
-import type { NestContext, NestOptions, NestPart, NestResult, PassResult, PassSpec } from './nest/nester'
+import { betterPass, createNestContext, finalizeNest, improveFrom, initCore, maxBalanceRounds, planBalanced, planImprove, planStage1 } from './nest/core'
+import type { NestContext, NestOptions, NestPart, NestResult, PassResult, PassSpec } from './nest/core'
+import wasmUrl from '../nest-core/pkg/nest_core_bg.wasm?url'
 import { CanvasView, drawPartShape, layoutSheets, partColor } from './render'
 import { demoEntities } from './demo'
 import NestWorker from './nest/worker?worker'
@@ -23,7 +24,6 @@ const state = {
   result: null as NestResult | null,
   tab: 'parts' as 'parts' | 'nested',
   pool: null as Worker[] | null,
-  engine: null as 'wasm' | 'ts' | null,
   /** Set while the keep-improving phase runs: call it to stop and keep the best result so far. */
   stopImproving: null as (() => void) | null,
 }
@@ -424,9 +424,22 @@ function nestOptions(): NestOptions {
   }
 }
 
-function startNest(): void {
+// The Rust core (nest-core, compiled to WASM) plans the passes here on the
+// main thread; the workers load their own copy to run them.
+const coreReady = initCore({ module_or_path: wasmUrl })
+/** The planning context of the nest in progress or last finished. */
+let planning: NestContext | null = null
+
+async function startNest(): Promise<void> {
   if (state.pool || state.parts.length === 0) return
   clearMessages()
+  try {
+    await coreReady
+  } catch (err) {
+    message(`The nesting engine could not be loaded: ${err instanceof Error ? err.message : String(err)}`, 'error')
+    return
+  }
+  if (state.pool) return
   const nestParts: NestPart[] = state.parts
     .filter((p) => p.count > 0)
     .map((p) => ({
@@ -444,8 +457,9 @@ function startNest(): void {
   }
   const opts = nestOptions()
   // Planning is cheap (masks rasterize lazily inside workers); the main-thread
-  // context only sizes the sheet, orders instances and finalizes the winner.
-  const ctx = createNestContext(nestParts, opts)
+  // context only sizes the sheet, orders the instances and plans the passes.
+  planning?.free()
+  const ctx = (planning = createNestContext(nestParts, opts))
   if (!ctx) {
     message('Nothing to nest: no usable geometry in the selected parts.', 'warn')
     return
@@ -460,9 +474,6 @@ function startNest(): void {
     while (pool.length < want) {
       const w = idleWorkers.pop() ?? new NestWorker()
       w.onerror = null
-      w.onmessage = (ev: MessageEvent<WorkerResponse>) => {
-        if (ev.data.type === 'ready') state.engine = ev.data.engine
-      }
       w.postMessage({ kind: 'init', parts: nestParts, opts } satisfies WorkerRequest)
       pool.push(w)
     }
@@ -515,9 +526,9 @@ async function orchestrateNest(
         bestSpec = stage1[i]
       }
     })
-    // Balanced stage, repeated from each result that saved a sheet (see MAX_BALANCE_ROUNDS).
+    // Balanced stage, repeated from each result that saved a sheet (see maxBalanceRounds).
     let seq = stage1.length
-    for (let round = 0; round < MAX_BALANCE_ROUNDS; round++) {
+    for (let round = 0, rounds = maxBalanceRounds(); round < rounds; round++) {
       const sheets = best.sheets.length
       const stage2 = planBalanced(ctx, best)
       if (stage2.length === 0) break
@@ -538,7 +549,7 @@ async function orchestrateNest(
     const result = await finalizeOnWorker(pool[0], ctx, best)
     if (state.pool !== pool) return
     const attempts = Math.round(Math.max(0, num(els.attempts, 200)))
-    if (attempts <= 0 || ctx.instances.length < 2) {
+    if (attempts <= 0 || ctx.instanceCount < 2) {
       finishNest(result, performance.now() - t0, ctx.opts.resolution)
       return
     }
@@ -678,9 +689,7 @@ function runSpecsOnPool(
     for (const w of pool) {
       w.onmessage = (ev: MessageEvent<WorkerResponse>) => {
         const msg = ev.data
-        if (msg.type === 'ready') {
-          state.engine = msg.engine
-        } else if (msg.type === 'pass-progress') {
+        if (msg.type === 'pass-progress') {
           fractions[msg.seq] = msg.total ? msg.done / msg.total : 0
           onProgress()
         } else if (msg.type === 'pass-done') {
@@ -795,7 +804,6 @@ function showStats(
     const times = `${search.improved} better layout${search.improved === 1 ? '' : 's'} found`
     rows.push(['Gain', search.improved === 0 ? 'none: the first nest was the best found' : `${gains.join(', ') || 'larger offcuts'} (${times})`])
   }
-  if (state.engine) rows.push(['Engine', state.engine === 'wasm' ? 'Rust / WASM' : 'TypeScript'])
   els.stats.innerHTML = ''
   for (const [k, v] of rows) {
     const key = document.createElement('span')
@@ -919,7 +927,7 @@ document.getElementById('app-version')!.textContent = __APP_VERSION__
 loadSettings()
 els.sheetMode.dispatchEvent(new Event('change'))
 
-els.nestBtn.addEventListener('click', startNest)
+els.nestBtn.addEventListener('click', () => void startNest())
 els.cancelBtn.addEventListener('click', () => {
   // While improving there is already a result: stopping keeps it.
   if (state.stopImproving) {

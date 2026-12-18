@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import fancaseDxf from './fixtures/fancase.dxf?raw'
 import { parseDxf } from '../src/dxf/parse'
 import { buildParts, resetPartIds } from '../src/parts'
-import { nest } from '../src/nest/nester'
-import type { NestPart } from '../src/nest/nester'
+import { nest } from '../src/nest/core'
+import type { NestPart } from '../src/nest/core'
 
 // Real-world regression: a fan case cut from 613x613 sheets. The file holds
 // four 189x517 panels and four 517x272.5 half-frames; two half-frames enclose

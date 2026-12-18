@@ -1,0 +1,69 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`recorded nests > case fixture on a strip, turned in 30 degree steps and mirrored 1`] = `
+{
+  "failures": [],
+  "leftoverScore": 0.1515308030252272,
+  "placed": 8,
+  "placements": "14cb5991",
+  "sharedCut": null,
+  "sheets": [
+    "481.875 x 2072, 8 parts",
+  ],
+  "utilization": 0.40269291731959855,
+}
+`;
+
+exports[`recorded nests > case fixture, three sets on fixed sheets, touching 1`] = `
+{
+  "failures": [],
+  "leftoverScore": 2.849391020246479,
+  "placed": 24,
+  "placements": "7214d8ad",
+  "sharedCut": 3720,
+  "sheets": [
+    "512 x 368, 2 parts",
+    "512 x 368.00000000000006, 2 parts",
+    "512 x 368.00000000000006, 2 parts",
+    "512 x 368, 2 parts",
+    "512 x 368.00000000000006, 2 parts",
+    "512 x 368.00000000000006, 2 parts",
+    "540.5 x 284.50000000000006, 2 parts",
+    "540.5 x 284.50000000000006, 2 parts",
+    "540.5 x 284.50000000000006, 2 parts",
+    "540.5 x 284.50000000000006, 2 parts",
+    "540.5 x 284.50000000000006, 2 parts",
+    "540.5 x 284.50000000000006, 2 parts",
+  ],
+  "utilization": 0.43457277327406674,
+}
+`;
+
+exports[`recorded nests > fan case fixture with no sheet at all 1`] = `
+{
+  "failures": [],
+  "leftoverScore": 0.13258577978637293,
+  "placed": 8,
+  "placements": "fccaf63d",
+  "sharedCut": null,
+  "sheets": [
+    "820.5000000000001 x 1060.5, 8 parts",
+  ],
+  "utilization": 0.49337603706173777,
+}
+`;
+
+exports[`recorded nests > fan case fixture with spacing and a margin 1`] = `
+{
+  "failures": [],
+  "leftoverScore": 0.12159184772167606,
+  "placed": 8,
+  "placements": "e9fc9dac",
+  "sharedCut": null,
+  "sheets": [
+    "527 x 593, 4 parts",
+    "527 x 593, 4 parts",
+  ],
+  "utilization": 0.5712370475383943,
+}
+`;

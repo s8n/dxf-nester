@@ -1,22 +1,25 @@
 import { describe, expect, it } from 'vitest'
 import {
-  MAX_BALANCE_ROUNDS,
   betterPass,
+  compactPlacements,
   createNestContext,
   finalizeNest,
+  gridPass,
+  layoutLeftover,
+  maxBalanceRounds,
   nest,
   planBalanced,
   planImprove,
   planStage1,
   runPassSpec,
   tidySmallParts,
-} from '../src/nest/nester'
-import type { NestPart, PassResult, Placement } from '../src/nest/nester'
-import { nestLeftover } from '../src/nest/leftover'
-import { compactPlacements } from '../src/nest/compact'
-import { gridPass } from './grid-pass'
-import { BitGrid, bandMask, collide, overlapCount, rasterize } from '../src/nest/raster'
+} from '../src/nest/core'
+import type { NestPart, PassResult, Placement } from '../src/nest/core'
 import type { Pt } from '../src/geom'
+
+// Behaviour of the nesting engine (the Rust core, through src/nest/core.ts).
+// The grid primitives (rasterizing, collision skips) are tested in the crate:
+// nest-core/tests/core.rs.
 
 function rectPart(id: number, w: number, h: number, count = 1): NestPart {
   const rings: Pt[][] = [
@@ -61,121 +64,6 @@ const baseOpts = {
   rotationStep: 90,
   mirror: false,
 }
-
-describe('rasterize', () => {
-  it('gives a pixel-aligned shape exactly its own pixels', () => {
-    const grid = rasterize([[{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 5, y: 2 }, { x: 0, y: 2 }]], [], 2, 10, 4)
-    expect(grid.popcount()).toBe(40)
-    // Float noise on an edge must not spill into another pixel column.
-    const noisy = rasterize([[{ x: 0, y: 0 }, { x: 4.5 + 1e-13, y: 0 }, { x: 4.5 + 1e-13, y: 2 }, { x: 0, y: 2 }]], [], 2, 10, 4)
-    expect(noisy.popcount()).toBe(36)
-  })
-
-  it('covers every point of slanted and open outlines', () => {
-    const ring = [{ x: 0, y: 0.3 }, { x: 9.7, y: 0 }, { x: 7.1, y: 6.9 }, { x: 2.2, y: 4.4 }]
-    const open = [{ x: 0.4, y: 6.9 }, { x: 9.7, y: 3.1 }]
-    for (const scale of [1, 1.7, 3.3]) {
-      const w = Math.ceil(9.7 * scale)
-      const h = Math.ceil(6.9 * scale)
-      const grid = rasterize([ring], [open], scale, w, h)
-      const segs = [...ring.map((a, i) => [a, ring[(i + 1) % ring.length]]), [open[0], open[1]]]
-      for (const [a, b] of segs) {
-        for (let k = 0; k <= 400; k++) {
-          const x = (a.x + ((b.x - a.x) * k) / 400) * scale
-          const y = (a.y + ((b.y - a.y) * k) / 400) * scale
-          // A point on a pixel boundary may belong to either neighbour.
-          const hit = [x - 1e-9, x + 1e-9].some((px) => [y - 1e-9, y + 1e-9].some((py) => grid.get(Math.floor(px), Math.floor(py)) === 1))
-          expect(hit, `scale ${scale}: (${x}, ${y}) not covered`).toBe(true)
-        }
-      }
-    }
-  })
-})
-
-describe('bandMask', () => {
-  it('only rejects band positions where every row collides', () => {
-    let seed = 7
-    const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32)
-    for (let trial = 0; trial < 40; trial++) {
-      const mask = new BitGrid(5 + Math.floor(rnd() * 40), 3 + Math.floor(rnd() * 20))
-      for (let y = 0; y < mask.h; y++) for (let x = 0; x < mask.w; x++) if (rnd() < 0.8) mask.set(x, y)
-      const occ = new BitGrid(90, 60)
-      for (let i = 0; i < 12; i++) occ.set(Math.floor(rnd() * 90), Math.floor(rnd() * 60))
-      const st = 1 + Math.floor(rnd() * 8)
-      const band = bandMask(mask, st)
-      for (let oy = 0; oy + mask.h + st - 1 <= occ.h; oy++) {
-        for (let ox = 0; ox + mask.w <= occ.w; ox++) {
-          const d = collide(occ, band, ox, oy)
-          if (d === 0) continue
-          for (let k = 0; k < st; k++) {
-            for (let j = 0; j < d; j++) {
-              if (ox + j + mask.w <= occ.w) expect(collide(occ, mask, ox + j, oy + k)).toBeGreaterThan(0)
-            }
-          }
-        }
-      }
-    }
-  })
-})
-
-describe('overlapCount', () => {
-  it('counts coinciding bits across word boundaries', () => {
-    const occ = new BitGrid(96, 8)
-    for (let x = 28; x < 40; x++) for (let y = 2; y < 6; y++) occ.set(x, y)
-    const mask = new BitGrid(10, 4) // fully set 10x4 block
-    for (let x = 0; x < 10; x++) for (let y = 0; y < 4; y++) mask.set(x, y)
-    // Fully inside the occupied block.
-    expect(overlapCount(occ, mask, 29, 2)).toBe(40)
-    // Straddling the left edge of the block (and the 32-bit word boundary).
-    expect(overlapCount(occ, mask, 22, 2)).toBe(4 * 4)
-    // Rows partially outside the occupied band.
-    expect(overlapCount(occ, mask, 30, 4)).toBe(10 * 2)
-    // No overlap at all.
-    expect(overlapCount(occ, mask, 50, 2)).toBe(0)
-  })
-})
-
-describe('collide', () => {
-  function bruteCollides(occ: BitGrid, mask: BitGrid, ox: number, oy: number): boolean {
-    for (let y = 0; y < mask.h; y++) {
-      for (let x = 0; x < mask.w; x++) {
-        if (mask.get(x, y) && occ.get(ox + x, oy + y)) return true
-      }
-    }
-    return false
-  }
-
-  it('returns sound skip distances, never jumping past a free position', () => {
-    const occ = new BitGrid(160, 12)
-    occ.fillSpan(3, 40, 55)
-    occ.fillSpan(4, 90, 92)
-    occ.fillSpan(5, 10, 12)
-    occ.fillSpan(6, 120, 141)
-    occ.set(7, 63)
-    // Mask with holes: solid bottom row, then two prongs with a wide gap.
-    const mask = new BitGrid(34, 5)
-    mask.fillSpan(0, 0, 33)
-    for (let y = 1; y < 5; y++) {
-      mask.fillSpan(y, 0, 5)
-      mask.fillSpan(y, 28, 33)
-    }
-    for (let oy = 0; oy <= 7; oy++) {
-      for (let ox = 0; ox + mask.w <= occ.w; ) {
-        const d = collide(occ, mask, ox, oy)
-        expect(d === 0).toBe(!bruteCollides(occ, mask, ox, oy))
-        if (d === 0) {
-          ox++
-        } else {
-          // Every skipped position must also collide.
-          for (let k = 1; k < d && ox + k + mask.w <= occ.w; k++) {
-            expect(bruteCollides(occ, mask, ox + k, oy)).toBe(true)
-          }
-          ox += d
-        }
-      }
-    }
-  })
-})
 
 describe('nest', () => {
   it('places all instances without overlap and respects spacing', () => {
@@ -355,7 +243,7 @@ describe('nest', () => {
     const stage1 = planStage1(ctx).map((spec) => runPassSpec(ctx, spec))
     let best = stage1[0]
     for (const pass of stage1.slice(1)) if (betterPass(pass, best)) best = pass
-    for (let round = 0; round < MAX_BALANCE_ROUNDS; round++) {
+    for (let round = 0; round < maxBalanceRounds(); round++) {
       const sheets = best.sheets.length
       for (const spec of planBalanced(ctx, best)) {
         const pass = runPassSpec(ctx, spec)
@@ -592,6 +480,9 @@ describe('nest', () => {
     const bad: NestPart = { id: 2, rings: [[{ x: 0, y: 0 }, { x: NaN, y: 0 }, { x: 10, y: 10 }]], opens: [], width: 10, height: 10, area: 50, count: 1 }
     const res = nest([rectPart(1, 20, 10, 2), bad], { ...baseOpts, sheetWidth: 100 })
     expect(res.placements.filter((p) => p.partId === 1)).toHaveLength(2)
+    // The broken part is left out and reported.
+    expect(res.placements).toHaveLength(2)
+    expect(res.failures).toEqual([2])
   })
 
   it('scans each distinct orientation of a symmetric part only once', () => {
@@ -609,9 +500,9 @@ describe('nest', () => {
     const ctx = createNestContext(parts, opts)!
     const pass = runPassSpec(ctx, planStage1(ctx)[0])
     // A rectangle looks the same at 0/180 and 90/270, mirrored or not: 2 of 8.
-    expect(ctx.partMasks.get(1)).toHaveLength(2)
+    expect(ctx.session.maskCount(1)).toBe(2)
     // The L has no symmetry: all 8 orientations are different.
-    expect(ctx.partMasks.get(2)).toHaveLength(8)
+    expect(ctx.session.maskCount(2)).toBe(8)
     // Every rectangle is still placed, in the first orientation of its kind.
     const rects = pass.placements.filter((p) => p.partId === 1)
     expect(rects).toHaveLength(4)
@@ -673,7 +564,7 @@ describe('nest', () => {
 
     // A part that is already square to the axes gets no extra orientations.
     const ctx = createNestContext([rectPart(2, 300, 100)], opts)!
-    expect(ctx.partRotations.get(2)).toBe(ctx.rotations)
+    expect([...ctx.session.rotationsOf(2)]).toEqual([0, 90, 180, 270])
   })
 
   it('plans improvement passes that are reproducible, valid orders', () => {
@@ -683,7 +574,7 @@ describe('nest', () => {
     expect(best.sheets.length).toBeGreaterThan(1)
 
     const specs = planImprove(ctx, best, 0, 24)
-    const all = ctx.instances.map((_, i) => i)
+    const all = Array.from({ length: ctx.instanceCount }, (_, i) => i)
     for (const spec of specs) {
       // Every instance exactly once.
       expect([...spec.order].sort((a, b) => a - b)).toEqual(all)
@@ -715,11 +606,11 @@ describe('nest', () => {
     const parts = [tri(1, 60, 40, 4), tri(2, 35, 50, 4), rectPart(3, 45, 25, 3), rectPart(4, 20, 20, 5)]
     const opts = { ...baseOpts, gap: 0, resolution: 1, sheetWidth: 120, sheetHeight: null }
     const plain = nest(parts, opts)
-    const improved = nest(parts, opts, undefined, {}, 12)
+    const improved = nest(parts, opts, 12)
     expect(improved.placements).toHaveLength(plain.placements.length)
     expect(improved.sheets[0].usedH).toBeLessThanOrEqual(plain.sheets[0].usedH + 1e-9)
     // Reproducible: the same passes give the same nest.
-    expect(nest(parts, opts, undefined, {}, 12)).toEqual(improved)
+    expect(nest(parts, opts, 12)).toEqual(improved)
   })
 
   it('puts small parts into a frame\'s window rather than beside the frame', () => {
@@ -756,11 +647,11 @@ describe('nest', () => {
       { partId: 1, sheet: 0, theta: 0, mirror: false, tx: 0, ty: 0 },
       { partId: 2, sheet: 0, theta: 0, mirror: false, tx: 244, ty: 60 },
     ]
-    const shapes = new Map<number, NestPart>([[1, frame], [2, washer]])
-    const scoreOf = (pls: Placement[]): number => nestLeftover(shapes, pls, 1, () => ({ w: 300, h: 150 })).score
+    const sheets = [{ usedW: 256, usedH: 120, placed: 2 }]
+    const scoreOf = (pls: Placement[]): number => layoutLeftover(ctx, pls, sheets).score
     const pass: PassResult = {
       placements,
-      sheets: [{ usedW: 256, usedH: 120, placed: 2 }],
+      sheets,
       placedArea: frame.area + washer.area,
       stockArea: 300 * 150,
       usedArea: 256 * 120,

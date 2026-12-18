@@ -9,8 +9,8 @@
 
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { NestPart, NestResult } from '../src/nest/nester'
-import { nestWith, BENCH_DIR, jobAvailable, loadJob, measure, readManifest } from './lib'
+import type { NestPart, NestResult } from '../src/nest/core'
+import { nestJob, BENCH_DIR, jobAvailable, loadJob, measure, readManifest } from './lib'
 import type { LoadedJob } from './lib'
 
 export interface JobReport {
@@ -111,7 +111,7 @@ for (const job of manifest.jobs) {
   const loaded = loadJob(job)
   const pieces = loaded.parts.reduce((s, p) => s + p.count, 0)
   const t0 = performance.now()
-  const res = nestWith('wasm', loaded, {}, improve)
+  const res = nestJob(loaded, improve)
   const seconds = (performance.now() - t0) / 1000
   const strip = res.sheetH == null
   const { length, consumed, ideal, utilization } = measure(loaded, res)

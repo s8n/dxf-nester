@@ -37,8 +37,8 @@
 //! The rest of this file is the WASM interface the web app uses: a
 //! NestSession mirrors one worker's context, built once from (parts, opts),
 //! then any number of passes run against it so the rasterized mask cache
-//! warms up once. Everything crosses the boundary as JSON in the shapes of
-//! src/nest/nester.ts.
+//! warms up once. Everything crosses the boundary as JSON, in the shapes that
+//! src/nest/core.ts declares as TypeScript types.
 
 pub mod compact;
 pub mod driver;
@@ -61,7 +61,7 @@ pub struct NestSession {
 impl NestSession {
     /// parts_json: NestPart[]; opts_json: NestOptions — the exact TS shapes.
     /// rotations_json: { partId: degrees[] }, each part's allowed orientations
-    /// (rotationsJson() in wasm-raster.ts); parts left out use the rotation
+    ///; parts left out use the rotation
     /// steps. "" has the session work them out itself (nest::part_orientations).
     #[wasm_bindgen(constructor)]
     pub fn new(parts_json: &str, opts_json: &str, rotations_json: &str) -> Result<NestSession, JsError> {
@@ -188,7 +188,7 @@ impl NestSession {
     }
 
     /// Start a pass: policy is "bl" or "contact", with `pool` sheets open;
-    /// `fill`: 0 = off, 1 = PassSpec.fill, 2 = fill with PassSpec.stack (nester.ts).
+    /// `fill`: 0 = off, 1 = PassSpec.fill, 2 = fill with PassSpec.stack.
     #[wasm_bindgen(js_name = beginPass)]
     pub fn begin_pass(&mut self, policy: &str, pool: usize, fill: u8) -> Result<(), JsError> {
         let policy = match policy {
@@ -223,13 +223,13 @@ impl NestSession {
         }
     }
 
-    /// Mark a placed part as occupied (see RasterEngine.stamp in nester.ts).
+    /// Mark a placed part as occupied.
     pub fn stamp(&mut self, sheet: usize, mask: usize, x: usize, y: usize, span_x: bool, span_y: bool) {
         self.ctx.stamp(sheet, mask, x, y, span_x, span_y);
     }
 
     /// The mask a placed part was placed with: [mask, offX, offY, wU, hU], or
-    /// an empty array (RasterEngine.maskOf in nester.ts).
+    /// an empty array.
     #[wasm_bindgen(js_name = maskOf)]
     pub fn mask_of(&mut self, instance: usize, theta: f64, mirror: bool) -> Vec<f64> {
         match self.ctx.mask_of(instance, theta, mirror) {
@@ -238,7 +238,7 @@ impl NestSession {
         }
     }
 
-    /// Mark a rectangle of pixels as taken (RasterEngine.block in nester.ts).
+    /// Mark a rectangle of pixels as taken.
     pub fn block(&mut self, sheet: usize, x0: usize, y0: usize, x1: usize, y1: usize) {
         self.ctx.block(sheet, x0, y0, x1, y1);
     }

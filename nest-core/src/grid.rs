@@ -1,8 +1,7 @@
 //! Bit-grid primitives: a row-major 32-bit-word bitmap used as occupancy grid
 //! and part masks, plus rasterization, dilation and the skip-reporting
-//! collision test. Direct port of src/nest/raster.ts — every operation mirrors
-//! the JS semantics exactly (u32 bit ops, Math.round = round-half-up) so the
-//! WASM engine reproduces the TS engine's results bit for bit.
+//! collision test. Rounding is round-half-up throughout (js_round), as in the
+//! TypeScript this was first written in, whose results it still reproduces.
 
 #[derive(Clone, Copy)]
 pub struct Pt {
@@ -84,7 +83,7 @@ impl BitGrid {
     }
 }
 
-/// Pixel-space snapping tolerance (see PX_EPS in raster.ts).
+/// Pixel-space snapping tolerance.
 pub const PX_EPS: f64 = 1e-7;
 
 #[inline]
@@ -101,8 +100,7 @@ pub fn snap_px(v: f64) -> f64 {
 /// part never extends outside its mask) and tight (a pixel the part only
 /// touches along its border is left clear). Closed rings are filled with the
 /// even-odd rule at pixel centres and every ring edge marks each pixel whose
-/// interior it passes through; open chains mark every pixel they touch. See
-/// rasterize() in raster.ts — this must match it bit for bit.
+/// interior it passes through; open chains mark every pixel they touch.
 pub fn rasterize(rings: &[Vec<Pt>], opens: &[Vec<Pt>], scale: f64, w: usize, h: usize) -> BitGrid {
     let mut grid = BitGrid::new(w, h);
     let mut xs: Vec<f64> = Vec::new();
@@ -267,7 +265,10 @@ pub fn dilate(src: &BitGrid, g: usize) -> BitGrid {
 }
 
 /// Vertical erosion for banded fit scanning: row j is the AND of `src` rows
-/// j-st+1 .. j (rows below st-1 stay empty). See bandMask() in raster.ts.
+/// j-st+1 .. j (rows below st-1 stay empty). Every set cell of the result sits
+/// on a set cell of `src` shifted down by each of 0 .. st-1 rows, so if it
+/// collides at (ox, oy) then `src` collides at every (ox, oy .. oy+st-1), and
+/// collide()'s skip distances carry over to the whole band.
 pub fn band_mask(src: &BitGrid, st: usize) -> BitGrid {
     let mut out = BitGrid::new(src.w, src.h);
     let words = src.words;
@@ -285,7 +286,7 @@ pub fn band_mask(src: &BitGrid, st: usize) -> BitGrid {
 
 /// Test whether `mask` placed with its origin at (ox, oy) overlaps set bits of `occ`.
 /// Returns 0 when free; on collision returns a skip distance d >= 1 such that
-/// placements at ox+1 .. ox+d-1 all collide too (see raster.ts for the proof).
+/// placements at ox+1 .. ox+d-1 all collide too.
 pub fn collide(occ: &BitGrid, mask: &BitGrid, ox: usize, oy: usize) -> usize {
     let s = ox & 31;
     let wi = ox >> 5;

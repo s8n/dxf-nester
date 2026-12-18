@@ -1,6 +1,9 @@
-//! The reusable leftover of a sheet: stockLeftover() in src/nest/leftover.ts,
-//! which this must match bit for bit. The free space, windows inside parts
-//! included, is taken apart into rectangles, the most valuable first.
+//! The reusable leftover of a sheet. The free space, windows inside parts
+//! included, is taken apart into rectangles, the most valuable first. A
+//! rectangle counts if it is at least `min_share` of the stock by area and
+//! wider than `min_width` of the stock's short side; everything else is scrap
+//! and counts for nothing. Measured on a coarse grid, on the safe side: a cell
+//! a part touches is not free.
 
 use crate::grid::{js_round, rasterize, Pt};
 

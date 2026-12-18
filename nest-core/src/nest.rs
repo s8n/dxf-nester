@@ -1,8 +1,8 @@
-//! The nesting pass runner: a direct port of src/nest/nester.ts's
-//! createNestContext + runPassSpec. Pass planning (which orders/policies to
-//! try, balanced sheet distribution) stays in TypeScript — this crate receives
-//! PassSpecs whose `order` indexes into the instance list, so the context here
-//! must derive the exact same deterministic instance ordering as the TS side.
+//! The grid engine: the data types of a nest, the context a nest is run in
+//! (sheet sizing, resolution, the instance list, the candidate orders, the
+//! cache of rasterized masks) and the grid half of a placement pass: finding
+//! where a part fits among what has been stamped so far, and stamping. The
+//! pass itself, and everything above it, is in driver.rs.
 
 use crate::grid::{band_mask, collide, dilate, longest_run, next_room, or_into, overlap_count, rasterize, BitGrid, Pt as GPt, PX_EPS};
 use crate::leftover::stock_leftover;
@@ -12,8 +12,16 @@ use std::f64::consts::PI;
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct Pt {
+    #[serde(deserialize_with = "number_or_nan")]
     pub x: f64,
+    #[serde(deserialize_with = "number_or_nan")]
     pub y: f64,
+}
+
+/// A coordinate from JSON, where a broken one (NaN, infinite) arrives as
+/// null: JSON has no way to write those, and the nester has to survive them.
+fn number_or_nan<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    Ok(Option::<f64>::deserialize(d)?.unwrap_or(f64::NAN))
 }
 
 #[derive(Deserialize, Clone)]
@@ -76,12 +84,22 @@ impl NestPart {
 #[derive(Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct NestOptions {
+    /// Minimum distance between parts (0 = parts may touch / share cut lines).
     pub gap: f64,
+    /// Clearance from sheet edges.
     pub margin: f64,
+    /// Grid resolution in drawing units per pixel; None = chosen from the
+    /// sheet and part sizes. Positions are exact either way; a finer grid
+    /// finds tighter spots and takes longer.
     pub resolution: Option<f64>,
+    /// Sheet width incl. margins; None = no sheet: a compact, roughly square nest.
     pub sheet_width: Option<f64>,
+    /// Sheet height incl. margins: parts that do not fit go onto further
+    /// sheets. None with a width = a strip of that width, as long as needed.
     pub sheet_height: Option<f64>,
+    /// Allowed rotation step in degrees (0 = no rotation).
     pub rotation_step: f64,
+    /// Also try mirrored placements.
     pub mirror: bool,
     /// Use the rotation steps only: no squared-up orientation for parts drawn askew.
     #[serde(default)]
@@ -100,7 +118,7 @@ pub struct NestOptions {
     pub prefer: Option<String>,
 }
 
-/// One greedy placement pass (PassSpec in nester.ts): an instance order, a
+/// One greedy placement pass: an instance order, a
 /// position policy, optionally a target sheet per order entry, and how parts
 /// are positioned and where they prefer to go.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -148,7 +166,7 @@ pub struct SheetInfo {
     pub placed: u32,
 }
 
-/// Outcome of one pass (PassResult in nester.ts): enough to compare passes
+/// Outcome of one pass: enough to compare passes
 /// and to build the final result from the winner.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -173,10 +191,10 @@ pub struct PassResult {
     pub stack: bool,
 }
 
-/// Pixels past the sheet's far edges an overhang search may reach (OVERHANG in nester.ts).
+/// Pixels past the sheet's far edges an overhang search may reach.
 const OVERHANG: usize = 2;
 
-/// Most grid cells along either side of the sheet (MAX_GRID in nester.ts).
+/// Most grid cells along either side of the sheet.
 const MAX_GRID: f64 = 8000.0;
 
 pub(crate) struct Mask {
@@ -235,7 +253,7 @@ pub(crate) struct Sheet {
     contact_rows: usize,
     /// First empty nest-space row (px): all rows >= top_nest are guaranteed free.
     top_nest: usize,
-    /// Last find_fit() result per mask index (see `fits` in nester.ts).
+    /// Last find_fit() result per mask index.
     fits: HashMap<usize, Option<(usize, usize)>>,
     /// The same for searches that may overhang the sheet's far edges.
     fits_over: HashMap<usize, Option<(usize, usize)>>,
@@ -243,25 +261,27 @@ pub(crate) struct Sheet {
     /// cap they ran under: (cap x, cap y, result). One per kind of cap:
     /// [0] inside the used box, [1] its width only (cap y = usize::MAX).
     fits_cap: [HashMap<usize, (usize, usize, Option<(usize, usize)>)>; 2],
-    /// Pixel extent of what has been stamped (usedW / usedH in nester.ts).
+    /// Pixel extent of what has been stamped.
     used_w: usize,
     used_h: usize,
     /// Per pixel row / column: the first and one-past-last cell any stamped
-    /// part's box covers (hi 0 = nothing there). rowLo.. in nester.ts.
+    /// part's box covers (hi 0 = nothing there). See span_growth().
     row_lo: Vec<usize>,
     row_hi: Vec<usize>,
     col_lo: Vec<usize>,
     col_hi: Vec<usize>,
     /// Fill passes: the occupancy grid with, in every row, everything outside
-    /// [row_lo, row_hi) marked occupied too (Sheet.hull in nester.ts).
+    /// [row_lo, row_hi) marked occupied too.
     hull: Option<BitGrid>,
     /// Per occupancy row a stamp has touched: its longest unbroken free
-    /// stretch (u32::MAX = untouched). Sheet.freeRun in nester.ts.
+    /// stretch (u32::MAX = untouched). A mask fits nowhere in a row where its own
+    /// longest stretch (Mask::key_run) finds no room, so find_fit() skips such rows.
     free_run: Vec<u32>,
 }
 
 /// How much wider the nest gets row by row, and taller column by column, with
-/// a w x h box at (x, y): spanGrowth() in nester.ts.
+/// a w x h box at (x, y). A spot in a frame's window adds nothing; the slack
+/// beside a staggered frame does, and is better left joined to the offcut.
 fn span_growth(sheet: &Sheet, x: usize, y: usize, w: usize, h: usize) -> i64 {
     let one = |lo: &[usize], hi: &[usize], i: usize, a: usize, len: usize| -> i64 {
         let cur_hi = hi.get(i).copied().unwrap_or(0);
@@ -294,7 +314,7 @@ fn span_stamp(lo: &mut Vec<usize>, hi: &mut Vec<usize>, from: usize, to: usize, 
     }
 }
 
-/// Where the grid search put a part (RasterFit in nester.ts).
+/// Where the grid search put a part.
 #[derive(Clone, Copy)]
 pub struct Fit {
     pub sheet: usize,
@@ -323,7 +343,9 @@ pub struct NestContext {
     pub(crate) inner_w_u: f64,
     pub(crate) inner_h_u: Option<f64>,
     pub(crate) total_area: f64,
-    /// Candidate placement orders as indices into `instances` (see nester.ts).
+    /// Ids of parts left out because a coordinate of theirs is not a number.
+    pub(crate) broken: Vec<i32>,
+    /// Candidate placement orders as indices into `instances`.
     pub(crate) orders: Vec<Vec<usize>>,
     /// Instances that are mostly empty inside and the rest, both biggest first.
     pub(crate) containers: Vec<usize>,
@@ -353,21 +375,26 @@ pub struct NestContext {
 
 impl NestContext {
     /// Build the shared per-nest context; None when there is nothing to place.
-    /// Must mirror createNestContext() in nester.ts exactly.
     /// `part_rotations`: each part's own allowed orientations in degrees, by
-    /// part id (worked out on the TS side, see partOrientations in nester.ts);
-    /// a part without an entry uses the rotation steps.
+    /// part id; a part without an entry uses the rotation steps. See
+    /// with_own_rotations() to have them worked out.
     pub fn new(parts: Vec<NestPart>, opts: NestOptions, part_rotations: HashMap<i32, Vec<f64>>) -> Option<NestContext> {
+        // A part with a coordinate that is not a number cannot be placed: it
+        // is left out here and reported as a failure by finalize().
+        let sound = |p: &NestPart| {
+            p.width.is_finite() && p.height.is_finite() && p.area.is_finite() && p.rings.iter().chain(p.opens.iter()).flatten().all(|q| q.x.is_finite() && q.y.is_finite())
+        };
+        let broken: Vec<i32> = parts.iter().filter(|p| p.count > 0 && !sound(p)).map(|p| p.id).collect();
         let usable: Vec<NestPart> = parts
             .into_iter()
-            .filter(|p| p.count > 0 && (!p.rings.is_empty() || !p.opens.is_empty()))
+            .filter(|p| p.count > 0 && (!p.rings.is_empty() || !p.opens.is_empty()) && sound(p))
             .collect();
         if usable.is_empty() {
             return None;
         }
         let mut rotations = vec![0.0f64];
         if opts.rotation_step > 0.0 {
-            // Same f64 accumulation loop as the TS code.
+            // Accumulated, not multiplied: results depend on these exact values.
             let mut a = opts.rotation_step;
             while a < 360.0 - 1e-9 {
                 rotations.push(a);
@@ -402,7 +429,7 @@ impl NestContext {
         let inner_h_u = sheet_h.map(|h| (h - 2.0 * margin).max(1e-6));
 
         let mut res = opts.resolution.unwrap_or_else(|| auto_resolution(inner_w_u, min_part_dim));
-        // Cap the grid at MAX_GRID cells along the sheet (see nester.ts).
+        // Cap the grid at MAX_GRID cells along the sheet.
         res = res.max(1e-4).max(inner_w_u / MAX_GRID).max(inner_h_u.unwrap_or(0.0) / MAX_GRID);
         let scale = 1.0 / res;
 
@@ -415,8 +442,7 @@ impl NestContext {
         let pad = gap_px;
         let pad_c = pad + 1;
 
-        // Instance list, biggest first — the same stable sort as the TS side, so
-        // PassSpec order indices line up.
+        // Instance list, biggest first (a stable sort: PassSpec orders index into it).
         let mut instances: Vec<usize> = Vec::new();
         for (pi, p) in usable.iter().enumerate() {
             for _ in 0..p.count {
@@ -433,7 +459,7 @@ impl NestContext {
         });
 
         // Placement orders: plain biggest-first, plus orders that lead with
-        // mostly-empty parts so that others can nest into them (nester.ts).
+        // mostly-empty parts so that others can nest into them.
         let void_area = |p: &NestPart| (p.width * p.height - p.area).max(0.0);
         let is_container = |p: &NestPart| void_area(p) >= p.area;
         let could_nest = usable.iter().enumerate().filter(|(_, c)| is_container(c)).any(|(ci, c)| {
@@ -464,6 +490,7 @@ impl NestContext {
             inner_w_u,
             inner_h_u,
             total_area,
+            broken,
             orders,
             containers,
             fillers,
@@ -544,7 +571,7 @@ impl NestContext {
             }
         }
         // An orientation whose mask and size repeat an earlier one of the same
-        // part would find the same fit and lose the tie: drop it (see nester.ts).
+        // part would find the same fit and lose the tie: drop it.
         let id = self.parts[pi].id;
         if let Some(m) = &built {
             let dup = self.part_masks.get(&id).map_or(false, |v| v.iter().any(|&o| same_mask(&self.masks[o], m)));
@@ -587,7 +614,7 @@ const SQUARE_UP_GAIN: f64 = 0.9;
 
 /// A part's allowed orientations in degrees: the rotation steps, plus, for a
 /// part drawn askew, the angle at which its bounding box is smallest and the
-/// three quarter turns from there (partOrientations in nester.ts).
+/// three quarter turns from there.
 pub fn part_orientations(p: &NestPart, rotations: &[f64], opts: &NestOptions) -> Vec<f64> {
     if opts.exact_rotations || opts.rotation_step <= 0.0 || opts.rotation_step > 90.0 {
         return rotations.to_vec();
@@ -1094,7 +1121,7 @@ fn best_on_sheet(ctx: &mut NestContext, pi: usize, sheet: &mut Sheet, overhang: 
     sheet_best
 }
 
-/// The grid half of a placement pass (RasterEngine in nester.ts): must give
+/// The grid half of a placement pass: must give
 /// the same answers as tsRaster() there.
 impl NestContext {
     /// Start a pass with `pool` empty sheets already open.
@@ -1109,7 +1136,8 @@ impl NestContext {
     }
 
     /// The mask a placed part was placed with: (mask, offX, offY, wU, hU), or
-    /// None if the instance has no such orientation. maskOf() in nester.ts.
+    /// None if the instance has no such orientation. For putting a finished
+    /// layout back on the grid.
     pub fn mask_of(&mut self, instance: usize, theta: f64, mirror: bool) -> Option<(usize, f64, f64, f64, f64)> {
         let pi = self.instances[instance];
         let rotations = self.rotations_for(pi);
@@ -1128,7 +1156,7 @@ impl NestContext {
     }
 
     /// Mark the pixels [x0, x1) x [y0, y1) of a sheet as taken, with no
-    /// spacing around them. block() in nester.ts.
+    /// spacing around them.
     pub fn block(&mut self, sheet: usize, x0: usize, y0: usize, x1: usize, y1: usize) {
         let (pad, inner_w) = (self.pad, self.inner_w);
         let sheet = &mut self.sheets[sheet];
