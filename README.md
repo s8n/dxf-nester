@@ -242,6 +242,10 @@ makes the current results the new baseline. To try a placement idea, change the 
 rebuild, and run the benchmark against the saved baseline before adopting it. The
 academic instances also show their density next to the best published one.
 
+[`EXPERIMENTS.md`](EXPERIMENTS.md) records what has been tried so far, adopted or not,
+with the figures, and the papers read: look there before trying an idea, and add to it
+afterwards.
+
 The third-party drawings are not committed: `bench/manifest.json` names each source
 repository, the exact commit, its licence and the files used, and `bench/fetch.mjs`
 downloads just those files. Several sources state no licence, so treat everything

@@ -1,0 +1,195 @@
+# What has been tried
+
+A record of ideas for better or faster nesting that have been tested against the
+benchmark, whether or not they were adopted, and of the papers read along the way. Its
+purpose is to stop the same idea being tried twice. Add to it whenever something is
+measured, including when the answer is no.
+
+How to read the figures: "stock" is the benchmark's *stock consumed* (sheets minus
+reusable leftover, or strip length; see the README), lower is better, compared as a
+geometric mean over jobs. Unless it says otherwise a comparison is at the app's
+default of 200 extra layouts. Results are deterministic, so a difference in stock is
+real; times are rough, most were taken with other work on the machine. "Academic" is
+the 16 ESICUP strip instances, "real" the 23 jobs on fixed sheets from open-hardware
+projects and the repository's fixtures.
+
+## Adopted
+
+| What | Effect | Where |
+|---|---|---|
+| Grid search skips rows where a part's widest stretch has no room, jumps along a row to where it has, and moves past the whole occupied stretch on a collision | Same nests; plain benchmark 7.2 s → 1.6 s (academic), 51.7 s → 12.3 s (real) | `a510ad5..ded3ae9`, `nest.rs` `find_fit` |
+| "Keep improving": first quarter random reorderings, then hill climbing from the best order (swap two parts, or move one), and 200 layouts by default | −2.2 % stock academic (14 better, 0 worse), −0.8 % real (10 better, 3 worse), against 100 random layouts, in less time | `ded3ae9`, `driver.rs` `plan_improve` |
+| Tidy step: small parts moved out of the offcuts of the chosen layout, and from later sheets into scrap space on earlier ones | LifeTrac −1.4 %, Fisher −1.7 %, iTopie −1.9 %, none worse; under 0.4 s on the largest job | `853a9a9`, `driver.rs` `tidy_small_parts` |
+| The whole pipeline in Rust, the TypeScript engine removed | Same nests; passes about 2× faster; plain benchmark 11.5 s → 8.3 s | `9a167eb`, `772d2cf` |
+| Own sine and cosine (fdlibm's) | Nests identical on every platform; values are V8's, so nothing moved | `9a167eb`, `trig.rs` |
+| An outline counts as a hole of another only if most of its corners lie in it | Bug fix: parts could be slid into a solid outline that touched another outline of the same part | `13f3dcf`, `compact.rs` `build_shape` |
+| A squared-up orientation for parts drawn askew | 8 to 40 % less stock on such jobs, nothing else changed | `fe680a5` |
+
+## Tried and not adopted
+
+Each entry says what was measured and, where the code survives, where to find it.
+
+### Order search
+
+- **Hill climbing for the whole search**, or in alternate batches, instead of only
+  after the first quarter. Mixed: at 100 layouts 10 better / 5 worse academic and
+  9 / 8 real for the whole search; alternate batches 11 / 3 and 9 / 4 with real stock
+  0.5 % worse. The first-quarter-random version was the only one with few losers.
+- **Occasional large shuffles while climbing** (Burke et al.'s "N Opt": every tenth
+  layout swaps up to half the parts). Noise: 4 better, 7 worse, each by a percent or
+  two.
+- **A longest-first starting order** next to biggest-first (Burke et al. sort by
+  length as well as area). No job changed.
+- **An extra order treating parts within 5 % in area as equal.** Two jobs better, two
+  worse, 25 % more time. (`fe680a5`)
+- **Jostling** (Dowsland et al. 1998): repack from the opposite corner in the order
+  the parts lie in the previous layout, back and forth, as one layout in eight. Worse:
+  0 better, 5 worse academic. A chain of 20 jostle passes was almost always longer
+  than the layout it started from (shapes0: 68.5 at the start, then mostly 70 to 75).
+  The paper compared it with random orders; here the search starts from biggest-first
+  and climbs. It needed a pass that packs from the far corner (the sheet turned half
+  a turn), which was built and removed again.
+
+### Where a part goes
+
+- **Choosing the orientation with the lowest top edge** instead of the lowest origin
+  (the rule in the bottom-left-fill papers). 7 better, 7 worse on real jobs, academic
+  unchanged.
+- **A second candidate position per orientation** (leftmost-lowest next to
+  lowest-left), chosen by contact. Worse: no job better, 11 worse by up to 13 %; a
+  part against the left edge touches a lot of wall, so the contact score builds towers
+  there. (`fe680a5`)
+- **A pairing term as a tie-break behind contact.** No effect: one job of 31 changed.
+  (`fe680a5`)
+- **Not dealing small parts to a target sheet** when a pass deals parts across sheets
+  (they go first-fit instead). LifeTrac −2.0 %, Fisher +0.4 %, and the largest job
+  three times slower (194 s against 59 s). The tidy step fixes the same layouts
+  without the cost.
+- **Pairwise clustering** (Elkeran 2013): find pairs of parts that interlock, nest
+  each pair as one part. Built in full (coarse-grid search for the position, refined
+  on the nesting grid, closed up on the exact outlines), compared as "nest with pairs"
+  against "nest singly":
+  - pairs judged by convex-hull fill: 7 jobs form pairs; 2 better (jakobs2 −2.8 %,
+    swim −1.8 %), 3 worse, 2 unchanged;
+  - pairs judged by bounding-box fill: 17 jobs form pairs; 6 better, 9 worse; no real
+    job gains;
+  - made-up jobs with 20 to 30 identical L-brackets, triangles and U-channels: within
+    1.5 % either way, triangles 17 % worse at spacing 0.
+
+  Even with both tried and the better kept, about 1 % on the academic jobs that form
+  pairs, for a doubled first nest. The touching-perimeter rule already finds these
+  fits: on 24 L-brackets pairing changes nothing.
+
+- **Placing big parts for the offcut** (the gap the README admits to): on fixed
+  sheets, a part of at least 10 % of a sheet goes to whichever candidate position
+  (lowest fit, a fit inside the used box, a stacked fit, per orientation) leaves the
+  sheet the highest leftover score; the pass's usual rule decides only between
+  candidates within 0.002 of each other. As two extra first passes and half of the
+  random improvement orders; dealing passes never use it.
+  - First nest: stock 2 better, 2 worse, 19 unchanged; the engine's own leftover score
+    5 better, 0 worse. The two "worse" jobs have a clearly larger largest offcut
+    (jpl-rover 0.19 → 0.35 of a sheet, case-skewed 0.37 → 0.55) and less leftover in
+    total: the benchmark counts area, the engine ranks by share^1.5.
+  - 200 layouts: stock 3 better (skylark-kit −1.0 %, skylark-roof −1.4 %, voron0
+    −0.8 %), 0 worse, 20 unchanged. A control that changed the same half of the random
+    orders in another way moved the two Skylark jobs by as much (and made four jobs
+    worse), so part of that is the search landing elsewhere, not the rule.
+  - Cost: a first nest +16 %, a 200-layout run +37 % on fixed-sheet jobs, up to 3× on
+    small ones (every climbing layout pays for scoring candidates).
+  - Variants that were worse: a threshold of 3 % of a sheet; a strict tie (tiny
+    leftover gains overrode contact and LifeTrac's score fell); scoring candidates by
+    area instead of score, or letting dealing passes use the rule (case-x3 went from 3
+    sheets to 4).
+  - The drawings show the rule doing what it should (panels stood up as columns,
+    one full-height offcut) and its short sight (a plate turned for a gain of 0.003
+    that cost a strip later parts could have used).
+
+  Not adopted as it stands: the gain is small and partly luck, the cost is not. Worth
+  returning to only with cheaper scoring (fewer pieces, or a coarser leftover grid) and
+  after deciding whether the benchmark should count leftover the way the engine ranks
+  it. Branch `idea/offcut-aware-placement`, `650ab38`.
+
+### After the search
+
+- **Emptying the least-filled sheet**: moving all its parts into free space on the
+  other sheets, with a fallback that re-nests a receiving sheet around a part that
+  does not fit. 0 better, 0 worse, 39 unchanged, and 1 to 6 s more in finalizing. The
+  sheet count is set by a few large parts (Voron's panels fit two to a sheet, iTopie's
+  plates three), not by free area; on `case-x3`, `fancase` and `risha` any two sheets
+  hold more than one sheet's worth; where parts could move (Fisher, 21 of 23) the
+  leftover got worse. Branch `idea/empty-last-sheet`, `280758b`.
+
+### Speed
+
+- **Searching on a coarser grid, finishing on the fine one**: the extra layouts on a
+  grid half as fine, the best four re-run at full resolution. Worse at equal layouts
+  (+1.2 % stock, 6 better / 17 worse, 43 % of the time) and at equal time (400 coarse
+  layouts: +1.6 %, 10 / 21). A plain search with 90 layouts beats both in a third of
+  the time. Two reasons: a pass on the coarser grid is only about 2× faster, since
+  exact positioning, compaction and scoring do not get cheaper; and the coarse grid
+  ranks hill-climbing moves poorly (rank correlation with the fine grid 0.79 at the
+  median, near zero on skylark-kit, skylark-roof and iTopie). Branch
+  `idea/coarse-search`, `e3418b5`, with the measuring script `bench/coarse.ts`.
+
+## Not tried
+
+- **Overlap minimisation** (the method behind the best published densities: let parts
+  overlap in a strip that is too short, then move them apart under guided local
+  search). The papers report minutes per instance (Sato et al.: about 480 s to match
+  the best results; sparrow: 20 minutes). It would be a slow mode next to the fast
+  one, not an improvement to it. Not started.
+- **Several strip widths in Auto mode**, keeping the smallest bounding area. The
+  benchmark has no Auto-mode job, so there is nothing to measure it with yet.
+- **Multi-core nesting inside the crate** (`nest_parallel` on standard threads, a
+  native benchmark runner). Deferred; a job is nested on one core, the app spreads
+  passes over workers.
+- **Dynamic choice of the next part** (TOPOS and its revision by Bennell & Song: at
+  each step pick the part and position that score best, instead of following an
+  order), and **beam search** or a **genetic algorithm** over the order (Bennell &
+  Song; Mundim et al.). The papers run thousands of layouts per job; at 200 they are
+  not expected to beat hill climbing, but this has not been measured.
+
+## Lessons for the next experiment
+
+- **Check validity before believing a number.** A layout denser than the best
+  published one is a bug: shapes1 once showed 79.8 % against a published 76.7 %,
+  because pair members were being taken for holes and parts overlapped. An overlap
+  check by area (fill both outlines on a fine grid, count cells in both) is more
+  reliable than testing corners, which misreads parts that touch along an edge.
+- **Take a reference run first**, on the unchanged code at the same settings, and
+  compare stock job by job. `npm run bench -- --improve 200 --parallel N`.
+- **At spacing 0 the ranking prefers shared cut line to leftover**, so "stock" on
+  those real jobs can get worse while the layout the user asked for gets better.
+- **The benchmark's "stock" and the engine's ranking are not the same measure.** Stock
+  subtracts the leftover's area (weighted for narrowness); the engine ranks layouts by
+  each piece's share of a sheet to the power 1.5, so one big offcut beats two that add
+  up to more. A change that does what the engine is asked to do can show as "worse"
+  in stock. Report both when a change is about offcuts.
+- **Look at the drawings** (`npm run bench:show`) when a job moves, in either
+  direction.
+- A constructive nester with a few hundred layouts sits 3 to 15 points of density
+  below the best published results on the academic instances. Nothing tried here
+  closes that, and the literature says it will not close without letting parts
+  overlap during the search.
+
+## Papers
+
+What was read, how closely, and whether it is worth going back to. "Used" means the
+code follows it; those two are also listed at the end of the README.
+
+| Paper | Read | Verdict |
+|---|---|---|
+| Burke, Hellier, Kendall, Whitwell (2006). *A new bottom-left-fill heuristic algorithm for the two-dimensional irregular packing problem.* Oper. Res. 54(3). doi:10.1287/opre.1060.0293 | The algorithm summary and local search sections | **Used**: hill climbing over the order. Its other ideas (N Opt, a length-sorted start, lowest-top orientation) were tested and gave nothing. Tabu search (move to the best of five neighbours even when worse) is untested. Nothing more to get from it. |
+| Chehrazad, Roose, Wauters (2021). *A fast and scalable bottom-left-fill algorithm ... using a semi-discrete representation.* arXiv:2103.08739 | Placement, rotation and comparison sections | **Used**: the idea of testing against stretches of cells, and resuming a copy where the last went. Its own numbers (a pass in a millisecond or two) show what a pass can cost; worth rereading if pass time matters again. |
+| Gardeyn, Vanden Berghe, Wauters (2025). *An open-source heuristic to reboot 2D nesting research* (sparrow). arXiv:2509.13329 | In full | The state of the art, with source code in Rust. The reference for an overlap-minimisation mode, should one be built. Also the clearest statement of why construction heuristics trail: small changes early in an order have unpredictable effects. |
+| Gardeyn, Vanden Berghe, Wauters (2025). *Decoupling geometry from optimization in 2D irregular cutting and packing problems* (jagua-rs). arXiv:2508.08341 | Not read beyond the abstract | sparrow's collision engine. Read together with sparrow if that route is taken. |
+| Umetani, Murakami (2022). *Coordinate descent heuristics for the irregular strip packing problem of rasterized shapes.* arXiv:2104.04525 | Formulation and method sections | Overlap minimisation on a pixel grid, the closest of that family to this engine's representation. Time limits of 1200 s and up. Relevant only for a slow mode. |
+| Sato, Martins, Gomes, Tsuzuki (2019). *Raster penetration map applied to the irregular packing problem.* EJOR 279. doi:10.1016/j.ejor.2019.06.008 | The penetration map and the performance discussion | The same family: penetration depths precomputed per pair of parts on a grid. About 480 s per instance. Relevant only for a slow mode; with Umetani & Murakami the one to read for a raster version. |
+| Elkeran (2013). *A new approach for sheet nesting problem using guided cuckoo search and pairwise clustering.* EJOR 231. doi:10.1016/j.ejor.2013.06.020 | The clustering section and the results summary | Pairwise clustering was tested and not adopted (above). The rest is overlap minimisation again. No need to return to the clustering part. |
+| Dowsland, Dowsland, Bennell (1998). *Jostling for position: local improvement for irregular cutting patterns.* JORS 49. doi:10.1057/palgrave.jors.2600563 | Method and conclusions | Jostling was tested and not adopted (above). Done with. |
+| Bennell, Song (2010). *A beam search implementation for the irregular shape packing problem.* J. Heuristics 16. doi:10.1007/s10732-008-9095-x | The revised TOPOS section | Untested here. Its placement criteria (strip length, overlap of bounding rectangles, rectangle enclosure, each in an "incentive" and a "balance" form) are the place to start if dynamic choice of the next part is ever tried. |
+| Kierkosz, Łuczak (2019). *A one-pass heuristic for nesting problems.* Oper. Res. Decis. 29(1). doi:10.5277/ord190103 | The algorithm and the fitting functions | Chooses the next part and position by how little feasible placement area for the remaining parts it destroys. Interesting as a scoring idea; costly on a grid (a full fit map per remaining part per candidate). Untested. |
+| Mundim, Andretta, de Queiroz (2017). *A biased random key genetic algorithm for open dimension nesting problems using no-fit raster.* Expert Syst. Appl. 81. doi:10.1016/j.eswa.2017.03.059 | Skimmed: outline and the heuristics' description | A genetic algorithm over the order with bottom-left on a raster, and a "bottom-left rectangle" rule for nests with two open dimensions (pick the point that keeps the enclosing rectangle smallest), which is what the fill passes do in Auto mode. Low priority. |
+| Liu, Fu, Zhou, Mao, Fu (2026). *MergeDJD: a fast constructive algorithm with piece merging for the two-dimensional irregular bin packing problem.* arXiv:2603.00484 | Not read | Found in the search, title only. Bin packing (fixed sheets) with piece merging, so possibly relevant to multi-sheet jobs; given how clustering fared, expectations are low. |
+| Andrade, Birgin, Morabito (2013). *Two-stage two-dimensional guillotine cutting stock problems with usable leftover.* | Not read | Found in the search. Rectangles and guillotine cuts; of interest only for how usable leftover is defined. |
+| Abeysooriya, Bennell, Martinez-Sykora (2018). *Jostle heuristics for the 2D-irregular shapes bin packing problems with free rotation.* Int. J. Prod. Econ. | Not obtained | Jostling on several bins with hole filling. After the jostle result above, not worth fetching. |

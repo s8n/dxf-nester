@@ -5,3 +5,4 @@ nest-core/target/
 bench/data/
 bench/out/
 papers/
+.claude/worktrees/
