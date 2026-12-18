@@ -163,8 +163,25 @@ export interface PassResult {
  * of PassSpecs against it, so runPassSpec(ctx, spec) yields the same result on
  * every thread and passes can be compared purely by spec order.
  */
+/**
+ * Switches for placement ideas that are being evaluated against the benchmark
+ * (bench/run.ts). Off by default; one that proves itself becomes the normal
+ * behaviour and loses its switch. Only the TypeScript engine reads them.
+ */
+export interface Experiments {
+  /** Also consider each orientation's leftmost-lowest position, not only its lowest-left one. */
+  secondCandidate?: boolean
+  /** Among positions with nearly the same contact, prefer the one that pairs up best with a copy of the same part. */
+  pairing?: boolean
+  /** Add the angle that makes a part's bounding box smallest to its allowed orientations. */
+  minBoxAngle?: boolean
+  /** Also try an order that treats parts of nearly the same area as equal. */
+  similarAreaOrder?: boolean
+}
+
 export interface NestContext {
   opts: NestOptions
+  experiments: Experiments
   rotations: number[]
   mirrors: boolean[]
   margin: number
@@ -199,7 +216,7 @@ export interface NestContext {
 }
 
 /** Build the shared per-nest context; null when there is nothing to place. */
-export function createNestContext(parts: NestPart[], opts: NestOptions): NestContext | null {
+export function createNestContext(parts: NestPart[], opts: NestOptions, experiments: Experiments = {}): NestContext | null {
   const usable = parts.filter((p) => p.count > 0 && (p.rings.length > 0 || p.opens.length > 0))
   if (usable.length === 0) return null
   const rotations: number[] = [0]
@@ -275,6 +292,7 @@ export function createNestContext(parts: NestPart[], opts: NestOptions): NestCon
 
   return {
     opts,
+    experiments,
     rotations,
     mirrors,
     margin,
@@ -771,8 +789,8 @@ function sheetStockArea(ctx: NestContext, sheets: SheetInfo[]): number {
 
 /** Sequential driver: plan, run every pass in order, keep the best, finalize.
  * The app runs the same stages on a worker pool instead (see nest/worker.ts). */
-export function nest(parts: NestPart[], opts: NestOptions, onProgress?: ProgressFn): NestResult {
-  const ctx = createNestContext(parts, opts)
+export function nest(parts: NestPart[], opts: NestOptions, onProgress?: ProgressFn, experiments: Experiments = {}): NestResult {
+  const ctx = createNestContext(parts, opts, experiments)
   if (!ctx) {
     return { placements: [], sheets: [], sheetW: 0, sheetH: null, resolution: 1, utilization: 0, failures: [] }
   }

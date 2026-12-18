@@ -10,7 +10,7 @@ import { parseDxf } from '../src/dxf/parse'
 import type { Entity } from '../src/dxf/types'
 import { polygonArea } from '../src/geom'
 import type { Pt } from '../src/geom'
-import type { NestOptions, NestPart } from '../src/nest/nester'
+import type { NestOptions, NestPart, NestResult } from '../src/nest/nester'
 import { buildParts, resetPartIds } from '../src/parts'
 import type { GroupingMode } from '../src/parts'
 
@@ -50,10 +50,14 @@ export interface Job {
   gap?: number
   rotationStep?: number
   note?: string
+  /** Published densities (percent) to measure a strip job against, and which entry of
+   * manifest.references they are from. */
+  reference?: { from: string; best: number; previousBest?: number; packingsolver?: number }
 }
 
 export interface Manifest {
   sources: Record<string, Source>
+  references?: Record<string, { what: string; repo?: string; commit?: string; path?: string; license?: string }>
   jobs: Job[]
 }
 
@@ -185,5 +189,44 @@ export function parseEsicup(xml: string): EsicupInstance {
     stripWidth: Math.max(...ys) - Math.min(...ys),
     rotationStep: angles.has(90) ? 90 : angles.has(180) ? 180 : 0,
     pieces: lot.map((p) => ({ id: p.id, quantity: p.quantity, ring: polygons.get(p.polygon)! })),
+  }
+}
+
+export interface Measured {
+  pieces: number
+  placed: number
+  sheets: number
+  /** Used length of a strip; null for fixed sheets. */
+  length: number | null
+  /**
+   * Stock consumed, as an absolute figure that does not jump when a job spills
+   * onto one more sheet. Fixed sheets: every sheet but the emptiest counts
+   * whole and the emptiest counts as the share of it inside the bounding box
+   * of its parts (what is left over is a usable offcut), so 8.15 means eight
+   * sheets and a bit. A strip: its used length.
+   */
+  consumed: number
+  /** The same unit with no waste at all: part area in sheets, or part area over strip width. */
+  ideal: number
+  /** Share of the consumed stock covered by parts (a strip counts up to its used length). */
+  utilization: number
+}
+
+export function measure(loaded: LoadedJob, res: NestResult): Measured {
+  const areaOf = new Map(loaded.parts.map((p) => [p.id, p.area]))
+  const placedArea = res.placements.reduce((s, pl) => s + areaOf.get(pl.partId)!, 0)
+  const strip = res.sheetH == null
+  const length = strip ? Math.max(0, ...res.sheets.map((s) => s.usedH)) : null
+  const emptiest = Math.min(1, ...res.sheets.map((s) => (s.usedW * s.usedH) / (res.sheetW * (res.sheetH ?? 1))))
+  return {
+    pieces: loaded.parts.reduce((s, p) => s + p.count, 0),
+    placed: res.placements.length,
+    sheets: res.sheets.length,
+    length,
+    consumed: strip ? length! : Math.max(0, res.sheets.length - 1) + emptiest,
+    ideal: strip ? placedArea / res.sheetW : placedArea / (res.sheetW * res.sheetH!),
+    // For a strip the nester's own figure is against its bounding box; the
+    // benchmark convention is parts over (strip width x used length).
+    utilization: strip ? placedArea / (res.sheetW * length!) : res.utilization,
   }
 }

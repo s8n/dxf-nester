@@ -79,7 +79,13 @@
       "format": "esicup",
       "files": [
         "2d_irregular/albano/albano.xml"
-      ]
+      ],
+      "reference": {
+        "from": "sparrow-paper",
+        "best": 89.82,
+        "previousBest": 89.58,
+        "packingsolver": 84.95
+      }
     },
     {
       "id": "esicup-blaz",
@@ -89,7 +95,11 @@
       "format": "esicup",
       "files": [
         "2d_irregular/blaz/blaz.xml"
-      ]
+      ],
+      "reference": {
+        "from": "sparrow-records",
+        "best": 86.23
+      }
     },
     {
       "id": "esicup-dagli",
@@ -99,7 +109,13 @@
       "format": "esicup",
       "files": [
         "2d_irregular/dagli/dagli.xml"
-      ]
+      ],
+      "reference": {
+        "from": "sparrow-paper",
+        "best": 90.17,
+        "previousBest": 89.51,
+        "packingsolver": 84.17
+      }
     },
     {
       "id": "esicup-dighe1",
@@ -109,7 +125,11 @@
       "format": "esicup",
       "files": [
         "2d_irregular/dighe/dighe1.xml"
-      ]
+      ],
+      "reference": {
+        "from": "exact",
+        "best": 100
+      }
     },
     {
       "id": "esicup-dighe2",
@@ -119,7 +139,11 @@
       "format": "esicup",
       "files": [
         "2d_irregular/dighe/dighe2.xml"
-      ]
+      ],
+      "reference": {
+        "from": "exact",
+        "best": 100
+      }
     },
     {
       "id": "esicup-fu",
@@ -129,7 +153,13 @@
       "format": "esicup",
       "files": [
         "2d_irregular/fu/fu.xml"
-      ]
+      ],
+      "reference": {
+        "from": "sparrow-paper",
+        "best": 92.41,
+        "previousBest": 92.41,
+        "packingsolver": 90.39
+      }
     },
     {
       "id": "esicup-han",
@@ -149,7 +179,13 @@
       "format": "esicup",
       "files": [
         "2d_irregular/jakobs/jakobs1.xml"
-      ]
+      ],
+      "reference": {
+        "from": "sparrow-paper",
+        "best": 89.26,
+        "previousBest": 89.09,
+        "packingsolver": 81.67
+      }
     },
     {
       "id": "esicup-jakobs2",
@@ -159,7 +195,13 @@
       "format": "esicup",
       "files": [
         "2d_irregular/jakobs/jakobs2.xml"
-      ]
+      ],
+      "reference": {
+        "from": "sparrow-paper",
+        "best": 87.73,
+        "previousBest": 87.73,
+        "packingsolver": 80.42
+      }
     },
     {
       "id": "esicup-mao",
@@ -169,7 +211,13 @@
       "format": "esicup",
       "files": [
         "2d_irregular/mao/mao.xml"
-      ]
+      ],
+      "reference": {
+        "from": "sparrow-paper",
+        "best": 86.87,
+        "previousBest": 86.05,
+        "packingsolver": 75.94
+      }
     },
     {
       "id": "esicup-marques",
@@ -179,7 +227,13 @@
       "format": "esicup",
       "files": [
         "2d_irregular/marques/marques.xml"
-      ]
+      ],
+      "reference": {
+        "from": "sparrow-paper",
+        "best": 92.02,
+        "previousBest": 91.02,
+        "packingsolver": 85.48
+      }
     },
     {
       "id": "esicup-shapes0",
@@ -189,7 +243,13 @@
       "format": "esicup",
       "files": [
         "2d_irregular/shapes/shapes0.xml"
-      ]
+      ],
+      "reference": {
+        "from": "sparrow-paper",
+        "best": 69.98,
+        "previousBest": 68.79,
+        "packingsolver": 66.5
+      }
     },
     {
       "id": "esicup-shapes1",
@@ -199,7 +259,13 @@
       "format": "esicup",
       "files": [
         "2d_irregular/shapes/shapes1.xml"
-      ]
+      ],
+      "reference": {
+        "from": "sparrow-paper",
+        "best": 76.73,
+        "previousBest": 76.73,
+        "packingsolver": 72.55
+      }
     },
     {
       "id": "esicup-shirts",
@@ -209,7 +275,13 @@
       "format": "esicup",
       "files": [
         "2d_irregular/shirts/shirts.xml"
-      ]
+      ],
+      "reference": {
+        "from": "sparrow-paper",
+        "best": 90.92,
+        "previousBest": 88.96,
+        "packingsolver": 85.99
+      }
     },
     {
       "id": "esicup-swim",
@@ -219,7 +291,13 @@
       "format": "esicup",
       "files": [
         "2d_irregular/swim/swim.xml"
-      ]
+      ],
+      "reference": {
+        "from": "sparrow-paper",
+        "best": 79.83,
+        "previousBest": 75.94,
+        "packingsolver": 71.44
+      }
     },
     {
       "id": "esicup-trousers",
@@ -229,7 +307,13 @@
       "format": "esicup",
       "files": [
         "2d_irregular/trousers/trousers.xml"
-      ]
+      ],
+      "reference": {
+        "from": "sparrow-paper",
+        "best": 92.62,
+        "previousBest": 91.06,
+        "packingsolver": 89.3
+      }
     },
     {
       "id": "voron0-panels",
@@ -479,5 +563,20 @@
       },
       "gap": 2
     }
-  ]
+  ],
+  "references": {
+    "sparrow-paper": {
+      "what": "Gardeyn, Vanden Berghe, Wauters: An open-source heuristic to reboot 2D nesting research, arXiv:2509.13329v1. 'best' is Table 3 (the best density sparrow produced, 20-minute runs), 'previousBest' the best published before it (same table), 'packingsolver' the PS column of Table 2: one deterministic run of the open-source PackingSolver (Fontan 2023) under the same 20-minute limit. Density is piece area over strip width times used length, in percent. All of these are long searches; they are a ceiling to measure against, not a like-for-like competitor for a sub-second nest."
+    },
+    "sparrow-records": {
+      "what": "Density of the record solution drawing in the sparrow repository, for an instance the paper's tables do not list.",
+      "repo": "https://github.com/JeroenGar/sparrow",
+      "commit": "6186a79ecc33ba74a4b559b74eb68910c830e073",
+      "path": "data/records",
+      "license": "MIT"
+    },
+    "exact": {
+      "what": "A perfect fit exists by construction: the pieces are a cut-up rectangle of exactly the strip's width."
+    }
+  }
 }

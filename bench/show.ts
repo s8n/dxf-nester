@@ -11,7 +11,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { nest } from '../src/nest/nester'
 import type { NestPart, NestResult } from '../src/nest/nester'
-import { BENCH_DIR, jobAvailable, loadJob, readManifest } from './lib'
+import { BENCH_DIR, jobAvailable, loadJob, measure, readManifest } from './lib'
 import type { LoadedJob } from './lib'
 
 export interface JobReport {
@@ -109,18 +109,11 @@ for (const job of manifest.jobs) {
   }
   const loaded = loadJob(job)
   const pieces = loaded.parts.reduce((s, p) => s + p.count, 0)
-  const area = loaded.parts.reduce((s, p) => s + p.area * p.count, 0)
   const t0 = performance.now()
   const res = nest(loaded.parts, loaded.opts)
   const seconds = (performance.now() - t0) / 1000
   const strip = res.sheetH == null
-  const length = strip ? Math.max(...res.sheets.map((s) => s.usedH)) : null
-  // For a strip, the nester's own figure is against its bounding box; the
-  // benchmark convention is parts over (strip width x used length).
-  const placedArea = res.placements.reduce((s, pl) => s + loaded.parts.find((p) => p.id === pl.partId)!.area, 0)
-  const utilization = strip ? placedArea / (res.sheetW * length!) : res.utilization
-  const emptiest = Math.min(...res.sheets.map((s) => (s.usedW * s.usedH) / (res.sheetW * (res.sheetH ?? 1))))
-  const consumed = strip ? length! : res.sheets.length - 1 + Math.min(1, emptiest)
+  const { length, consumed, ideal, utilization } = measure(loaded, res)
   const report: JobReport = {
     id: job.id,
     title: job.title,
@@ -137,7 +130,7 @@ for (const job of manifest.jobs) {
     utilization,
     length,
     consumed,
-    ideal: strip ? placedArea / res.sheetW : placedArea / (res.sheetW * res.sheetH!),
+    ideal,
     seconds,
     warnings: loaded.warnings,
     svg: draw(loaded, res),
@@ -147,7 +140,7 @@ for (const job of manifest.jobs) {
     `${job.id}: ${report.placed}/${pieces} placed, ` +
       (strip ? `length ${length!.toFixed(2)} (no waste: ${report.ideal.toFixed(2)}), ` : `${report.sheets} sheet(s), ${consumed.toFixed(2)} consumed (no waste: ${report.ideal.toFixed(2)}), `) +
       `${(utilization * 100).toFixed(1)} % used, ${seconds.toFixed(1)} s` +
-      (area > 0 && report.placed < pieces ? '  << NOT ALL PLACED' : '')
+      (report.placed < pieces ? '  << NOT ALL PLACED' : '')
   )
 }
 const outDir = join(BENCH_DIR, 'out')
