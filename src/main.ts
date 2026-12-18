@@ -574,6 +574,8 @@ async function keepImproving(
 
   let tried = 0
   let improved = 0
+  // What the search started from, to say afterwards what it gained.
+  const before = { sheets: best.sheets.length, placed: best.placements.length, area: best.usedArea }
   let next = 0
   // Workers left mid-pass when time runs out cannot be reused.
   let busy = false
@@ -614,7 +616,14 @@ async function keepImproving(
   if (state.pool !== pool) return // cancelled outright, or the parts were replaced
   stopPool(!busy)
   if (state.result && state.parts === parts) {
-    showStats(state.result, performance.now() - t0, { tried, improved, seconds: (performance.now() - started) / 1000 })
+    showStats(state.result, performance.now() - t0, {
+      tried,
+      improved,
+      seconds: (performance.now() - started) / 1000,
+      sheetsSaved: before.sheets - best.sheets.length,
+      morePlaced: best.placements.length - before.placed,
+      smaller: before.area > 0 ? 1 - best.usedArea / before.area : 0,
+    })
   }
 }
 
@@ -727,7 +736,9 @@ function reportProblems(result: NestResult, askedResolution: number | null): voi
 function showStats(
   r: NestResult,
   elapsedMs: number,
-  search?: { tried: number; improved: number; seconds: number }
+  /** What the keep-improving search did: layouts tried, how many times one beat
+   * the best so far, and what that added up to against the first result. */
+  search?: { tried: number; improved: number; seconds: number; sheetsSaved: number; morePlaced: number; smaller: number }
 ): void {
   const rows: [string, string][] = []
   const placed = r.placements.length
@@ -742,8 +753,15 @@ function showStats(
   rows.push(['Resolution', `${r.resolution.toFixed(3)} u/px`])
   rows.push(['Nest time', elapsedMs < 9500 ? `${(elapsedMs / 1000).toFixed(2)} s` : `${(elapsedMs / 1000).toFixed(1)} s`])
   if (search) {
-    const found = search.improved === 0 ? 'nothing better' : `improved ${search.improved}×`
-    rows.push(['Extra search', `${search.tried} layouts in ${search.seconds.toFixed(1)} s, ${found}`])
+    rows.push(['Extra search', `${search.tried} layouts in ${search.seconds.toFixed(1)} s`])
+    // "Material used" counts whole sheets, so it only moves when a sheet is
+    // saved. Most gains are a tighter nest on the same sheets: say that here.
+    const gains: string[] = []
+    if (search.morePlaced > 0) gains.push(`${search.morePlaced} more part${search.morePlaced === 1 ? '' : 's'} placed`)
+    if (search.sheetsSaved > 0) gains.push(`${search.sheetsSaved} sheet${search.sheetsSaved === 1 ? '' : 's'} saved`)
+    else if (search.smaller > 0.0005) gains.push(`nest ${(search.smaller * 100).toFixed(1)} % smaller`)
+    const times = `${search.improved} better layout${search.improved === 1 ? '' : 's'} found`
+    rows.push(['Gain', search.improved === 0 ? 'none: the first nest was the best found' : `${gains.join(', ') || 'marginally tighter'} (${times})`])
   }
   if (state.engine) rows.push(['Engine', state.engine === 'wasm' ? 'Rust / WASM' : 'TypeScript'])
   els.stats.innerHTML = ''
