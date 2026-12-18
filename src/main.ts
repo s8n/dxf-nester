@@ -50,7 +50,7 @@ const els = {
   sheetH: $<HTMLInputElement>('opt-sheet-h'),
   margin: $<HTMLInputElement>('opt-margin'),
   resolution: $<HTMLInputElement>('opt-resolution'),
-  improve: $<HTMLInputElement>('opt-improve'),
+  attempts: $<HTMLInputElement>('opt-attempts'),
   joinTol: $<HTMLInputElement>('opt-join-tol'),
   curveTol: $<HTMLInputElement>('opt-curve-tol'),
   mergeTol: $<HTMLInputElement>('opt-merge-tol'),
@@ -104,7 +104,7 @@ const settingControls: Record<string, HTMLInputElement | HTMLSelectElement> = {
   sheetH: els.sheetH,
   margin: els.margin,
   resolution: els.resolution,
-  improve: els.improve,
+  attempts: els.attempts,
   joinTol: els.joinTol,
   curveTol: els.curveTol,
   mergeTol: els.mergeTol,
@@ -512,14 +512,14 @@ async function orchestrateNest(
     // Compacting a big nest takes a moment: do it off the main thread.
     const result = await finalizeOnWorker(pool[0], ctx, best)
     if (state.pool !== pool) return
-    const budgetMs = Math.max(0, num(els.improve, 5)) * 1000
-    if (budgetMs <= 0 || ctx.instances.length < 2) {
+    const attempts = Math.round(Math.max(0, num(els.attempts, 100)))
+    if (attempts <= 0 || ctx.instances.length < 2) {
       finishNest(result, performance.now() - t0, ctx.opts.resolution)
       return
     }
     showResult(result, performance.now() - t0, true)
     reportProblems(result, ctx.opts.resolution)
-    await keepImproving(ctx, best, pool, growPool, t0, budgetMs, seq)
+    await keepImproving(ctx, best, pool, growPool, t0, attempts, seq)
   } catch (err) {
     if (state.pool !== pool) return
     message(`Nesting failed: ${err instanceof Error ? err.message : String(err)}`, 'error')
@@ -528,60 +528,53 @@ async function orchestrateNest(
 }
 
 /**
- * The result is on screen; keep looking for a better one until the time is up
- * or the user stops it. Batches of loosened orders (planImprove) go to the
- * pool; every improvement is finalized and shown straight away. Nothing found
- * here can make the result worse.
+ * The result is on screen; keep looking for a better one for a set number of
+ * layouts, or until the user stops it. Batches of loosened orders
+ * (planImprove) go to the pool; every improvement is finalized and shown
+ * straight away. Nothing found here can make the result worse. A count, not a
+ * time: the same job then gives the same result on any machine.
  */
+/** Layouts per batch. Fixed, not the worker count: each batch is planned from
+ * the best result so far, so its size is part of what makes a run reproducible. */
+const IMPROVE_BATCH = 8
+
 async function keepImproving(
   ctx: NestContext,
   best: PassResult,
   pool: Worker[],
   growPool: (specs: number) => void,
   t0: number,
-  budgetMs: number,
+  attempts: number,
   seq: number
 ): Promise<void> {
   const parts = state.parts
   const started = performance.now()
-  const deadline = started + budgetMs
   growPool(maxWorkers())
-  // Two ways to end: the time runs out, or the user clicks Stop. When time
-  // runs out no new batch starts, and the one in flight gets a short grace
-  // period to finish, so its work counts and the workers stay reusable. Stop,
-  // or the end of the grace period, abandons it.
+  // Two ways to end: every layout has been tried, or the user clicks Stop,
+  // which abandons the batch in flight.
   let stopped = false
-  let timeUp = false
   const stop = new Promise<'stop'>((resolve) => {
     state.stopImproving = () => {
       stopped = true
       resolve('stop')
     }
   })
-  const grace = Math.min(1000, budgetMs * 0.2)
   els.cancelBtn.textContent = 'Stop'
-  els.progress.value = 0
-  const tick = setInterval(() => {
-    const left = Math.max(0, deadline - performance.now())
-    els.progress.value = 1 - left / budgetMs
-    els.busyText.textContent = `improving · ${Math.ceil(left / 1000)} s left`
-  }, 100)
-  let graceTimer: ReturnType<typeof setTimeout> | undefined
-  const timer = setTimeout(() => {
-    timeUp = true
-    graceTimer = setTimeout(() => state.stopImproving?.(), grace)
-  }, budgetMs)
-
   let tried = 0
+  const showProgress = (): void => {
+    els.progress.value = tried / attempts
+    els.busyText.textContent = `improving · ${tried} / ${attempts} layouts`
+  }
+  showProgress()
   let improved = 0
   // What the search started from, to say afterwards what it gained.
   const before = { sheets: best.sheets.length, placed: best.placements.length, area: best.usedArea }
   let next = 0
-  // Workers left mid-pass when time runs out cannot be reused.
+  // Workers left mid-pass by Stop cannot be reused.
   let busy = false
   try {
-    while (!stopped && !timeUp && state.pool === pool && state.parts === parts) {
-      const specs = planImprove(ctx, best, next, pool.length)
+    while (!stopped && next < attempts && state.pool === pool && state.parts === parts) {
+      const specs = planImprove(ctx, best, next, Math.min(IMPROVE_BATCH, attempts - next))
       next += specs.length
       const batch = runSpecsOnPool(pool, specs, seq, [], () => {})
       seq += specs.length
@@ -591,6 +584,7 @@ async function keepImproving(
         break
       }
       tried += done.length
+      showProgress()
       let better = false
       for (const pass of done) {
         if (betterPass(pass, best)) {
@@ -608,9 +602,6 @@ async function keepImproving(
       }
     }
   } finally {
-    clearInterval(tick)
-    clearTimeout(timer)
-    clearTimeout(graceTimer)
     state.stopImproving = null
   }
   if (state.pool !== pool) return // cancelled outright, or the parts were replaced

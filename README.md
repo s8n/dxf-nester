@@ -46,9 +46,10 @@ drawing units of your DXF.
   tried squared up (at the angle where its bounding box is smallest), so a drawing's
   odd angle does not cost material.
 - **Keep improving** — the first nest appears right away; the app then keeps trying
-  other placement orders in the background for a set time (5 s by default, `0` turns
-  it off) and swaps in every better nest it finds. **Stop** ends the search early and
-  keeps the best so far. How much it gains depends on the job: a lot where irregular
+  other placement orders in the background, a set number of layouts (100 by default,
+  `0` turns it off; a count, so the same job gives the same nest on any machine), and
+  swaps in every better nest it finds. **Stop** ends the search early and keeps the
+  best so far. How much it gains depends on the job: a lot where irregular
   parts leave gaps that a different order fills, nothing where the first nest is
   already tight.
 - **Nesting inside parts** — parts are placed inside the holes, pockets and
