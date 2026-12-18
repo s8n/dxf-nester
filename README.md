@@ -110,7 +110,7 @@ How it is measured (`src/nest/leftover.ts`):
     box when there is no fixed sheet): anything smaller is scrap.
   - *Narrowest offcut worth keeping* (default 10 % of the sheet's short side): a
     thinner piece is scrap however long it is, and its area counts for more the wider
-    it is, in full from 2.5 times that. A long strip is fine; a thin one is not.
+    it is, in full from 1.5 times that. A long strip is fine; a thin one is not.
   - *Offcuts: prefer* fewer, larger offcuts (default), the most leftover in total, or
     a balance. A small offcut is much less useful than a large one, so by default a
     piece of share s of a sheet scores s^1.5: shrinking a small offcut to enlarge a

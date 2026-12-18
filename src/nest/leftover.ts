@@ -67,7 +67,7 @@ export interface LeftoverRules {
 export const DEFAULT_LEFTOVER_RULES: LeftoverRules = { minShare: 0.03, minWidth: 0.1, exponent: 1.5 }
 
 /** A piece counts in full from this many times LeftoverRules.minWidth. */
-const WIDTH_FULL = 2.5
+const WIDTH_FULL = 1.5
 
 /** Cells along the longer side of the grid the free space is measured on. */
 const GRID = 256
