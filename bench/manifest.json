@@ -409,13 +409,12 @@
     },
     {
       "id": "lasersaur-parts",
-      "title": "Lasersaur mechanical parts and mount panels",
+      "title": "Lasersaur mechanical parts",
       "kind": "laser-cut machine parts, many small pieces",
       "source": "lasersaur",
       "format": "dxf",
       "files": [
-        "docs/jobfiles/MechParts-v14.03.dxf",
-        "docs/jobfiles/job-mount-panels-v14.03.dxf"
+        "docs/jobfiles/MechParts-v14.03.dxf"
       ],
       "sheet": {
         "width": 600,
@@ -423,7 +422,8 @@
         "margin": 5
       },
       "gap": 2,
-      "closedOnly": true
+      "closedOnly": true,
+      "note": "job-mount-panels-v14.03.dxf is drawn for common-line cutting: neighbouring parts share an edge that is drawn once, so their outlines do not close as separate parts and only their holes would be nested. Left out until the loader can split such a drawing into parts."
     },
     {
       "id": "mendel90-frame",
@@ -705,7 +705,7 @@
     {
       "id": "opentrons-ot1",
       "title": "Opentrons OT-One plates and mounts",
-      "kind": "lab robot, a large baseplate with rails and small mounts",
+      "kind": "lab robot, a large baseplate and small mounts",
       "source": "opentrons",
       "format": "dxf",
       "files": [
@@ -715,7 +715,6 @@
         "models/1006_Pipette_Rail_Mount.dxf",
         "models/1007_A_Motor Mount_Set.dxf",
         "models/1009_Z_Motor_Lock.dxf",
-        "models/1011_Baseplate_Rails.dxf",
         "models/1012_Camera_Mount.dxf",
         "models/1013_Etips_Rack_Top.dxf",
         "models/1014_Etips_Rack_Bottom.dxf"
@@ -726,17 +725,17 @@
         "margin": 2
       },
       "gap": 2,
-      "closedOnly": true
+      "closedOnly": true,
+      "note": "1011_Baseplate_Rails.dxf is drawn for common-line cutting: neighbouring parts share an edge that is drawn once, so their outlines do not close as separate parts and only their holes would be nested. Left out until the loader can split such a drawing into parts."
     },
     {
       "id": "reprappro-mendel",
-      "title": "RepRapPro Mendel 3 mm and 6 mm sheets",
-      "kind": "printer kit, panels with many small brackets",
+      "title": "RepRapPro Mendel 3 mm sheet",
+      "kind": "printer kit, small brackets and plates",
       "source": "reprappro-mendel",
       "format": "dxf",
       "files": [
-        "dxf/3mmSheet.DXF",
-        "dxf/6mmSheet.DXF"
+        "dxf/3mmSheet.DXF"
       ],
       "sheet": {
         "width": 600,
@@ -744,7 +743,8 @@
         "margin": 5
       },
       "gap": 2,
-      "closedOnly": true
+      "closedOnly": true,
+      "note": "6mmSheet.DXF is drawn for common-line cutting: neighbouring parts share an edge that is drawn once, so their outlines do not close as separate parts and only their holes would be nested. Left out until the loader can split such a drawing into parts."
     },
     {
       "id": "reprappro-fisher",
@@ -878,13 +878,12 @@
     },
     {
       "id": "lasersaur-parts-skewed",
-      "title": "Lasersaur mechanical parts and mount panels, every part drawn askew",
+      "title": "Lasersaur mechanical parts, every part drawn askew",
       "kind": "laser-cut machine parts, many small pieces; parts turned to arbitrary angles",
       "source": "lasersaur",
       "format": "dxf",
       "files": [
-        "docs/jobfiles/MechParts-v14.03.dxf",
-        "docs/jobfiles/job-mount-panels-v14.03.dxf"
+        "docs/jobfiles/MechParts-v14.03.dxf"
       ],
       "sheet": {
         "width": 600,
@@ -893,7 +892,8 @@
       },
       "gap": 2,
       "closedOnly": true,
-      "skew": 7
+      "skew": 7,
+      "note": "job-mount-panels-v14.03.dxf is drawn for common-line cutting: neighbouring parts share an edge that is drawn once, so their outlines do not close as separate parts and only their holes would be nested. Left out until the loader can split such a drawing into parts."
     },
     {
       "id": "case-skewed",
