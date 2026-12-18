@@ -4,7 +4,7 @@
 //! PassSpecs whose `order` indexes into the instance list, so the context here
 //! must derive the exact same deterministic instance ordering as the TS side.
 
-use crate::grid::{band_mask, collide, dilate, or_into, overlap_count, rasterize, BitGrid, Pt as GPt, PX_EPS};
+use crate::grid::{band_mask, collide, dilate, longest_run, next_room, or_into, overlap_count, rasterize, BitGrid, Pt as GPt, PX_EPS};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::f64::consts::PI;
@@ -111,6 +111,35 @@ struct Mask {
     band: BitGrid,
     /// Mask dilated by gap+1 px: the "contact zone" stamped into Sheet.occ_c.
     dilated_c: Option<BitGrid>,
+    /// The mask row with the longest unbroken stretch of cells, where that
+    /// stretch starts, and its length (see Sheet::free_run).
+    key_row: usize,
+    key_col: usize,
+    key_run: usize,
+    /// A few more rows spread over the mask's height, as (row, longest stretch).
+    probes: Vec<(usize, usize)>,
+    /// The same as key_* for the band mask (band_run 0 if it is empty).
+    band_row: usize,
+    band_col: usize,
+    band_run: usize,
+}
+
+/// How many extra rows of a mask find_fit() checks for room (Mask::probes).
+const PROBES: usize = 8;
+
+/// The row of `grid` (h rows, w columns) with the longest stretch of set
+/// cells: (row, start column, length); the first such row, (0, 0, 0) if none.
+fn key_run(grid: &BitGrid, w: usize, h: usize) -> (usize, usize, usize) {
+    let (mut row, mut run) = (0usize, 0usize);
+    for r in 0..h {
+        let l = longest_run(grid, r, 0, w, true);
+        if l > run {
+            run = l;
+            row = r;
+        }
+    }
+    let col = if run > 0 { next_room(grid, row, 0, run, true).unwrap_or(0) } else { 0 };
+    (row, col, run)
 }
 
 struct Sheet {
@@ -139,6 +168,9 @@ struct Sheet {
     /// Fill passes: the occupancy grid with, in every row, everything outside
     /// [row_lo, row_hi) marked occupied too (Sheet.hull in nester.ts).
     hull: Option<BitGrid>,
+    /// Per occupancy row a stamp has touched: its longest unbroken free
+    /// stretch (u32::MAX = untouched). Sheet.freeRun in nester.ts.
+    free_run: Vec<u32>,
 }
 
 /// How much wider the nest gets row by row, and taller column by column, with
@@ -477,6 +509,15 @@ fn build_mask(p: &NestPart, theta: f64, mirror: bool, scale: f64) -> Option<Mask
     let grid = rasterize(&rings, &opens, scale, w, h);
     let st = (w.min(h) / 6).clamp(1, 8);
     let band = band_mask(&grid, st);
+    let (key_row, key_col, key_run_len) = key_run(&grid, w, h);
+    let (band_row, band_col, band_run) = key_run(&band, w, h);
+    let mut probes: Vec<(usize, usize)> = Vec::new();
+    for k in 0..PROBES {
+        let r = (2 * k + 1) * h / (2 * PROBES);
+        if r != key_row && probes.last().map_or(true, |p| p.0 != r) {
+            probes.push((r, longest_run(&grid, r, 0, w, true)));
+        }
+    }
     Some(Mask {
         grid,
         w,
@@ -493,13 +534,29 @@ fn build_mask(p: &NestPart, theta: f64, mirror: bool, scale: f64) -> Option<Mask
         st,
         band,
         dilated_c: None,
+        key_row,
+        key_col,
+        key_run: key_run_len,
+        probes,
+        band_row,
+        band_col,
+        band_run,
     })
 }
 
 /// Leftmost free x >= x0 in row y (see find_fit).
 fn scan_row(occ: &BitGrid, mask: &Mask, max_x: usize, pad: usize, y: usize, x0: usize) -> Option<usize> {
+    let key_y = y + pad + mask.key_row;
     let mut x = x0;
     while x <= max_x {
+        // On to where the mask's longest stretch of cells next finds room.
+        match next_room(occ, key_y, x + pad + mask.key_col, mask.key_run, false) {
+            Some(c) => x = c - pad - mask.key_col,
+            None => return None,
+        }
+        if x > max_x {
+            return None;
+        }
         let d = collide(occ, &mask.grid, x + pad, y + pad);
         if d == 0 {
             return Some(x);
@@ -578,25 +635,52 @@ fn find_fit(
         None => top_nest,
     };
     let found = {
+    // Whether the mask's longest stretches of cells find room in the rows they
+    // would land on (Sheet::free_run): if not, no position in row y is free.
+    let free_run = &sheet.free_run;
+    let room_in = |y: usize| -> bool {
+        let room = |row: usize, len: usize| free_run.get(row).map_or(true, |&r| r == u32::MAX || r as usize >= len);
+        room(y + pad + mask.key_row, mask.key_run) && mask.probes.iter().all(|&(r, len)| room(y + pad + r, len))
+    };
     let grid: &mut BitGrid = if hull { sheet.hull.as_mut().expect("hull grid") } else { &mut sheet.occ };
     let mut found: Option<(usize, usize)> = None;
     let mut y = 0usize;
     if let Some((px, py)) = prev {
-        grid.ensure_rows(py + pad + mask.h);
-        found = scan_row(&*grid, mask, max_x, pad, py, px).map(|x| (x, py));
+        if room_in(py) {
+            grid.ensure_rows(py + pad + mask.h);
+            found = scan_row(&*grid, mask, max_x, pad, py, px).map(|x| (x, py));
+        }
         y = py + 1;
     }
     while found.is_none() && y <= scan_top {
         let end = (y + mask.st - 1).min(scan_top);
+        if !(y..=end).any(|fy| room_in(fy)) {
+            y = end + 1;
+            continue;
+        }
         grid.ensure_rows(end + pad + mask.h);
         let mut x = 0usize;
         while x <= max_x {
+            // A cell of the band mask stands for a cell of the mask on every
+            // row of the band, so where the band mask's longest stretch has
+            // no room, no row of the band has a free position either.
+            if mask.band_run > 0 {
+                match next_room(&*grid, y + pad + mask.band_row, x + pad + mask.band_col, mask.band_run, false) {
+                    Some(c) => x = c - pad - mask.band_col,
+                    None => break,
+                }
+                if x > max_x {
+                    break;
+                }
+            }
             let d = collide(&*grid, &mask.band, x + pad, y + pad);
             if d == 0 {
                 // Everything left of x collides on every band row.
                 let mut fy = y;
                 while fy <= end && found.is_none() {
-                    found = scan_row(&*grid, mask, max_x, pad, fy, x).map(|fx| (fx, fy));
+                    if room_in(fy) {
+                        found = scan_row(&*grid, mask, max_x, pad, fy, x).map(|fx| (fx, fy));
+                    }
                     fy += 1;
                 }
                 break;
@@ -641,6 +725,7 @@ fn new_sheet(ctx: &NestContext) -> Sheet {
         col_lo: Vec::new(),
         col_hi: Vec::new(),
         hull: None,
+        free_run: Vec::new(),
         fits_over: HashMap::new(),
     }
 }
@@ -850,6 +935,14 @@ impl NestContext {
                     or_into(&mut sheet.occ_c, dc, x + dx, y + dy);
                 }
             }
+        }
+        let occ_w = sheet.occ.w.min(pad + inner_w + OVERHANG + 1);
+        let end = y + span_y as usize + m.dilated.as_ref().unwrap().h;
+        if sheet.free_run.len() < end {
+            sheet.free_run.resize(end, u32::MAX);
+        }
+        for r in y..end {
+            sheet.free_run[r] = longest_run(&sheet.occ, r, pad, occ_w, false) as u32;
         }
         sheet.top_nest = sheet.top_nest.max(y + span_y as usize + m.h + gap_px);
         sheet.used_w = sheet.used_w.max(x + span_x as usize + m.w);

@@ -251,7 +251,8 @@ export function bandMask(src: BitGrid, st: number): BitGrid {
  * (including positions inside pockets and holes — the guarantee is exact, not
  * heuristic). The distance comes from the rightmost conflicting occupied cell c
  * of the first conflicting mask row: sliding right, that row keeps a set bit on
- * c until its next hole below the hit reaches it.
+ * c, or on an occupied cell right after it, until its next hole below the hit
+ * has passed the end of that occupied stretch.
  */
 export function collide(occ: BitGrid, mask: BitGrid, ox: number, oy: number): number {
   const s = ox & 31
@@ -308,7 +309,26 @@ export function collide(occ: BitGrid, mask: BitGrid, ox: number, oy: number): nu
         inv = ~mdata[mbase + w2]
       }
     }
-    return c - m0 - ox
+    // The occupied cells that follow c without a break are in the way just the
+    // same: the mask's cells from m0+1 on have to get past the last of them.
+    const rowBase = (oy + my) * ow
+    let e = c
+    let w3 = (c + 1) >> 5
+    if (w3 < ow) {
+      let free = ~odata[rowBase + w3] & (-1 << ((c + 1) & 31))
+      for (;;) {
+        if (free) {
+          e = (w3 << 5) + 31 - Math.clz32((free & -free) >>> 0) - 1
+          break
+        }
+        if (++w3 >= ow) {
+          e = (ow << 5) - 1
+          break
+        }
+        free = ~odata[rowBase + w3]
+      }
+    }
+    return e - m0 - ox
   }
   return 0
 }
@@ -378,4 +398,59 @@ export function orInto(dst: BitGrid, src: BitGrid, ox: number, oy: number): void
     }
     if (carry) dst.data[dbase + sw] |= carry
   }
+}
+
+/**
+ * The longest unbroken stretch of cells in row y, columns [x0, x1), that are
+ * set (`bit` 1) or clear (`bit` 0). A row past the grid's end is all clear.
+ */
+export function longestRun(grid: BitGrid, y: number, x0: number, x1: number, bit: 0 | 1): number {
+  if (y >= grid.h) return bit ? 0 : Math.max(0, x1 - x0)
+  const base = y * grid.words
+  const data = grid.data
+  let best = 0
+  let run = 0
+  for (let x = x0; x < x1; ) {
+    const word = data[base + (x >> 5)]
+    // A whole word of the wanted kind at once.
+    if ((x & 31) === 0 && x + 32 <= x1 && word === (bit ? 0xffffffff : 0)) {
+      run += 32
+      x += 32
+    } else {
+      if (((word >>> (x & 31)) & 1) === bit) run++
+      else {
+        if (run > best) best = run
+        run = 0
+      }
+      x++
+    }
+  }
+  return run > best ? run : best
+}
+
+/**
+ * The first column c >= from at which row y has `len` cells in a row that are
+ * clear (`bit` 0, the default) or set, or -1 if there is no such stretch
+ * before the grid's right edge. A row past the grid's end is all clear.
+ */
+export function nextRoom(grid: BitGrid, y: number, from: number, len: number, bit: 0 | 1 = 0): number {
+  const w = grid.w
+  if (from + len > w) return -1
+  if (y >= grid.h) return bit ? -1 : from
+  const base = y * grid.words
+  const data = grid.data
+  const full = bit ? 0xffffffff : 0
+  let start = from
+  for (let x = from; x < w; ) {
+    const word = data[base + (x >> 5)]
+    if ((x & 31) === 0 && word === full) x += 32
+    else if (((word >>> (x & 31)) & 1) === bit) x++
+    else {
+      start = ++x
+      if (start + len > w) return -1
+      continue
+    }
+    if (x - start >= len) return start
+  }
+  return -1
 }

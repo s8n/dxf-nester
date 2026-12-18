@@ -46,9 +46,12 @@ drawing units of your DXF.
   tried squared up (at the angle where its bounding box is smallest), so a drawing's
   odd angle does not cost material.
 - **Keep improving** — the first nest appears right away; the app then keeps trying
-  other placement orders in the background, a set number of layouts (100 by default,
+  other placement orders in the background, a set number of layouts (200 by default,
   `0` turns it off; a count, so the same job gives the same nest on any machine), and
-  swaps in every better nest it finds. **Stop** ends the search early and keeps the
+  swaps in every better nest it finds. The first quarter of those layouts are random
+  reorderings of biggest-first; the rest are small changes to the best order found so
+  far (two parts swapped, or one moved), which is hill climbing as in Burke et al.
+  (2006). **Stop** ends the search early and keeps the
   best so far. How much it gains depends on the job: a lot where irregular
   parts leave gaps that a different order fills, nothing where the first nest is
   already tight.
@@ -161,6 +164,14 @@ that lets interlocking parts drop over each other). Finer resolution nests tight
 takes longer. This is a heuristic packer — it aims
 for a very good nest quickly, not a provably optimal one.
 
+Most of a pass is the search for a free spot, so that search skips what it can prove
+is taken. For every row of the sheet it keeps the longest free stretch; a part whose
+own widest stretch is longer than that cannot sit in the row, and the row is passed
+over without looking. Within a row the search jumps to the next place where that
+widest stretch has room, and a collision moves it on past the whole occupied stretch
+it ran into. None of this changes where a part ends up: the nests are the same as
+with a plain scan, in about a quarter of the time on the benchmark jobs.
+
 ## The Rust core
 
 The placement engine lives in [`nest-core/`](nest-core/), a dependency-light Rust
@@ -223,3 +234,28 @@ not anything the original projects specify.
 - Merging handles straight lines (full or partial overlap) and identical arcs/circles;
   partly overlapping arcs are not trimmed.
 - No kerf compensation (apply it in CAM).
+
+## Papers this is partly based on
+
+- E. K. Burke, R. S. R. Hellier, G. Kendall, G. Whitwell (2006). *A new bottom-left-fill
+  heuristic algorithm for the two-dimensional irregular packing problem.* Operations
+  Research 54(3), 587–601. [doi:10.1287/opre.1060.0293](https://doi.org/10.1287/opre.1060.0293).
+  Bottom-left-fill placement on a grid of positions, with hill climbing over the
+  placement order: the *keep improving* search follows it.
+- S. Chehrazad, D. Roose, T. Wauters (2021). *A fast and scalable bottom-left-fill
+  algorithm to solve nesting problems using a semi-discrete representation.*
+  [arXiv:2103.08739](https://arxiv.org/abs/2103.08739). Testing a position against
+  stretches of occupied and free cells instead of single cells, checking first what is
+  most likely to rule a position out, and starting each copy of a part where the last
+  one went: the grid search's shortcuts come from here.
+
+Read for this, and not used yet: the best published results on the academic instances
+come from a different kind of method, which lets parts overlap in a strip that is too
+short and then moves them apart (J. Gardeyn, G. Vanden Berghe, T. Wauters, 2025, *An
+open-source heuristic to reboot 2D nesting research*,
+[arXiv:2509.13329](https://arxiv.org/abs/2509.13329); on a pixel grid like this one,
+S. Umetani, S. Murakami, 2022, *Coordinate descent heuristics for the irregular strip
+packing problem of rasterized shapes*, [arXiv:2104.04525](https://arxiv.org/abs/2104.04525)).
+Those run for minutes per job where this nester takes seconds. On the academic strip
+instances its density is 3 to 15 points below the best published one (`npm run bench`
+prints both), and further below on the two that are cut-up rectangles.

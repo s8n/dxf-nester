@@ -5,7 +5,7 @@ import { writeDxf } from './dxf/write'
 import type { PlacedGroup } from './dxf/write'
 import { buildParts, resetPartIds } from './parts'
 import type { GroupingMode, Part } from './parts'
-import { MAX_BALANCE_ROUNDS, betterPass, createNestContext, finalizeNest, planBalanced, planImprove, planStage1 } from './nest/nester'
+import { MAX_BALANCE_ROUNDS, betterPass, createNestContext, finalizeNest, improveFrom, planBalanced, planImprove, planStage1 } from './nest/nester'
 import type { NestContext, NestOptions, NestPart, NestResult, PassResult, PassSpec } from './nest/nester'
 import { CanvasView, drawPartShape, layoutSheets, partColor } from './render'
 import { demoEntities } from './demo'
@@ -507,7 +507,14 @@ async function orchestrateNest(
     const r1 = await runSpecsOnPool(pool, stage1, 0, fractions, showProgress)
     if (state.pool !== pool) return // cancelled
     let best = r1[0]
-    for (const pass of r1.slice(1)) if (betterPass(pass, best)) best = pass
+    // The spec that gave the best pass: the improvement search climbs from it.
+    let bestSpec = stage1[0]
+    r1.forEach((pass, i) => {
+      if (i > 0 && betterPass(pass, best)) {
+        best = pass
+        bestSpec = stage1[i]
+      }
+    })
     // Balanced stage, repeated from each result that saved a sheet (see MAX_BALANCE_ROUNDS).
     let seq = stage1.length
     for (let round = 0; round < MAX_BALANCE_ROUNDS; round++) {
@@ -519,20 +526,25 @@ async function orchestrateNest(
       const r2 = await runSpecsOnPool(pool, stage2, seq, fractions, showProgress)
       if (state.pool !== pool) return
       seq += stage2.length
-      for (const pass of r2) if (betterPass(pass, best)) best = pass
+      r2.forEach((pass, i) => {
+        if (betterPass(pass, best)) {
+          best = pass
+          bestSpec = stage2[i]
+        }
+      })
       if (best.sheets.length >= sheets) break
     }
     // Compacting a big nest takes a moment: do it off the main thread.
     const result = await finalizeOnWorker(pool[0], ctx, best)
     if (state.pool !== pool) return
-    const attempts = Math.round(Math.max(0, num(els.attempts, 100)))
+    const attempts = Math.round(Math.max(0, num(els.attempts, 200)))
     if (attempts <= 0 || ctx.instances.length < 2) {
       finishNest(result, performance.now() - t0, ctx.opts.resolution)
       return
     }
     showResult(result, performance.now() - t0, true)
     reportProblems(result, ctx.opts.resolution)
-    await keepImproving(ctx, best, pool, growPool, t0, attempts, seq)
+    await keepImproving(ctx, best, bestSpec, pool, growPool, t0, attempts, seq)
   } catch (err) {
     if (state.pool !== pool) return
     message(`Nesting failed: ${err instanceof Error ? err.message : String(err)}`, 'error')
@@ -554,6 +566,7 @@ const IMPROVE_BATCH = 8
 async function keepImproving(
   ctx: NestContext,
   best: PassResult,
+  bestSpec: PassSpec,
   pool: Worker[],
   growPool: (specs: number) => void,
   t0: number,
@@ -587,7 +600,7 @@ async function keepImproving(
   let busy = false
   try {
     while (!stopped && next < attempts && state.pool === pool && state.parts === parts) {
-      const specs = planImprove(ctx, best, next, Math.min(IMPROVE_BATCH, attempts - next))
+      const specs = planImprove(ctx, best, next, Math.min(IMPROVE_BATCH, attempts - next), improveFrom(next, attempts) ? bestSpec : null)
       next += specs.length
       const batch = runSpecsOnPool(pool, specs, seq, [], () => {})
       seq += specs.length
@@ -599,12 +612,13 @@ async function keepImproving(
       tried += done.length
       showProgress()
       let better = false
-      for (const pass of done) {
+      done.forEach((pass, i) => {
         if (betterPass(pass, best)) {
           best = pass
+          bestSpec = specs[i]
           better = true
         }
-      }
+      })
       if (better && state.pool === pool && state.parts === parts) {
         improved++
         const sheets = state.result?.sheets.length

@@ -347,9 +347,93 @@ pub fn collide(occ: &BitGrid, mask: &BitGrid, ox: usize, oy: usize) -> usize {
                 inv = !mdata[mbase + w2 as usize];
             }
         }
-        return (c - m0 - ox as i64) as usize;
+        // The occupied cells that follow c without a break are in the way just
+        // the same: the mask's cells from m0+1 on have to get past the last one.
+        let row_base = (oy + my) * ow;
+        let mut e = c;
+        let mut w3 = ((c + 1) >> 5) as usize;
+        if w3 < ow {
+            let mut free = !odata[row_base + w3] & (u32::MAX << ((c + 1) & 31) as u32);
+            loop {
+                if free != 0 {
+                    e = ((w3 as i64) << 5) + free.trailing_zeros() as i64 - 1;
+                    break;
+                }
+                w3 += 1;
+                if w3 >= ow {
+                    e = ((ow as i64) << 5) - 1;
+                    break;
+                }
+                free = !odata[row_base + w3];
+            }
+        }
+        return (e - m0 - ox as i64) as usize;
     }
     0
+}
+
+/// The longest unbroken stretch of cells in row y, columns [x0, x1), that are
+/// set (`bit` true) or clear. A row past the grid's end is all clear.
+pub fn longest_run(grid: &BitGrid, y: usize, x0: usize, x1: usize, bit: bool) -> usize {
+    if y >= grid.h {
+        return if bit { 0 } else { x1.saturating_sub(x0) };
+    }
+    let base = y * grid.words;
+    let full = if bit { u32::MAX } else { 0 };
+    let (mut best, mut run) = (0usize, 0usize);
+    let mut x = x0;
+    while x < x1 {
+        let word = grid.data[base + (x >> 5)];
+        if x & 31 == 0 && x + 32 <= x1 && word == full {
+            run += 32;
+            x += 32;
+        } else {
+            if ((word >> (x & 31)) & 1 == 1) == bit {
+                run += 1;
+            } else {
+                best = best.max(run);
+                run = 0;
+            }
+            x += 1;
+        }
+    }
+    best.max(run)
+}
+
+/// The first column c >= from at which row y has `len` cells in a row that are
+/// clear (or set, with `bit`), or None if there is no such stretch before the
+/// grid's right edge. A row past the grid's end is all clear.
+pub fn next_room(grid: &BitGrid, y: usize, from: usize, len: usize, bit: bool) -> Option<usize> {
+    let w = grid.w;
+    if from + len > w {
+        return None;
+    }
+    if y >= grid.h {
+        return if bit { None } else { Some(from) };
+    }
+    let base = y * grid.words;
+    let full = if bit { u32::MAX } else { 0 };
+    let mut start = from;
+    let mut x = from;
+    while x < w {
+        let word = grid.data[base + (x >> 5)];
+        if x & 31 == 0 && word == full {
+            x += 32;
+        } else if ((word >> (x & 31)) & 1 == 1) == bit {
+            x += 1;
+        } else {
+            x += 1;
+            start = x;
+            if start + len > w {
+                return None;
+            }
+            continue;
+        }
+        if x - start >= len {
+            return Some(start);
+        }
+    }
+    None
 }
 
 /// Count set bits of `mask` (placed at ox, oy) that coincide with set bits of `occ`.

@@ -2,7 +2,7 @@ import type { Pt } from '../geom'
 import { ExactLayout, compactPlacements } from './compact'
 import { DEFAULT_LEFTOVER_RULES, nestLeftover, sharedCutLength } from './leftover'
 import type { Leftover } from './leftover'
-import { BitGrid, PX_EPS, bandMask, collide, dilate, orInto, overlapCount, rasterize, snapPx } from './raster'
+import { BitGrid, PX_EPS, bandMask, collide, dilate, longestRun, nextRoom, orInto, overlapCount, rasterize, snapPx } from './raster'
 
 export interface NestPart {
   id: number
@@ -111,6 +111,19 @@ interface Mask {
   band: BitGrid
   /** Mask dilated by gap+1 px: the "contact zone" stamped into Sheet.occC. */
   dilatedC: BitGrid | null
+  /** The mask row with the longest unbroken stretch of cells, and that length
+   * (see Sheet.freeRun). */
+  keyRow: number
+  keyCol: number
+  keyRun: number
+  /** A few more rows spread over the mask's height, as (row, longest stretch)
+   * pairs: each of them has to find room as well. */
+  probes: number[]
+  /** The same for the band mask: its row with the longest stretch, where that
+   * stretch starts, and its length (0 if the band mask is empty). */
+  bandRow: number
+  bandCol: number
+  bandRun: number
 }
 
 interface Sheet {
@@ -142,6 +155,11 @@ interface Sheet {
    * [rowLo, rowHi) marked occupied too. A fit on it lies in a window or gap
    * of the nest, never in the slack beside it. Kept up to date by stamp(). */
   hull: BitGrid | null
+  /** Per occupancy row that a stamp has touched: its longest unbroken free
+   * stretch (untouched rows are free throughout). A mask fits nowhere in a row
+   * where its own longest stretch (Mask.keyRun) finds no room, so findFit()
+   * skips such rows without looking. */
+  freeRun: number[]
 }
 
 /**
@@ -585,14 +603,7 @@ export function planBalanced(ctx: NestContext, best: PassResult): PassSpec[] {
     const orders = [...ctx.orders]
     for (const k of [1, 2]) addOrder(ctx.instances, orders, leadOrder(ctx.containers, ctx.fillers, k * pool))
     for (const order of orders) {
-      const load = new Array<number>(pool).fill(0)
-      const assign = order.map((idx) => {
-        let si = 0
-        for (let k = 1; k < pool; k++) if (load[k] < load[si]) si = k
-        load[si] += ctx.instances[idx].area
-        return si
-      })
-      specs.push({ order, policy: 'contact', assign, settle: best.settle, fill: best.fill, stack: best.stack })
+      specs.push({ order, policy: 'contact', assign: dealAcross(ctx, order, pool), settle: best.settle, fill: best.fill, stack: best.stack })
     }
   }
   return specs
@@ -600,31 +611,56 @@ export function planBalanced(ctx: NestContext, best: PassResult): PassSpec[] {
 
 /**
  * Passes for the "keep improving" phase: after the planned passes have given a
- * result, more of the same with the placement order loosened. A greedy pass
+ * result, more of the same with the placement order changed. A greedy pass
  * never revisits a choice, so the order parts go down in decides a lot, and
- * biggest-first is only usually right. Each spec sorts by area times a random
+ * biggest-first is only usually right.
+ *
+ * Two kinds of spec. Without `from`, each one sorts by area times a random
  * factor (similar-sized parts trade places, big ones mostly stay early; how
  * much varies from spec to spec) and cycles through the placement policies,
- * with and without exact settling. When the best result so far needs several
- * fixed-size sheets, most specs also deal the parts across that many sheets.
+ * with and without exact settling. With `from`, the spec of the best pass so
+ * far, each one is that spec with a small change to its order: two parts
+ * swapped, or one taken out and put back elsewhere, up to three times over.
+ * That is the hill climbing of Burke et al. (2006): keep what is good about
+ * the best order and try its neighbours. improveFrom() says when to use which.
+ * When the best result so far needs several fixed-size sheets, most random
+ * specs also deal the parts across that many sheets.
  *
  * Deterministic: spec number `start + i` is always the same for a given
- * context and sheet count, so a run is reproducible up to how many specs the
- * time budget lets through.
+ * context, sheet count and `from`, so a run is reproducible up to how many
+ * specs the time budget lets through.
  */
-export function planImprove(ctx: NestContext, best: PassResult, start: number, count: number): PassSpec[] {
+export function planImprove(ctx: NestContext, best: PassResult, start: number, count: number, from: PassSpec | null = null): PassSpec[] {
   const base = ctx.orders[0]
   const pool = ctx.sheetH != null && best.failures.length === 0 ? best.sheets.length : 1
   const specs: PassSpec[] = []
   for (let k = start; k < start + count; k++) {
-    // A small seeded generator (mulberry32), so every spec has its own stream.
-    let seed = (Math.imul(k + 1, 0x9e3779b1) ^ 0x5bd1e995) >>> 0
-    const rnd = (): number => {
-      seed = (seed + 0x6d2b79f5) >>> 0
-      let t = seed
-      t = Math.imul(t ^ (t >>> 15), t | 1)
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    const rnd = seededRandom(k)
+    if (from && from.order.length > 1) {
+      const n = from.order.length
+      const order = [...from.order]
+      const spec: PassSpec = { ...from, order }
+      const insert = rnd() < 0.5
+      const moves = 1 + Math.floor(rnd() * rnd() * 3)
+      for (let m = 0; m < moves; m++) {
+        // Trading places with a copy of the same part changes nothing: look
+        // for two different ones (a few tries; all parts may be alike).
+        for (let tries = 0; tries < 16; tries++) {
+          const i = Math.min(n - 1, Math.floor(rnd() * n))
+          const j = Math.min(n - 1, Math.floor(rnd() * n))
+          if (i === j || ctx.instances[order[i]].id === ctx.instances[order[j]].id) continue
+          if (insert) order.splice(j, 0, order.splice(i, 1)[0])
+          else [order[i], order[j]] = [order[j], order[i]]
+          break
+        }
+      }
+      if (from.assign) {
+        let dealt = 0
+        for (const si of from.assign) dealt = Math.max(dealt, si + 1)
+        spec.assign = dealAcross(ctx, order, Math.min(dealt, pool))
+      }
+      specs.push(spec)
+      continue
     }
     const spread = 0.3 + (1.4 * (k % 16)) / 15
     const key = base.map((i) => ctx.instances[i].area * Math.exp((rnd() - 0.5) * spread))
@@ -633,18 +669,43 @@ export function planImprove(ctx: NestContext, best: PassResult, start: number, c
       .sort((a, b) => key[b] - key[a] || a - b)
       .map((n) => base[n])
     const spec: PassSpec = { order, policy: k % 2 ? 'contact' : 'bl', settle: (k >> 1) % 2 === 1, fill: (k >> 2) % 2 === 1, stack: (k >> 2) % 4 === 3 }
-    if (pool > 1 && k % 3 !== 0) {
-      const load = new Array<number>(pool).fill(0)
-      spec.assign = order.map((idx) => {
-        let si = 0
-        for (let i = 1; i < pool; i++) if (load[i] < load[si]) si = i
-        load[si] += ctx.instances[idx].area
-        return si
-      })
-    }
+    if (pool > 1 && k % 3 !== 0) spec.assign = dealAcross(ctx, order, pool)
     specs.push(spec)
   }
   return specs
+}
+
+/**
+ * Whether improvement spec number `start` should climb from the best pass so
+ * far (planImprove's `from`) or be a random order. The first quarter of a
+ * search is random orders, to find a good region; the rest climbs. With no
+ * set number of layouts (a time budget), climbing starts after 32.
+ */
+export function improveFrom(start: number, attempts: number): boolean {
+  return start >= (Number.isFinite(attempts) ? attempts / 4 : 32)
+}
+
+/** A small seeded generator (mulberry32): every spec number has its own stream. */
+function seededRandom(k: number): () => number {
+  let seed = (Math.imul(k + 1, 0x9e3779b1) ^ 0x5bd1e995) >>> 0
+  return (): number => {
+    seed = (seed + 0x6d2b79f5) >>> 0
+    let t = seed
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+/** Deal an order across `pool` sheets: each part to the least-loaded sheet so far. */
+function dealAcross(ctx: NestContext, order: number[], pool: number): number[] {
+  const load = new Array<number>(pool).fill(0)
+  return order.map((idx) => {
+    let si = 0
+    for (let i = 1; i < pool; i++) if (load[i] < load[si]) si = i
+    load[si] += ctx.instances[idx].area
+    return si
+  })
 }
 
 /**
@@ -749,7 +810,7 @@ export function tsRaster(ctx: NestContext): RasterEngine {
     const occC = new BitGrid(innerW + 2 * PADC + OVERHANG + 1, Math.max(128, PADC + 1))
     // Sheet floor counts as contact.
     for (let y = 0; y <= PADC; y++) occC.fillSpan(y, 0, occC.w - 1)
-    return { occ: new BitGrid(innerW + 2 * PAD + OVERHANG + 1, 128), occC, contactRows: 0, topNest: 0, fits: new Map(), fitsOver: new Map(), fitsCap: [new Map(), new Map()], usedW: 0, usedH: 0, rowLo: [], rowHi: [], colLo: [], colHi: [], hull: null }
+    return { occ: new BitGrid(innerW + 2 * PAD + OVERHANG + 1, 128), occC, contactRows: 0, topNest: 0, fits: new Map(), fitsOver: new Map(), fitsCap: [new Map(), new Map()], usedW: 0, usedH: 0, rowLo: [], rowHi: [], colLo: [], colHi: [], hull: null, freeRun: [] }
   }
 
   // Keep occC's left/right sheet-edge columns marked as rows grow.
@@ -920,6 +981,8 @@ export function tsRaster(ctx: NestContext): RasterEngine {
           }
         }
       }
+      const occW = Math.min(sheet.occ.w, PAD + innerW + OVERHANG + 1)
+      for (let r = y, end = y + (spanY ? 1 : 0) + mask.dilated.h; r < end; r++) sheet.freeRun[r] = longestRun(sheet.occ, r, PAD, occW, 0)
       sheet.topNest = Math.max(sheet.topNest, y + (spanY ? 1 : 0) + mask.h + gapPx)
       sheet.usedW = Math.max(sheet.usedW, x + (spanX ? 1 : 0) + mask.w)
       sheet.usedH = Math.max(sheet.usedH, y + (spanY ? 1 : 0) + mask.h)
@@ -1185,9 +1248,13 @@ export function nest(
     return pass
   }
   let best = run(stage1[0])
+  let bestSpec = stage1[0]
   for (let i = 1; i < stage1.length; i++) {
     const pass = run(stage1[i])
-    if (betterPass(pass, best)) best = pass
+    if (betterPass(pass, best)) {
+      best = pass
+      bestSpec = stage1[i]
+    }
   }
   for (let round = 0; round < MAX_BALANCE_ROUNDS; round++) {
     const sheets = best.sheets.length
@@ -1195,7 +1262,10 @@ export function nest(
     total += n * stage2.length
     for (const spec of stage2) {
       const pass = run(spec)
-      if (betterPass(pass, best)) best = pass
+      if (betterPass(pass, best)) {
+        best = pass
+        bestSpec = spec
+      }
     }
     if (best.sheets.length >= sheets) break
   }
@@ -1203,16 +1273,23 @@ export function nest(
   const deadline = typeof improve === 'number' ? Infinity : performance.now() + improve.ms
   for (let done = 0; done < improvePasses && performance.now() < deadline; ) {
     // In batches, so that later specs deal across the best sheet count so far.
-    const batch = planImprove(ctx, best, done, Math.min(typeof improve === 'number' ? 8 : 1, improvePasses - done))
+    const size = Math.min(typeof improve === 'number' ? 8 : 1, improvePasses - done)
+    const batch = planImprove(ctx, best, done, size, improveFrom(done, improvePasses) ? bestSpec : null)
     total += n * batch.length
     for (const spec of batch) {
       const pass = run(spec)
-      if (betterPass(pass, best)) best = pass
+      if (betterPass(pass, best)) {
+        best = pass
+        bestSpec = spec
+      }
     }
     done += batch.length
   }
   return finalizeNest(ctx, best)
 }
+
+/** How many extra rows of a mask findFit() checks for room (Mask.probes). */
+const PROBES = 8
 
 function sameMask(a: Mask, b: Mask): boolean {
   if (a.w !== b.w || a.h !== b.h || Math.abs(a.wPx - b.wPx) > PX_EPS || Math.abs(a.hPx - b.hPx) > PX_EPS) return false
@@ -1291,7 +1368,32 @@ function buildMask(p: NestPart, theta: number, mirror: boolean, scale: number): 
   const grid = rasterize(rings, opens, scale, w, h)
   const st = Math.max(1, Math.min(8, Math.floor(Math.min(w, h) / 6)))
   const band = bandMask(grid, st)
-  return { index: -1, grid, w, h, wPx, hPx, offX: minX, offY: minY, wU, hU, theta, mirror, dilated: null, st, band, dilatedC: null }
+  let keyRow = 0
+  let keyRun = 0
+  for (let r = 0; r < h; r++) {
+    const run = longestRun(grid, r, 0, w, 1)
+    if (run > keyRun) {
+      keyRun = run
+      keyRow = r
+    }
+  }
+  const keyCol = Math.max(0, nextRoom(grid, keyRow, 0, keyRun, 1))
+  let bandRow = 0
+  let bandRun = 0
+  for (let r = 0; r < h; r++) {
+    const run = longestRun(band, r, 0, w, 1)
+    if (run > bandRun) {
+      bandRun = run
+      bandRow = r
+    }
+  }
+  const bandCol = bandRun > 0 ? Math.max(0, nextRoom(band, bandRow, 0, bandRun, 1)) : 0
+  const probes: number[] = []
+  for (let k = 0; k < PROBES; k++) {
+    const r = Math.floor(((2 * k + 1) * h) / (2 * PROBES))
+    if (r !== keyRow && probes[probes.length - 2] !== r) probes.push(r, longestRun(grid, r, 0, w, 1))
+  }
+  return { index: -1, grid, w, h, wPx, hPx, offX: minX, offY: minY, wU, hU, theta, mirror, dilated: null, st, band, dilatedC: null, keyRow, keyCol, keyRun, probes, bandRow, bandCol, bandRun }
 }
 
 /**
@@ -1338,29 +1440,67 @@ function findFit(
   const occ = hull ? sheet.hull! : sheet.occ
   // Leftmost free x >= x0 in row y, or -1.
   const scanRow = (y: number, x0: number): number => {
+    const keyY = y + PAD + mask.keyRow
     for (let x = x0; x <= maxX; ) {
+      // On to where the mask's longest stretch of cells next finds room.
+      const c = nextRoom(occ, keyY, x + PAD + mask.keyCol, mask.keyRun)
+      if (c < 0) return -1
+      x = c - PAD - mask.keyCol
+      if (x > maxX) return -1
       const d = collide(occ, mask.grid, x + PAD, y + PAD)
       if (d === 0) return x
       x += d
     }
     return -1
   }
+  // Whether the mask's longest stretch of cells finds room in the row it would
+  // land on (Sheet.freeRun): if not, no position in row y is free.
+  const keyAt = PAD + mask.keyRow
+  const freeRun = sheet.freeRun
+  const probes = mask.probes
+  const roomIn = (y: number): boolean => {
+    const run = freeRun[y + keyAt]
+    if (run !== undefined && run < mask.keyRun) return false
+    for (let k = 0; k < probes.length; k += 2) {
+      const r = freeRun[y + PAD + probes[k]]
+      if (r !== undefined && r < probes[k + 1]) return false
+    }
+    return true
+  }
   let found: { x: number; y: number } | null = null
   let y = 0
   if (prev) {
-    occ.ensureRows(prev.y + PAD + mask.h)
-    const x = scanRow(prev.y, prev.x)
-    if (x >= 0) found = { x, y: prev.y }
+    if (roomIn(prev.y)) {
+      occ.ensureRows(prev.y + PAD + mask.h)
+      const x = scanRow(prev.y, prev.x)
+      if (x >= 0) found = { x, y: prev.y }
+    }
     y = prev.y + 1
   }
   while (!found && y <= scanTop) {
     const end = Math.min(y + mask.st - 1, scanTop)
+    let room = false
+    for (let fy = y; fy <= end && !room; fy++) room = roomIn(fy)
+    if (!room) {
+      y = end + 1
+      continue
+    }
     occ.ensureRows(end + PAD + mask.h)
     for (let x = 0; x <= maxX; ) {
+      // A cell of the band mask stands for a cell of the mask on every row of
+      // the band, so where the band mask's longest stretch has no room, no
+      // row of the band has a free position either.
+      if (mask.bandRun > 0) {
+        const c = nextRoom(occ, y + PAD + mask.bandRow, x + PAD + mask.bandCol, mask.bandRun)
+        if (c < 0) break
+        x = c - PAD - mask.bandCol
+        if (x > maxX) break
+      }
       const d = collide(occ, mask.band, x + PAD, y + PAD)
       if (d === 0) {
         // Everything left of x collides on every band row.
         for (let fy = y; fy <= end && !found; fy++) {
+          if (!roomIn(fy)) continue
           const fx = scanRow(fy, x)
           if (fx >= 0) found = { x: fx, y: fy }
         }
