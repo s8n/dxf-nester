@@ -5,7 +5,7 @@ import { writeDxf } from './dxf/write'
 import type { PlacedGroup } from './dxf/write'
 import { buildParts, resetPartIds } from './parts'
 import type { GroupingMode, Part } from './parts'
-import { MAX_BALANCE_ROUNDS, betterPass, createNestContext, finalizeNest, planBalanced, planImprove, planStage1 } from './nest/nester'
+import { MAX_BALANCE_ROUNDS, betterPass, createNestContext, finalizeNest, planBalanced, planImprove, planStage1, sheetOffcut } from './nest/nester'
 import type { NestContext, NestOptions, NestPart, NestResult, PassResult, PassSpec } from './nest/nester'
 import { CanvasView, drawPartShape, layoutSheets, partColor } from './render'
 import { demoEntities } from './demo'
@@ -750,6 +750,17 @@ function showStats(
     rows.push(['Nest size', `${fmt(r.sheets[0].usedW)} × ${fmt(r.sheets[0].usedH)} u`])
   }
   rows.push(['Material used', `${(r.utilization * 100).toFixed(1)} %`])
+  if (r.sheetH != null) {
+    // The biggest piece one straight cut across a sheet gives back.
+    let cut: { w: number; h: number; sheet: number } | null = null
+    r.sheets.forEach((s, i) => {
+      const c = sheetOffcut({ sheetWidth: r.sheetW, sheetHeight: r.sheetH }, s)
+      if (c && (!cut || c.w * c.h > cut.w * cut.h)) cut = { ...c, sheet: i + 1 }
+    })
+    const c = cut as { w: number; h: number; sheet: number } | null
+    const where = c && r.sheets.length > 1 ? ` (sheet ${c.sheet})` : ''
+    rows.push(['Largest offcut', c && Math.min(c.w, c.h) >= 1 ? `${fmt(c.w)} × ${fmt(c.h)} u${where}` : 'none'])
+  }
   rows.push(['Resolution', `${r.resolution.toFixed(3)} u/px`])
   rows.push(['Nest time', elapsedMs < 9500 ? `${(elapsedMs / 1000).toFixed(2)} s` : `${(elapsedMs / 1000).toFixed(1)} s`])
   if (search) {
@@ -761,7 +772,7 @@ function showStats(
     if (search.sheetsSaved > 0) gains.push(`${search.sheetsSaved} sheet${search.sheetsSaved === 1 ? '' : 's'} saved`)
     else if (search.smaller > 0.0005) gains.push(`nest ${(search.smaller * 100).toFixed(1)} % smaller`)
     const times = `${search.improved} better layout${search.improved === 1 ? '' : 's'} found`
-    rows.push(['Gain', search.improved === 0 ? 'none: the first nest was the best found' : `${gains.join(', ') || 'marginally tighter'} (${times})`])
+    rows.push(['Gain', search.improved === 0 ? 'none: the first nest was the best found' : `${gains.join(', ') || 'larger offcuts'} (${times})`])
   }
   if (state.engine) rows.push(['Engine', state.engine === 'wasm' ? 'Rust / WASM' : 'TypeScript'])
   els.stats.innerHTML = ''

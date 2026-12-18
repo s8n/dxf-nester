@@ -90,8 +90,13 @@ orders that promote "container" parts (more empty bbox space than material — C
 frames, brackets) so their pockets exist before the parts that could fill them are
 placed. Leading with only one or two containers is also tried, which keeps pockets
 available for big parts instead of letting containers interlock with each other first.
-A classic bottom-left pass runs as a safety net, and the best pass by parts placed,
-sheet count and stock consumed is kept.
+A classic bottom-left pass runs as a safety net. So do **fill passes**, which prefer
+a free spot inside what the sheet already uses (a window in a frame, the gap beside a
+shorter part) over a lower one that would make the nest's bounding box bigger. The
+best pass is kept, judged by parts placed, then sheet count, then on fixed sheets by
+the **offcuts**: the largest rectangle one straight cut gives back from each sheet
+(everything right of the nest or everything above it). The result panel shows the
+largest one.
 
 Positions are searched on a grid, the **nesting resolution** (auto-chosen from sheet
 and part sizes, overridable under *Advanced*). Each part is rasterized into exactly the
@@ -139,6 +144,9 @@ npm run bench:fetch   # download the drawings into bench/data/ (needs git)
 npm run bench:show    # nest every job, write bench/out/nests.html with a drawing of each
 npm run bench         # nest every job and compare stock consumed with bench/baseline.json
 ```
+
+"Stock consumed" is the sheets used minus those offcuts (for a strip, the used length),
+so one small part on an extra sheet costs a fraction of a sheet, not a whole one.
 
 `npm run bench -- --improve 100` adds 100 keep-improving passes per job.
 `npm run bench -- --save` makes the current results the new baseline, and

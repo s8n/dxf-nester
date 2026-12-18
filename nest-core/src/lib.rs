@@ -42,15 +42,16 @@ impl NestSession {
         self.ctx.instance_count()
     }
 
-    /// Start a pass: policy is "bl" or "contact", with `pool` sheets open.
+    /// Start a pass: policy is "bl" or "contact", with `pool` sheets open;
+    /// `fill` is PassSpec.fill in nester.ts.
     #[wasm_bindgen(js_name = beginPass)]
-    pub fn begin_pass(&mut self, policy: &str, pool: usize) -> Result<(), JsError> {
+    pub fn begin_pass(&mut self, policy: &str, pool: usize, fill: bool) -> Result<(), JsError> {
         let policy = match policy {
             "bl" => nest::Policy::Bl,
             "contact" => nest::Policy::Contact,
             other => return Err(JsError::new(&format!("bad policy: {other}"))),
         };
-        self.ctx.begin_pass(policy, pool);
+        self.ctx.begin_pass(policy, pool, fill);
         Ok(())
     }
 

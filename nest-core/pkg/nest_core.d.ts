@@ -5,9 +5,10 @@ export class NestSession {
     free(): void;
     [Symbol.dispose](): void;
     /**
-     * Start a pass: policy is "bl" or "contact", with `pool` sheets open.
+     * Start a pass: policy is "bl" or "contact", with `pool` sheets open;
+     * `fill` is PassSpec.fill in nester.ts.
      */
-    beginPass(policy: string, pool: number): void;
+    beginPass(policy: string, pool: number, fill: boolean): void;
     instanceCount(): number;
     /**
      * parts_json: NestPart[]; opts_json: NestOptions — the exact TS shapes.
@@ -33,7 +34,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_nestsession_free: (a: number, b: number) => void;
-    readonly nestsession_beginPass: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly nestsession_beginPass: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly nestsession_instanceCount: (a: number) => number;
     readonly nestsession_new: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly nestsession_place: (a: number, b: number, c: number, d: number) => [number, number];

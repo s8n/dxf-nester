@@ -12,14 +12,16 @@ export class NestSession {
         wasm.__wbg_nestsession_free(ptr, 0);
     }
     /**
-     * Start a pass: policy is "bl" or "contact", with `pool` sheets open.
+     * Start a pass: policy is "bl" or "contact", with `pool` sheets open;
+     * `fill` is PassSpec.fill in nester.ts.
      * @param {string} policy
      * @param {number} pool
+     * @param {boolean} fill
      */
-    beginPass(policy, pool) {
+    beginPass(policy, pool, fill) {
         const ptr0 = passStringToWasm0(policy, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.nestsession_beginPass(this.__wbg_ptr, ptr0, len0, pool);
+        const ret = wasm.nestsession_beginPass(this.__wbg_ptr, ptr0, len0, pool, fill);
         if (ret[1]) {
             throw takeFromExternrefTable0(ret[0]);
         }

@@ -4,7 +4,7 @@ import type { NestContext, RasterEngine } from './nester'
 /** The Rust/WASM RasterEngine: a thin adapter over a nest-core session. */
 export function wasmRaster(session: NestSession): RasterEngine {
   return {
-    beginPass: (policy, pool) => session.beginPass(policy, pool),
+    beginPass: (policy, pool, fill) => session.beginPass(policy, pool, fill),
     place(instance, target, overhang) {
       const r = session.place(instance, target, overhang)
       if (r.length === 0) return null

@@ -34,10 +34,10 @@ export interface JobReport {
   length: number | null
   /**
    * Stock consumed, as an absolute figure that does not jump when a job spills
-   * onto one more sheet. Fixed sheets: every sheet but the emptiest counts
-   * whole and the emptiest counts as the share of it inside the bounding box
-   * of its parts (what is left over is a usable offcut), so 8.15 means eight
-   * sheets and a bit. A strip: its used length.
+   * onto one more sheet. Fixed sheets: each sheet counts for what is left of it
+   * after the largest straight-cut offcut (everything right of the nest or
+   * everything above it) is taken back, so 8.15 means eight sheets and a bit.
+   * A strip: its used length.
    */
   consumed: number
   /** The same unit with no waste at all: part area in sheets, or part area over strip width. */

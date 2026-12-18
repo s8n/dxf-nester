@@ -9,6 +9,7 @@ import {
   planImprove,
   planStage1,
   runPassSpec,
+  sheetOffcut,
 } from '../src/nest/nester'
 import type { NestPart, Placement } from '../src/nest/nester'
 import { compactPlacements } from '../src/nest/compact'
@@ -718,5 +719,23 @@ describe('nest', () => {
     expect(improved.sheets[0].usedH).toBeLessThanOrEqual(plain.sheets[0].usedH + 1e-9)
     // Reproducible: the same passes give the same nest.
     expect(nest(parts, opts, undefined, {}, 12)).toEqual(improved)
+  })
+
+  it('puts small parts into a frame\'s window rather than beside the frame', () => {
+    // The lowest free spot for a 30x30 is on the sheet floor right of the
+    // frame; the window is higher up but inside what the sheet already uses.
+    const rings = [
+      [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 120 }, { x: 0, y: 120 }],
+      [{ x: 20, y: 20 }, { x: 20, y: 100 }, { x: 180, y: 100 }, { x: 180, y: 20 }],
+    ]
+    const frame: NestPart = { id: 1, rings, opens: [], width: 200, height: 120, area: 200 * 120 - 160 * 80, count: 1 }
+    const opts = { ...baseOpts, gap: 2, resolution: 0.5, sheetWidth: 300, sheetHeight: 150, rotationStep: 0 }
+    const res = nest([frame, rectPart(2, 30, 30, 4)], opts)
+    expect(res.failures).toHaveLength(0)
+    expect(res.sheets).toHaveLength(1)
+    expect(res.sheets[0].usedW).toBeLessThanOrEqual(200.5)
+    expect(res.sheets[0].usedH).toBeLessThanOrEqual(120.5)
+    // What is left is the strip right of the frame, in one piece.
+    expect(sheetOffcut(opts, res.sheets[0])!.w).toBeGreaterThanOrEqual(99.5)
   })
 })

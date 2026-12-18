@@ -96,6 +96,11 @@ interface Sheet {
   fits: Map<Mask, { x: number; y: number } | null>
   /** The same for searches that may overhang the sheet's far edges (see OVERHANG). */
   fitsOver: Map<Mask, { x: number; y: number } | null>
+  /** Last fit per mask under a cap on x and y (findFit's `cap`), with that cap. */
+  fitsCap: Map<Mask, { capX: number; capY: number; pos: { x: number; y: number } | null }>
+  /** Pixel extent of everything stamped so far. */
+  usedW: number
+  usedH: number
 }
 
 /**
@@ -143,6 +148,14 @@ export interface PassSpec {
    * kinds of pass are run.
    */
   settle?: boolean
+  /**
+   * Prefer a position inside what the sheet already uses (a window in a frame,
+   * a gap beside a shorter part) over one that makes the nest's bounding box
+   * bigger, even when the latter is lower. Keeps the offcut in one piece, but
+   * parts dropped into a frame's window can be in the way of a mating part, so
+   * this too is one kind of pass among several.
+   */
+  fill?: boolean
 }
 
 /** Serializable outcome of one pass — enough to compare passes and to build
@@ -154,9 +167,14 @@ export interface PassResult {
   stockArea: number
   /** Sum of per-sheet used bounding areas — lower = more compact nests, bigger offcuts. */
   usedArea: number
+  /** Fixed-size sheets: the sum over sheets of the largest piece one straight
+   * cut across the sheet frees (see sheetOffcut). 0 otherwise. */
+  offcutArea: number
   failures: number[]
   /** PassSpec.settle of the pass that produced this. */
   settle: boolean
+  /** PassSpec.fill of the pass that produced this. */
+  fill: boolean
 }
 
 /**
@@ -165,7 +183,7 @@ export interface PassResult {
  * behaviour and loses its switch. Only the TypeScript engine reads them.
  */
 export interface Experiments {
-  // None at the moment. Add a switch here, read it via ctx.experiments, and run
+  // Add a switch here, read it via ctx.experiments, and run
   // `npm run bench -- --exp <name>` to compare against the saved baseline.
   [name: string]: boolean | undefined
 }
@@ -456,6 +474,9 @@ export function planStage1(ctx: NestContext): PassSpec[] {
     // parts that interlock, which is where it gets in the way.
     { order: base, policy: 'contact' as Policy, settle: true },
     { order: base, policy: 'bl' as Policy, settle: true },
+    // Filling windows and gaps first keeps offcuts whole (PassSpec.fill).
+    { order: base, policy: 'contact' as Policy, fill: true },
+    { order: base, policy: 'bl' as Policy, fill: true },
   ]
 }
 
@@ -505,7 +526,7 @@ export function planBalanced(ctx: NestContext, best: PassResult): PassSpec[] {
         load[si] += ctx.instances[idx].area
         return si
       })
-      specs.push({ order, policy: 'contact', assign, settle: best.settle })
+      specs.push({ order, policy: 'contact', assign, settle: best.settle, fill: best.fill })
     }
   }
   return specs
@@ -545,7 +566,7 @@ export function planImprove(ctx: NestContext, best: PassResult, start: number, c
       .map((_, n) => n)
       .sort((a, b) => key[b] - key[a] || a - b)
       .map((n) => base[n])
-    const spec: PassSpec = { order, policy: k % 2 ? 'contact' : 'bl', settle: (k >> 1) % 2 === 1 }
+    const spec: PassSpec = { order, policy: k % 2 ? 'contact' : 'bl', settle: (k >> 1) % 2 === 1, fill: (k >> 2) % 2 === 1 }
     if (pool > 1 && k % 3 !== 0) {
       const load = new Array<number>(pool).fill(0)
       spec.assign = order.map((idx) => {
@@ -565,22 +586,35 @@ export function planImprove(ctx: NestContext, best: PassResult, start: number, c
  * tighter per-sheet nests. The used-area tiebreak matters for fixed-size
  * sheets, where every layout with the same sheet count consumes the same stock:
  * preferring compact per-sheet bounding boxes keeps each sheet's leftover a
- * large usable offcut; among equals, the layout that leaves the last sheet
- * emptiest. Ties keep `b`, so folding in spec order keeps the earlier pass
- * regardless of which thread finished first.
+ * large usable offcut — judged by the straight-cut offcuts, then by the boxes.
+ * Ties keep `b`, so folding in spec order keeps the earlier pass regardless of
+ * which thread finished first.
  */
 export function betterPass(a: PassResult, b: PassResult): boolean {
   if (a.placements.length !== b.placements.length) return a.placements.length > b.placements.length
   if (a.sheets.length !== b.sheets.length) return a.sheets.length < b.sheets.length
   if (Math.abs(a.stockArea - b.stockArea) > 1e-9) return a.stockArea < b.stockArea
-  if (Math.abs(a.usedArea - b.usedArea) > 1e-9) return a.usedArea < b.usedArea
-  // Same footprint overall: prefer the earlier sheets fuller and the last one
-  // emptier, which leaves the bigger offcut in one piece.
-  const last = (p: PassResult): number => {
-    const s = p.sheets[p.sheets.length - 1]
-    return s ? s.usedW * s.usedH : 0
-  }
-  return last(a) < last(b) - 1e-9
+  // The same sheets consumed: what differs is what is left of them to reuse.
+  if (Math.abs(a.offcutArea - b.offcutArea) > 1e-9) return a.offcutArea > b.offcutArea
+  return a.usedArea < b.usedArea - 1e-9
+}
+
+/**
+ * The largest rectangle one straight cut across a fixed-size sheet frees:
+ * everything right of the nest, or everything above it, whichever is bigger.
+ * Null when the stock is not a fixed sheet or nothing is left.
+ */
+export function sheetOffcut(
+  opts: { sheetWidth?: number | null; sheetHeight?: number | null },
+  sheet: SheetInfo,
+): { w: number; h: number } | null {
+  const W = opts.sheetWidth
+  const H = opts.sheetHeight
+  if (W == null || H == null) return null
+  const right = { w: Math.max(0, W - sheet.usedW), h: H }
+  const top = { w: W, h: Math.max(0, H - sheet.usedH) }
+  const best = right.w * right.h >= top.w * top.h ? right : top
+  return best.w * best.h > 1e-9 ? best : null
 }
 
 /** Where the grid search put a part: a sheet, an orientation and a pixel position. */
@@ -608,7 +642,8 @@ export interface RasterFit {
  */
 export interface RasterEngine {
   /** Start a pass with `pool` empty sheets already open. */
-  beginPass(policy: Policy, pool: number): void
+  /** `fill`: PassSpec.fill. */
+  beginPass(policy: Policy, pool: number, fill: boolean): void
   /**
    * Best free position for instance `instance` (an index into
    * NestContext.instances): on sheet `target` if it fits there (-1: no
@@ -631,13 +666,14 @@ export interface RasterEngine {
 export function tsRaster(ctx: NestContext): RasterEngine {
   const { innerW, gapPx, pad: PAD, padC: PADC, mirrors } = ctx
   let policy: Policy = 'bl'
+  let fill = false
   let sheets: Sheet[] = []
 
   const newSheet = (): Sheet => {
     const occC = new BitGrid(innerW + 2 * PADC + OVERHANG + 1, Math.max(128, PADC + 1))
     // Sheet floor counts as contact.
     for (let y = 0; y <= PADC; y++) occC.fillSpan(y, 0, occC.w - 1)
-    return { occ: new BitGrid(innerW + 2 * PAD + OVERHANG + 1, 128), occC, contactRows: 0, topNest: 0, fits: new Map(), fitsOver: new Map() }
+    return { occ: new BitGrid(innerW + 2 * PAD + OVERHANG + 1, 128), occC, contactRows: 0, topNest: 0, fits: new Map(), fitsOver: new Map(), fitsCap: new Map(), usedW: 0, usedH: 0 }
   }
 
   // Keep occC's left/right sheet-edge columns marked as rows grow.
@@ -667,22 +703,43 @@ export function tsRaster(ctx: NestContext): RasterEngine {
   // Best position for any allowed orientation of p on one sheet: the policy picks
   // among each orientation's lowest-left fit.
   const bestOnSheet = (p: NestPart, sheet: Sheet, overhang: boolean): { mask: Mask; x: number; y: number } | null => {
+    // PassSpec.fill: how much a position would add to what the sheet already
+    // uses — length for a strip, bounding-box area otherwise.
+    const fillFirst = fill
+    const strip = ctx.sheetH == null && ctx.opts.sheetWidth != null
+    const growth = (mask: Mask, x: number, y: number): number => {
+      const w = Math.max(sheet.usedW, x + mask.w)
+      const h = Math.max(sheet.usedH, y + mask.h)
+      return strip ? h - sheet.usedH : w * h - sheet.usedW * sheet.usedH
+    }
     let sheetBest: { mask: Mask; x: number; y: number } | null = null
     let bestContact = -1
+    let bestGrowth = Infinity
+    const offer = (mask: Mask, x: number, y: number): void => {
+      const g = fillFirst ? growth(mask, x, y) : 0
+      const c = policy === 'contact' ? contactAt(sheet, mask, x, y) : 0
+      const better =
+        !sheetBest ||
+        g < bestGrowth ||
+        (g === bestGrowth && (c > bestContact || (c === bestContact && posBetter(y, x, sheetBest))))
+      if (better) {
+        sheetBest = { mask, x, y }
+        bestContact = c
+        bestGrowth = g
+      }
+    }
     for (const mir of mirrors) {
       for (const rot of rotationsFor(ctx, p)) {
         const mask = getMask(ctx, p, rot, mir)
         if (!mask) continue
         const pos = findFit(sheet, mask, ctx, overhang)
         if (!pos) continue
-        if (policy === 'contact') {
-          const c = contactAt(sheet, mask, pos.x, pos.y)
-          if (!sheetBest || c > bestContact || (c === bestContact && posBetter(pos.y, pos.x, sheetBest))) {
-            sheetBest = { mask, x: pos.x, y: pos.y }
-            bestContact = c
-          }
-        } else if (!sheetBest || posBetter(pos.y, pos.x, sheetBest)) {
-          sheetBest = { mask, x: pos.x, y: pos.y }
+        offer(mask, pos.x, pos.y)
+        // The lowest spot may lie outside what is used so far while a hole or
+        // gap inside it is free: look for one of those too.
+        if (fillFirst && !strip && growth(mask, pos.x, pos.y) > 0 && sheet.usedW >= mask.w && sheet.usedH >= mask.h) {
+          const inside = findFit(sheet, mask, ctx, false, { x: sheet.usedW - mask.w, y: sheet.usedH - mask.h })
+          if (inside) offer(mask, inside.x, inside.y)
         }
       }
     }
@@ -690,8 +747,9 @@ export function tsRaster(ctx: NestContext): RasterEngine {
   }
 
   return {
-    beginPass(pol, pool) {
+    beginPass(pol, pool, fillPass) {
       policy = pol
+      fill = fillPass
       sheets = []
       while (sheets.length < pool) sheets.push(newSheet())
     },
@@ -754,6 +812,8 @@ export function tsRaster(ctx: NestContext): RasterEngine {
         }
       }
       sheet.topNest = Math.max(sheet.topNest, y + (spanY ? 1 : 0) + mask.h + gapPx)
+      sheet.usedW = Math.max(sheet.usedW, x + (spanX ? 1 : 0) + mask.w)
+      sheet.usedH = Math.max(sheet.usedH, y + (spanY ? 1 : 0) + mask.h)
     },
 
     sheetCount: () => sheets.length,
@@ -779,7 +839,7 @@ export function runPassSpec(
   const assign = spec.assign
   let pool = 0
   for (const si of assign ?? []) pool = Math.max(pool, si + 1)
-  engine.beginPass(spec.policy, pool)
+  engine.beginPass(spec.policy, pool, !!spec.fill)
 
   // Exact geometry of everything placed so far.
   let size = 0
@@ -883,8 +943,13 @@ export function runPassSpec(
 
   const stockArea = sheetStockArea(ctx, sheetInfos)
   let usedArea = 0
-  for (const s of sheetInfos) usedArea += s.usedW * s.usedH
-  return { placements, sheets: sheetInfos, placedArea, stockArea, usedArea, failures: [...failures], settle: !!spec.settle }
+  let offcutArea = 0
+  for (const s of sheetInfos) {
+    usedArea += s.usedW * s.usedH
+    const cut = sheetOffcut(ctx.opts, s)
+    if (cut) offcutArea += cut.w * cut.h
+  }
+  return { placements, sheets: sheetInfos, placedArea, stockArea, usedArea, offcutArea, failures: [...failures], settle: !!spec.settle, fill: !!spec.fill }
 }
 
 /**
@@ -1069,16 +1134,30 @@ function buildMask(p: NestPart, theta: number, mirror: boolean, scale: number): 
  * latest. Resumes from the mask's previous fit on this sheet (see Sheet.fits).
  * Returns nest-space pixel coords, or null if the mask cannot fit (height limit).
  */
-function findFit(sheet: Sheet, mask: Mask, ctx: NestContext, overhang: boolean): { x: number; y: number } | null {
+function findFit(
+  sheet: Sheet,
+  mask: Mask,
+  ctx: NestContext,
+  overhang: boolean,
+  /** Only positions up to this column and row (to search inside what is already used). */
+  cap?: { x: number; y: number }
+): { x: number; y: number } | null {
   const PAD = ctx.pad
   const over = overhang ? OVERHANG : 0
   const fits = overhang ? sheet.fitsOver : sheet.fits
   // Positions are whole pixels, but the part's far edge is checked exactly.
-  const maxX = Math.floor(ctx.innerWPx - mask.wPx + PX_EPS) + over
+  let maxX = Math.floor(ctx.innerWPx - mask.wPx + PX_EPS) + over
+  let yLimit = ctx.innerHPx != null ? Math.floor(ctx.innerHPx - mask.hPx + PX_EPS) + over : Infinity
+  if (cap) {
+    maxX = Math.min(maxX, cap.x)
+    yLimit = Math.min(yLimit, cap.y)
+  }
   if (maxX < 0) return null
-  const yLimit = ctx.innerHPx != null ? Math.floor(ctx.innerHPx - mask.hPx + PX_EPS) + over : Infinity
   if (yLimit < 0) return null
-  const prev = fits.get(mask)
+  // A capped search can only resume from an earlier one under the same cap:
+  // a wider cap may open up positions before the old result.
+  const capped = cap ? sheet.fitsCap.get(mask) : undefined
+  const prev = cap ? (capped && capped.capX === cap.x && capped.capY === cap.y ? capped.pos : undefined) : fits.get(mask)
   if (prev === null) return null
   const scanTop = Math.min(sheet.topNest, yLimit)
   const occ = sheet.occ
@@ -1116,6 +1195,7 @@ function findFit(sheet: Sheet, mask: Mask, ctx: NestContext, overhang: boolean):
     }
     y = end + 1
   }
-  fits.set(mask, found)
+  if (cap) sheet.fitsCap.set(mask, { capX: cap.x, capY: cap.y, pos: found })
+  else fits.set(mask, found)
   return found
 }

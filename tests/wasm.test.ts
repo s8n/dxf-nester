@@ -208,4 +208,17 @@ describe('wasm engine equivalence', () => {
     // A resolution finer than the grid cap: both engines must clamp it the same way.
     compareEngines([rectPart(5, 30, 15, 6)], { gap: 0.2, margin: 0, resolution: 0.001, sheetWidth: 150, sheetHeight: 400, rotationStep: 90, mirror: false })
   }, 240_000)
+
+  it('matches the TS engine on fill passes (parts into a frame\'s window)', () => {
+    const rings = [
+      [{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 120 }, { x: 0, y: 120 }],
+      [{ x: 20, y: 20 }, { x: 20, y: 100 }, { x: 180, y: 100 }, { x: 180, y: 20 }],
+    ]
+    const frame: NestPart = { id: 1, rings, opens: [], width: 200, height: 120, area: 200 * 120 - 160 * 80, count: 2 }
+    const { ts } = compareEngines([frame, rectPart(2, 30, 30, 9), rectPart(3, 90, 12, 5)], {
+      gap: 2, margin: 3, resolution: 0.5, sheetWidth: 300, sheetHeight: 150, rotationStep: 90, mirror: false,
+    })
+    expect(ts.failures).toHaveLength(0)
+    expect(ts.fill).toBe(true)
+  })
 })

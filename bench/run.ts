@@ -13,7 +13,7 @@
 // in the TypeScript engine. Results are deterministic; only the times vary.
 //
 // The figure compared is "stock consumed" (see measure() in lib.ts): sheets
-// with the emptiest one counted by its parts' bounding box, or strip length.
+// minus each sheet's largest straight-cut offcut, or strip length.
 // Lower is better. Strip jobs with a published result also show their density
 // (percent of the used strip covered) next to the best published one.
 

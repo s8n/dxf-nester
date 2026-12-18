@@ -206,10 +206,10 @@ export interface Measured {
   length: number | null
   /**
    * Stock consumed, as an absolute figure that does not jump when a job spills
-   * onto one more sheet. Fixed sheets: every sheet but the emptiest counts
-   * whole and the emptiest counts as the share of it inside the bounding box
-   * of its parts (what is left over is a usable offcut), so 8.15 means eight
-   * sheets and a bit. A strip: its used length.
+   * onto one more sheet. Fixed sheets: each sheet counts for what is left of it
+   * after the largest straight-cut offcut (everything right of the nest or
+   * everything above it) is taken back, so 8.15 means eight sheets and a bit.
+   * A strip: its used length.
    */
   consumed: number
   /** The same unit with no waste at all: part area in sheets, or part area over strip width. */
@@ -223,13 +223,18 @@ export function measure(loaded: LoadedJob, res: NestResult): Measured {
   const placedArea = res.placements.reduce((s, pl) => s + areaOf.get(pl.partId)!, 0)
   const strip = res.sheetH == null
   const length = strip ? Math.max(0, ...res.sheets.map((s) => s.usedH)) : null
-  const emptiest = Math.min(1, ...res.sheets.map((s) => (s.usedW * s.usedH) / (res.sheetW * (res.sheetH ?? 1))))
+  // Fixed sheets: every sheet counts for what one straight cut cannot give
+  // back — the nester's own measure (sheetOffcut), repeated here so this file
+  // also runs against older versions of the nester.
+  const sheetArea = res.sheetW * (res.sheetH ?? 1)
+  const kept = (s: { usedW: number; usedH: number }): number =>
+    1 - Math.max(Math.max(0, res.sheetW - s.usedW) * (res.sheetH ?? 0), res.sheetW * Math.max(0, (res.sheetH ?? 0) - s.usedH)) / sheetArea
   return {
     pieces: loaded.parts.reduce((s, p) => s + p.count, 0),
     placed: res.placements.length,
     sheets: res.sheets.length,
     length,
-    consumed: strip ? length! : Math.max(0, res.sheets.length - 1) + emptiest,
+    consumed: strip ? length! : res.sheets.reduce((sum, s) => sum + kept(s), 0),
     ideal: strip ? placedArea / res.sheetW : placedArea / (res.sheetW * res.sheetH!),
     // For a strip the nester's own figure is against its bounding box; the
     // benchmark convention is parts over (strip width x used length).
