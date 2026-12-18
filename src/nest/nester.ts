@@ -335,6 +335,10 @@ function addOrder(instances: NestPart[], orders: number[][], order: number[] | n
   if (!orders.some(sameAs)) orders.push(order)
 }
 
+/** A squared-up orientation is added when it shrinks a part's bounding box to
+ * this share of what the rotation steps manage, or less (see partOrientations). */
+const SQUARE_UP_GAIN = 0.9
+
 /** The orientations a part may take, in degrees (see partOrientations). */
 function rotationsFor(ctx: NestContext, p: NestPart): number[] {
   return ctx.partRotations.get(p.id) ?? ctx.rotations
@@ -351,13 +355,17 @@ function rotationsFor(ctx: NestContext, p: NestPart): number[] {
  */
 function partOrientations(p: NestPart, rotations: number[], opts: NestOptions): number[] {
   if (opts.exactRotations || opts.rotationStep <= 0 || opts.rotationStep > 90) return rotations
-  const angle = minBoxAngle(p)
-  const quarter = (a: number): number => ((a % 90) + 90) % 90
-  const known = rotations.some((r) => {
-    const d = Math.abs(quarter(r) - quarter(angle))
-    return Math.min(d, 90 - d) < 0.25
-  })
-  if (known) return rotations
+  const { angle, area } = minBoxAngle(p)
+  // Only worth the extra orientations (each one is another scan of the sheet
+  // per placement) if it makes the box clearly smaller than the allowed steps
+  // already do. A rectangle drawn askew gains a lot; a curvy part whose
+  // smallest box happens to sit a few degrees off gains nothing.
+  let stepArea = Infinity
+  for (const r of rotations) {
+    const box = orientedBBox(p, (r * Math.PI) / 180)
+    stepArea = Math.min(stepArea, box.w * box.h)
+  }
+  if (area > stepArea * SQUARE_UP_GAIN) return rotations
   return [...rotations, ...[0, 90, 180, 270].map((q) => (((angle + q) % 360) + 360) % 360)]
 }
 
@@ -366,9 +374,9 @@ function partOrientations(p: NestPart, rotations: number[], opts: NestOptions): 
  * smallest box around a shape always lies along an edge of its convex hull,
  * so it is enough to try turning each hull edge level.
  */
-function minBoxAngle(p: NestPart): number {
+function minBoxAngle(p: NestPart): { angle: number; area: number } {
   const pts = [...p.rings, ...p.opens].flat()
-  if (pts.length < 3) return 0
+  if (pts.length < 3) return { angle: 0, area: p.width * p.height }
   // Convex hull (Andrew's monotone chain).
   const sorted = [...pts].sort((a, b) => a.x - b.x || a.y - b.y)
   const cross = (o: Pt, a: Pt, b: Pt): number => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
@@ -408,7 +416,7 @@ function minBoxAngle(p: NestPart): number {
       best = (turn * 180) / Math.PI
     }
   }
-  return best
+  return { angle: best, area: bestArea }
 }
 
 function getMask(ctx: NestContext, p: NestPart, rot: number, mir: boolean): Mask | null {

@@ -63,6 +63,72 @@
         "Compartment2.DXF"
       ]
     },
+    "mearm": {
+      "repo": "https://github.com/mimeindustries/MeArm",
+      "commit": "35398456ff3f1cded211198909bcd571d86102b3",
+      "license": "CC-BY-SA-3.0",
+      "paths": [
+        "hardware/Robot Chassis/v2/MeArmV2.dxf"
+      ]
+    },
+    "openrov": {
+      "repo": "https://github.com/OpenROV/openrov-hardware",
+      "commit": "1268e948fb9c60c38a0b1f7c6450b466558e7342",
+      "license": "CC-BY-NC-SA-4.0",
+      "paths": [
+        "CAD_Files_OpenROV_v2_7/DXF"
+      ]
+    },
+    "jpl-rover": {
+      "repo": "https://github.com/nasa-jpl/open-source-rover",
+      "commit": "725d5b7e10a92ba8dc64480ce287313c68fa150f",
+      "license": "Apache-2.0",
+      "paths": [
+        "mechanical/body/laser_cut_parts/dxf"
+      ]
+    },
+    "lifetrac": {
+      "repo": "https://github.com/OpenSourceEcology/LifeTrac",
+      "commit": "bfd14484cfcb01d039571cc99386cd3de300c02a",
+      "license": "not stated in the repository; fetch only, do not redistribute",
+      "paths": [
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf"
+      ]
+    },
+    "opentrons": {
+      "repo": "https://github.com/Opentrons/otone_hardware",
+      "commit": "5488af883a50c170301a0c1845abd50a51b9dfb3",
+      "license": "Apache-2.0",
+      "paths": [
+        "models"
+      ]
+    },
+    "reprappro-mendel": {
+      "repo": "https://github.com/reprappro/Mendel",
+      "commit": "764c79b54fda19b809c08d653e87af644017ceb9",
+      "license": "not stated in the repository; fetch only, do not redistribute",
+      "paths": [
+        "dxf/3mmSheet.DXF",
+        "dxf/6mmSheet.DXF"
+      ]
+    },
+    "reprappro-fisher": {
+      "repo": "https://github.com/reprappro/Fisher",
+      "commit": "388813ab87ff82d408dac96e1a569c7f213af2df",
+      "license": "GPL-2.0",
+      "paths": [
+        "dxf/1195 - 02.DXF",
+        "dxf/1196 - 02.DXF"
+      ]
+    },
+    "itopie": {
+      "repo": "https://github.com/lautr3k/RepRap-iTopie",
+      "commit": "cafd2e9f0a0e8649587fa77eba56c08734868e5c",
+      "license": "GPL (see LICENSE.md in the repository)",
+      "paths": [
+        "build/output/iTopie_plates-LaserCut-16mm_thickness.dxf"
+      ]
+    },
     "local": {
       "repo": null,
       "commit": null,
@@ -513,6 +579,206 @@
         "margin": 10
       },
       "gap": 12,
+      "closedOnly": true
+    },
+    {
+      "id": "mearm-v2",
+      "title": "MeArm robot arm v2",
+      "kind": "laser-cut robot arm kit, many small irregular parts",
+      "source": "mearm",
+      "format": "dxf",
+      "files": [
+        "hardware/Robot Chassis/v2/MeArmV2.dxf"
+      ],
+      "sheet": {
+        "width": 300,
+        "height": 200,
+        "margin": 3
+      },
+      "gap": 1,
+      "closedOnly": true
+    },
+    {
+      "id": "openrov-2.7",
+      "title": "OpenROV 2.7 acrylic parts",
+      "kind": "underwater ROV, mixed plates, rings and brackets",
+      "source": "openrov",
+      "format": "dxf",
+      "files": [
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Aft Endcap/Aft Endcap Inner_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Aft Endcap/Aft Endcap Middle_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Aft Endcap/Aft Endcap Outer_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Forward Endcap/Forward Endcap Outer_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Forward Endcap/Forward Endcap_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Forward Endcap/Forward Endcap_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Polyfuse Adapter_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Aft/Electronics Chassis Main_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Aft/Electronics Chassis Main_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Aft/Electronics Chassis Servo Mount_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Aft/Electronics Chassis Side_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Aft/Electronics Chassis Wall_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Forward/Electronics Chassis Faceplate Mount Inner_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Forward/Electronics Chassis Faceplate Mount Outer_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Forward/Electronics Chassis Faceplate_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Endcaps/Electronics Endcaps Inner Flange_1.5 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Endcaps/Electronics Endcaps Inner Gland_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Endcaps/Electronics Endcaps Middle Flange_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Endcaps/Electronics Endcaps Outer Flange_1.5 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Endcaps/Electronics Endcaps Outer Gland Wall_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Main Structure/Bulkhead_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Main Structure/Handle_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Main Structure/Harness Pusher_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Main Structure/Top Plate_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Main Structure/Vertical Motor Mount_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Topside Adapter/Bottom_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Topside Adapter/RJ45Plate_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Topside Adapter/Side_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Topside Adapter/TerminalPlate_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Topside Adapter/Top_3 millimeter.dxf"
+      ],
+      "sheet": {
+        "width": 600,
+        "height": 300,
+        "margin": 5
+      },
+      "gap": 2,
+      "closedOnly": true
+    },
+    {
+      "id": "jpl-rover-body",
+      "title": "JPL Open Source Rover body plates",
+      "kind": "laser-cut rover body panels",
+      "source": "jpl-rover",
+      "format": "dxf",
+      "files": [
+        "mechanical/body/laser_cut_parts/dxf/back_plate_standoff.dxf",
+        "mechanical/body/laser_cut_parts/dxf/bottom_plate.dxf",
+        "mechanical/body/laser_cut_parts/dxf/front_plate_standoff.dxf",
+        "mechanical/body/laser_cut_parts/dxf/gap_slat.dxf",
+        "mechanical/body/laser_cut_parts/dxf/side_plate.dxf",
+        "mechanical/body/laser_cut_parts/dxf/top_front.dxf",
+        "mechanical/body/laser_cut_parts/dxf/top_rear.dxf"
+      ],
+      "sheet": {
+        "width": 600,
+        "height": 400,
+        "margin": 5
+      },
+      "gap": 3,
+      "copies": 2
+    },
+    {
+      "id": "lifetrac-plates",
+      "title": "LifeTrac tractor structural plates",
+      "kind": "plasma-cut steel plates, large parts",
+      "source": "lifetrac",
+      "format": "dxf",
+      "files": [
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P1_side-panel-outer-left.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P2_side-panel-outer-right.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P3_side-panel-inner.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P4_back-stiffener-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P5_front-stiffener-plate-centre.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P6_front-stiffener-plate-outer.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P7_bottom-stiffener-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P8_motor-mounting-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P9_arm-side-plate-inner.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P10_arm-side-plate-outer.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P11_arm-pivot-mount-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P12_bucket-back-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P13_bucket-bottom-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P14_bucket-side-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P15_platform-deck.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P16_platform-pivot-bracket.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P17_wheel-hub-lug-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P18_wheel-hub-gusset.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P19_bucket-cutting-edge.dxf"
+      ],
+      "sheet": {
+        "width": 2440,
+        "height": 1220,
+        "margin": 10
+      },
+      "gap": 10,
+      "closedOnly": true
+    },
+    {
+      "id": "opentrons-ot1",
+      "title": "Opentrons OT-One plates and mounts",
+      "kind": "lab robot, a large baseplate with rails and small mounts",
+      "source": "opentrons",
+      "format": "dxf",
+      "files": [
+        "models/1001_A_Baseplate.dxf",
+        "models/1002_Motor_Mount_Plate.dxf",
+        "models/1005_Z_Rail_Spacer.dxf",
+        "models/1006_Pipette_Rail_Mount.dxf",
+        "models/1007_A_Motor Mount_Set.dxf",
+        "models/1009_Z_Motor_Lock.dxf",
+        "models/1011_Baseplate_Rails.dxf",
+        "models/1012_Camera_Mount.dxf",
+        "models/1013_Etips_Rack_Top.dxf",
+        "models/1014_Etips_Rack_Bottom.dxf"
+      ],
+      "sheet": {
+        "width": 1220,
+        "height": 610,
+        "margin": 2
+      },
+      "gap": 2,
+      "closedOnly": true
+    },
+    {
+      "id": "reprappro-mendel",
+      "title": "RepRapPro Mendel 3 mm and 6 mm sheets",
+      "kind": "printer kit, panels with many small brackets",
+      "source": "reprappro-mendel",
+      "format": "dxf",
+      "files": [
+        "dxf/3mmSheet.DXF",
+        "dxf/6mmSheet.DXF"
+      ],
+      "sheet": {
+        "width": 600,
+        "height": 400,
+        "margin": 5
+      },
+      "gap": 2,
+      "closedOnly": true
+    },
+    {
+      "id": "reprappro-fisher",
+      "title": "RepRapPro Fisher delta printer panels",
+      "kind": "printer kit, long panels with thin strips",
+      "source": "reprappro-fisher",
+      "format": "dxf",
+      "files": [
+        "dxf/1195 - 02.DXF",
+        "dxf/1196 - 02.DXF"
+      ],
+      "sheet": {
+        "width": 600,
+        "height": 400,
+        "margin": 5
+      },
+      "gap": 2,
+      "closedOnly": true
+    },
+    {
+      "id": "itopie-plates",
+      "title": "RepRap iTopie frame plates",
+      "kind": "CNC-cut MDF printer frame, big plates and small parts",
+      "source": "itopie",
+      "format": "dxf",
+      "files": [
+        "build/output/iTopie_plates-LaserCut-16mm_thickness.dxf"
+      ],
+      "sheet": {
+        "width": 1220,
+        "height": 610,
+        "margin": 5
+      },
+      "gap": 3,
       "closedOnly": true
     },
     {
