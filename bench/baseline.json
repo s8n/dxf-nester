@@ -5,7 +5,7 @@
     "sheets": 1,
     "consumed": 10591.746752334015,
     "ideal": 8705.466326530612,
-    "seconds": 0.3858175379999999
+    "seconds": 0.39473962099999993
   },
   "esicup-blaz": {
     "placed": 28,
@@ -13,7 +13,7 @@
     "sheets": 1,
     "consumed": 30.566666666666663,
     "ideal": 21.6,
-    "seconds": 0.5595311290000002
+    "seconds": 0.5803870139999997
   },
   "esicup-dagli": {
     "placed": 30,
@@ -21,7 +21,7 @@
     "sheets": 1,
     "consumed": 62.03333333333333,
     "ideal": 50.575,
-    "seconds": 0.30669174900000007
+    "seconds": 0.2971775339999999
   },
   "esicup-dighe1": {
     "placed": 16,
@@ -29,7 +29,7 @@
     "sheets": 1,
     "consumed": 155.52797385620917,
     "ideal": 100,
-    "seconds": 1.2714078289999997
+    "seconds": 1.2700138890000008
   },
   "esicup-dighe2": {
     "placed": 10,
@@ -37,7 +37,7 @@
     "sheets": 1,
     "consumed": 141.54615384615386,
     "ideal": 100,
-    "seconds": 0.3597145729999993
+    "seconds": 0.35875934400000004
   },
   "esicup-fu": {
     "placed": 12,
@@ -45,7 +45,7 @@
     "sheets": 1,
     "consumed": 38,
     "ideal": 28.5,
-    "seconds": 1.229617083000001
+    "seconds": 1.190685724
   },
   "esicup-han": {
     "placed": 23,
@@ -53,7 +53,7 @@
     "sheets": 1,
     "consumed": 51,
     "ideal": 33.793103448275865,
-    "seconds": 0.20416232200000012
+    "seconds": 0.19575496600000042
   },
   "esicup-jakobs1": {
     "placed": 25,
@@ -61,7 +61,7 @@
     "sheets": 1,
     "consumed": 13,
     "ideal": 9.8,
-    "seconds": 0.2185467090000002
+    "seconds": 0.21384314599999926
   },
   "esicup-jakobs2": {
     "placed": 25,
@@ -69,7 +69,7 @@
     "sheets": 1,
     "consumed": 28,
     "ideal": 19.3,
-    "seconds": 0.39793274700000075
+    "seconds": 0.37564562899999876
   },
   "esicup-mao": {
     "placed": 20,
@@ -77,7 +77,7 @@
     "sheets": 1,
     "consumed": 1934.9404705863287,
     "ideal": 1473.9674509803922,
-    "seconds": 0.22462959000000046
+    "seconds": 0.2098744799999986
   },
   "esicup-marques": {
     "placed": 24,
@@ -85,7 +85,7 @@
     "sheets": 1,
     "consumed": 83.7042612942613,
     "ideal": 69.17307692307692,
-    "seconds": 0.35553411499999854
+    "seconds": 0.34221285400000123
   },
   "esicup-shapes0": {
     "placed": 43,
@@ -93,7 +93,7 @@
     "sheets": 1,
     "consumed": 68.53333333333333,
     "ideal": 39.9,
-    "seconds": 0.1770940330000012
+    "seconds": 0.17496880899999998
   },
   "esicup-shapes1": {
     "placed": 43,
@@ -101,7 +101,7 @@
     "sheets": 1,
     "consumed": 61.022222222222226,
     "ideal": 39.9,
-    "seconds": 0.185222033
+    "seconds": 0.179438431999999
   },
   "esicup-shirts": {
     "placed": 99,
@@ -109,7 +109,7 @@
     "sheets": 1,
     "consumed": 65.75555555555556,
     "ideal": 54,
-    "seconds": 0.22533847499999865
+    "seconds": 0.21572714500000076
   },
   "esicup-swim": {
     "placed": 48,
@@ -117,7 +117,7 @@
     "sheets": 1,
     "consumed": 6596.357727970277,
     "ideal": 4423.03633518776,
-    "seconds": 0.6762784320000009
+    "seconds": 0.6770893759999999
   },
   "esicup-trousers": {
     "placed": 64,
@@ -125,7 +125,7 @@
     "sheets": 1,
     "consumed": 264.2394444444444,
     "ideal": 217.80379746835442,
-    "seconds": 0.44359727699999896
+    "seconds": 0.4257665969999998
   },
   "voron0-panels": {
     "placed": 11,
@@ -133,15 +133,15 @@
     "sheets": 3,
     "consumed": 1.5942068713450293,
     "ideal": 1.4708920173360545,
-    "seconds": 0.10231716000000052
+    "seconds": 0.09844321800000035
   },
   "lasersaur-parts": {
     "placed": 27,
     "pieces": 27,
     "sheets": 1,
-    "consumed": 0.4734557748538012,
+    "consumed": 0.49122807017543857,
     "ideal": 0.2832103527193326,
-    "seconds": 0.8531951770000015
+    "seconds": 0.861501632999998
   },
   "mendel90-frame": {
     "placed": 6,
@@ -149,7 +149,7 @@
     "sheets": 1,
     "consumed": 0.773284912109375,
     "ideal": 0.6841888928005063,
-    "seconds": 0.12934913400000006
+    "seconds": 0.13282445599999845
   },
   "risha-compartments-x4": {
     "placed": 8,
@@ -157,7 +157,7 @@
     "sheets": 3,
     "consumed": 1.82379150390625,
     "ideal": 1.4087334523805657,
-    "seconds": 0.09739419500000077
+    "seconds": 0.09743984799999816
   },
   "skylark-floor": {
     "placed": 32,
@@ -165,15 +165,15 @@
     "sheets": 3,
     "consumed": 1.836456298828125,
     "ideal": 1.5134001971567663,
-    "seconds": 1.0715541310000007
+    "seconds": 1.0770157380000018
   },
   "skylark-roof": {
     "placed": 85,
     "pieces": 85,
     "sheets": 5,
-    "consumed": 2.96826171875,
+    "consumed": 2.9644775390625,
     "ideal": 2.5005226489213705,
-    "seconds": 3.7408531540000003
+    "seconds": 3.8163502660000015
   },
   "skylark-wall": {
     "placed": 45,
@@ -181,7 +181,7 @@
     "sheets": 2,
     "consumed": 1.5234375,
     "ideal": 1.3063090562263227,
-    "seconds": 1.5602455880000017
+    "seconds": 1.6105635239999974
   },
   "skylark-kit": {
     "placed": 162,
@@ -189,15 +189,15 @@
     "sheets": 9,
     "consumed": 6.27569580078125,
     "ideal": 5.320231902304435,
-    "seconds": 10.834841948000001
+    "seconds": 10.536982992999997
   },
   "mearm-v2": {
     "placed": 35,
     "pieces": 35,
     "sheets": 2,
-    "consumed": 1.8408260233918128,
+    "consumed": 1.841328581871345,
     "ideal": 1.1854077258499949,
-    "seconds": 3.946023838999994
+    "seconds": 3.109727264000001
   },
   "openrov-2.7": {
     "placed": 30,
@@ -205,15 +205,15 @@
     "sheets": 2,
     "consumed": 0.95587158203125,
     "ideal": 0.6199958719783166,
-    "seconds": 0.8209388400000025
+    "seconds": 0.8390845679999984
   },
   "jpl-rover-body": {
     "placed": 14,
     "pieces": 14,
     "sheets": 3,
-    "consumed": 2.315858004385965,
+    "consumed": 2.3376507675438596,
     "ideal": 2.0830136130043755,
-    "seconds": 0.23842948899999464
+    "seconds": 0.2022781459999969
   },
   "lifetrac-plates": {
     "placed": 19,
@@ -221,7 +221,7 @@
     "sheets": 4,
     "consumed": 2.948760986328125,
     "ideal": 2.379525483235575,
-    "seconds": 1.5532232179999992
+    "seconds": 1.2881757759999963
   },
   "opentrons-ot1": {
     "placed": 23,
@@ -229,7 +229,7 @@
     "sheets": 2,
     "consumed": 1.063934326171875,
     "ideal": 0.9100571911815644,
-    "seconds": 1.5935403159999988
+    "seconds": 0.963842865999999
   },
   "reprappro-mendel": {
     "placed": 8,
@@ -237,23 +237,23 @@
     "sheets": 1,
     "consumed": 0.7053865131578948,
     "ideal": 0.5159436048320141,
-    "seconds": 0.5021883339999913
+    "seconds": 0.5094637870000006
   },
   "reprappro-fisher": {
     "placed": 38,
     "pieces": 38,
     "sheets": 2,
-    "consumed": 1.2840597587719298,
+    "consumed": 1.3429276315789473,
     "ideal": 0.9183334190768917,
-    "seconds": 0.9232315999999992
+    "seconds": 0.9084654859999864
   },
   "itopie-plates": {
     "placed": 63,
     "pieces": 63,
     "sheets": 2,
-    "consumed": 1.136932373046875,
-    "ideal": 0.8317508722774922,
-    "seconds": 19.805646326
+    "consumed": 1.276092529296875,
+    "ideal": 0.8317508722774914,
+    "seconds": 21.075952185000002
   },
   "case": {
     "placed": 8,
@@ -261,7 +261,7 @@
     "sheets": 1,
     "consumed": 0.74462890625,
     "ideal": 0.5794303643654224,
-    "seconds": 0.32886571299999195
+    "seconds": 0.32565834900000484
   },
   "case-x3": {
     "placed": 24,
@@ -269,7 +269,7 @@
     "sheets": 3,
     "consumed": 2.23388671875,
     "ideal": 1.738291093096267,
-    "seconds": 2.351362810999999
+    "seconds": 2.4018733060000086
   },
   "fancase": {
     "placed": 8,
@@ -277,7 +277,7 @@
     "sheets": 2,
     "consumed": 1.495452880859375,
     "ideal": 1.1424740950767887,
-    "seconds": 1.192846801000007
+    "seconds": 1.1984264629999961
   },
   "voron0-panels-skewed": {
     "placed": 11,
@@ -285,15 +285,15 @@
     "sheets": 3,
     "consumed": 1.608095760233918,
     "ideal": 1.4708920173360547,
-    "seconds": 0.8597413019999949
+    "seconds": 0.849717628000013
   },
   "mendel90-frame-skewed": {
     "placed": 6,
     "pieces": 6,
     "sheets": 1,
-    "consumed": 0.7386474609375,
+    "consumed": 0.755157470703125,
     "ideal": 0.6841888928005063,
-    "seconds": 0.49661447600000247
+    "seconds": 0.4892436119999911
   },
   "lasersaur-parts-skewed": {
     "placed": 27,
@@ -301,7 +301,7 @@
     "sheets": 1,
     "consumed": 0.4970760233918129,
     "ideal": 0.2832103527193326,
-    "seconds": 3.782313793999987
+    "seconds": 3.738538990000001
   },
   "case-skewed": {
     "placed": 8,
@@ -309,6 +309,6 @@
     "sheets": 2,
     "consumed": 0.761444091796875,
     "ideal": 0.5794303643654224,
-    "seconds": 1.1273439209999925
+    "seconds": 1.1977986930000042
   }
 }

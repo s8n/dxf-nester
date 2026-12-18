@@ -651,7 +651,7 @@ export function betterPass(a: PassResult, b: PassResult): boolean {
   // Both measured with some slack (a coarse grid; float sums): a difference
   // has to be worth having before it decides.
   const shared = (): number => (Math.abs(a.sharedCut - b.sharedCut) > 0.01 * Math.max(a.sharedCut, b.sharedCut, 1) ? a.sharedCut - b.sharedCut : 0)
-  const leftover = (): number => (Math.abs(a.leftoverScore - b.leftoverScore) > 0.005 ? a.leftoverScore - b.leftoverScore : 0)
+  const leftover = (): number => (Math.abs(a.leftoverScore - b.leftoverScore) > 0.002 ? a.leftoverScore - b.leftoverScore : 0)
   const d = a.sharedFirst ? shared() || leftover() : leftover() || shared()
   if (d !== 0) return d > 0
   if (Math.abs(a.spanArea - b.spanArea) > 1e-6) return a.spanArea < b.spanArea

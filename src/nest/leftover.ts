@@ -35,8 +35,10 @@ export interface Leftover {
   area: number
   /**
    * What layouts are ranked by: per piece its share `s` of one stock rectangle,
-   * as s + s²/2, summed. Mostly the total kept; the square makes one big piece
-   * count for more than the same area in several.
+   * as s^1.5, summed. A small offcut is much less useful than a large one, so
+   * area counts for more the bigger the piece it is on: on a piece of 30 % of
+   * a sheet about 2.4 times what it counts on one of 5 %, and merging two
+   * pieces of 20 % into one is worth giving up a fifth of their area.
    */
   score: number
 }
@@ -177,7 +179,7 @@ export function nestLeftover(
       const share = (piece.w * piece.h) / (w * h)
       out.pieces.push(piece)
       out.area += piece.w * piece.h
-      out.score += share + (share * share) / 2
+      out.score += Math.pow(share, 1.5)
     }
   }
   return out
