@@ -74,6 +74,41 @@ part, so importers like LightBurn can select and configure each part directly. W
 *By layer* grouping the original layers are kept instead. All layers are declared in
 a layer table with distinct colors.
 
+## Optimization goal
+
+What a nest is trying to be, in order of priority. Later goals only decide between
+layouts that are equal on the earlier ones.
+
+1. **Every part placed.**
+2. **Least material:** the fewest sheets (or the shortest strip).
+3. **The most reusable leftover.** Not one big offcut for its own sake: all the
+   continuous free surface that is worth keeping, on every sheet. That includes the
+   drop from a frame's window, which is an offcut too. A piece below a minimum size
+   counts for nothing, however much of it there is: it goes in the bin. So small parts
+   belong in the gaps that are already too small to keep, and a part in the middle of
+   a free area, splitting it in two, is worse than the same part at its edge even
+   though the area used is identical.
+4. **With spacing 0, the most shared cut line**, so the cutter has less to do. This
+   pays off when coincident lines are merged on export; unmerged, a shared edge is
+   still cut twice.
+
+The order is a judgement: material normally costs more than cutting time, so 4 never
+overrides 3. Finding the best nest by these measures is not something a program can
+guarantee (the problem is NP-hard); the goal says what "better" means when two
+layouts are compared, and what the placement rules should aim at.
+
+Where the code stands against it:
+
+- 1 and 2 are what layouts are ranked by first.
+- 3 is approximated. The ranking measures one rectangle per sheet (the largest one a
+  straight cut gives back; under a tenth of the sheet's short side it does not count)
+  and then how much the nest keeps to itself. Free space inside a frame's window is
+  not measured, so a part that splits it is not penalized, and the minimum size is a
+  fixed share of the sheet, not a setting.
+- 4 is pursued during placement (the touching-perimeter rule, and the exact
+  compaction that makes neighbours really coincide) but is not part of the ranking:
+  two otherwise equal layouts are not compared by how much edge they share.
+
 ## How the nesting works
 
 Parts are rasterized onto a bitset grid (with holes and pockets kept open, plus a
