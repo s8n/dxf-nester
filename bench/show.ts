@@ -97,7 +97,11 @@ function draw(loaded: LoadedJob, res: NestResult): string {
 }
 
 const manifest = readManifest()
-const words = process.argv.slice(2)
+const args = process.argv.slice(2)
+// --improve N: extra "keep improving" layouts per job (default: the app's 200; 0 = first nest only).
+const at = args.indexOf('--improve')
+const improve = at >= 0 ? Math.max(0, parseInt(args[at + 1] ?? '', 10) || 0) : 200
+const words = args.filter((w, i) => !w.startsWith('--') && (at < 0 || i !== at + 1))
 const reports: JobReport[] = []
 for (const job of manifest.jobs) {
   if (words.length && !words.some((w) => job.id.includes(w))) continue
@@ -108,7 +112,7 @@ for (const job of manifest.jobs) {
   const loaded = loadJob(job)
   const pieces = loaded.parts.reduce((s, p) => s + p.count, 0)
   const t0 = performance.now()
-  const res = nest(loaded.parts, loaded.opts)
+  const res = nest(loaded.parts, loaded.opts, undefined, {}, improve)
   const seconds = (performance.now() - t0) / 1000
   const strip = res.sheetH == null
   const { length, consumed, ideal, utilization } = measure(loaded, res)
@@ -143,5 +147,5 @@ for (const job of manifest.jobs) {
 }
 const outDir = join(BENCH_DIR, 'out')
 mkdirSync(outDir, { recursive: true })
-writeFileSync(join(outDir, 'nests.json'), JSON.stringify(reports))
+writeFileSync(join(outDir, 'nests.json'), JSON.stringify(reports.map((r) => ({ ...r, improve }))))
 console.log(`\nwrote ${join(outDir, 'nests.json')}`)

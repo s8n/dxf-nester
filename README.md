@@ -204,7 +204,7 @@ ESICUP strip-packing instances.
 
 ```bash
 npm run bench:fetch   # download the drawings into bench/data/ (needs git)
-npm run bench:show    # nest every job, write bench/out/nests.html with a drawing of each
+npm run bench:show    # nest every job (200 extra layouts each), write bench/out/nests.html with a drawing of each
 npm run bench         # nest every job and compare stock consumed with bench/baseline.json
 ```
 
