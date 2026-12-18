@@ -136,6 +136,9 @@ struct Sheet {
     row_hi: Vec<usize>,
     col_lo: Vec<usize>,
     col_hi: Vec<usize>,
+    /// Fill passes: the occupancy grid with, in every row, everything outside
+    /// [row_lo, row_hi) marked occupied too (Sheet.hull in nester.ts).
+    hull: Option<BitGrid>,
 }
 
 /// How much wider the nest gets row by row, and taller column by column, with
@@ -525,6 +528,8 @@ fn find_fit(
     // Only positions up to this column and row (to search inside what is
     // already used); row usize::MAX = no row limit.
     cap: Option<(usize, usize)>,
+    // Search Sheet::hull instead of the plain occupancy (needs `cap`; not remembered).
+    hull: bool,
 ) -> Option<(usize, usize)> {
     let over = if overhang { OVERHANG as f64 } else { 0.0 };
     // Positions are whole pixels, but the part's far edge is checked exactly.
@@ -555,6 +560,7 @@ fn find_fit(
     };
     // A capped search can only resume from an earlier one under the same cap.
     let known = match cap {
+        _ if hull => None,
         Some((cx, cy)) => match sheet.fits_cap[slot].get(&mi) {
             Some(&(px, py, pos)) if px == cx && py == cy => Some(pos),
             _ => None,
@@ -566,28 +572,31 @@ fn find_fit(
         Some(Some(p)) => Some(p),
         None => None,
     };
+    let top_nest = sheet.top_nest;
     let scan_top = match y_limit {
-        Some(yl) => sheet.top_nest.min(yl),
-        None => sheet.top_nest,
+        Some(yl) => top_nest.min(yl),
+        None => top_nest,
     };
+    let found = {
+    let grid: &mut BitGrid = if hull { sheet.hull.as_mut().expect("hull grid") } else { &mut sheet.occ };
     let mut found: Option<(usize, usize)> = None;
     let mut y = 0usize;
     if let Some((px, py)) = prev {
-        sheet.occ.ensure_rows(py + pad + mask.h);
-        found = scan_row(&sheet.occ, mask, max_x, pad, py, px).map(|x| (x, py));
+        grid.ensure_rows(py + pad + mask.h);
+        found = scan_row(&*grid, mask, max_x, pad, py, px).map(|x| (x, py));
         y = py + 1;
     }
     while found.is_none() && y <= scan_top {
         let end = (y + mask.st - 1).min(scan_top);
-        sheet.occ.ensure_rows(end + pad + mask.h);
+        grid.ensure_rows(end + pad + mask.h);
         let mut x = 0usize;
         while x <= max_x {
-            let d = collide(&sheet.occ, &mask.band, x + pad, y + pad);
+            let d = collide(&*grid, &mask.band, x + pad, y + pad);
             if d == 0 {
                 // Everything left of x collides on every band row.
                 let mut fy = y;
                 while fy <= end && found.is_none() {
-                    found = scan_row(&sheet.occ, mask, max_x, pad, fy, x).map(|fx| (fx, fy));
+                    found = scan_row(&*grid, mask, max_x, pad, fy, x).map(|fx| (fx, fy));
                     fy += 1;
                 }
                 break;
@@ -595,6 +604,11 @@ fn find_fit(
             x += d;
         }
         y = end + 1;
+    }
+    found
+    };
+    if hull {
+        return found;
     }
     if let Some((cx, cy)) = cap {
         sheet.fits_cap[slot].insert(mi, (cx, cy, found));
@@ -626,6 +640,7 @@ fn new_sheet(ctx: &NestContext) -> Sheet {
         row_hi: Vec::new(),
         col_lo: Vec::new(),
         col_hi: Vec::new(),
+        hull: None,
         fits_over: HashMap::new(),
     }
 }
@@ -672,18 +687,29 @@ fn best_on_sheet(ctx: &mut NestContext, pi: usize, sheet: &mut Sheet, overhang: 
                     w * h - (sheet.used_w * sheet.used_h) as i64
                 }
             };
-            let Some(pos) = find_fit(sheet, mi, mask, inner_w_px, inner_h_px, pad, overhang, None) else { continue };
-            let mut candidates = [Some(pos), None, None];
+            let Some(pos) = find_fit(sheet, mi, mask, inner_w_px, inner_h_px, pad, overhang, None, false) else { continue };
+            let mut candidates = [Some(pos), None, None, None];
             // The lowest spot may lie outside what is used so far while a hole
             // or gap inside it is free: look for one of those too.
             if fill > 0 && !strip && growth(sheet, pos.0, pos.1) > 0 && sheet.used_w >= mask.w && sheet.used_h >= mask.h {
                 let cap = (sheet.used_w - mask.w, sheet.used_h - mask.h);
-                candidates[1] = find_fit(sheet, mi, mask, inner_w_px, inner_h_px, pad, false, Some(cap));
+                candidates[1] = find_fit(sheet, mi, mask, inner_w_px, inner_h_px, pad, false, Some(cap), false);
+            }
+            // The lowest spot may also be slack beside the nest while a window is free.
+            if fill > 0
+                && !strip
+                && sheet.hull.is_some()
+                && sheet.used_w >= mask.w
+                && sheet.used_h >= mask.h
+                && span_growth(sheet, pos.0, pos.1, mask.w, mask.h) > 0
+            {
+                let cap = (sheet.used_w - mask.w, sheet.used_h - mask.h);
+                candidates[3] = find_fit(sheet, mi, mask, inner_w_px, inner_h_px, pad, false, Some(cap), true);
             }
             // Or one that makes the nest taller but no wider (PassSpec.stack).
             if fill == 2 && !strip && growth(sheet, pos.0, pos.1) > 0 && sheet.used_w >= mask.w {
                 let cap = (sheet.used_w - mask.w, usize::MAX);
-                candidates[2] = find_fit(sheet, mi, mask, inner_w_px, inner_h_px, pad, false, Some(cap));
+                candidates[2] = find_fit(sheet, mi, mask, inner_w_px, inner_h_px, pad, false, Some(cap), false);
             }
             for (x, y) in candidates.into_iter().flatten() {
                 let g = if fill > 0 { growth(sheet, x, y) } else { 0 };
@@ -803,6 +829,7 @@ impl NestContext {
     pub fn stamp(&mut self, sheet: usize, mask: usize, x: usize, y: usize, span_x: bool, span_y: bool) {
         let gap_px = self.gap_px;
         let (pad_c, inner_w) = (self.pad_c, self.inner_w);
+        let (fill, pad) = (self.fill, self.pad);
         let contact = self.policy == Policy::Contact;
         if self.masks[mask].dilated.is_none() {
             self.masks[mask].dilated = Some(dilate(&self.masks[mask].grid, gap_px));
@@ -830,6 +857,25 @@ impl NestContext {
         let (x1, y1) = (x + span_x as usize + m.w, y + span_y as usize + m.h);
         span_stamp(&mut sheet.row_lo, &mut sheet.row_hi, y, y1, x, x1);
         span_stamp(&mut sheet.col_lo, &mut sheet.col_hi, x, x1, y, y1);
+        if fill > 0 {
+            // Sheet::hull: redo every row this stamp touched, spacing halo included.
+            let (w, words) = (sheet.occ.w, sheet.occ.words);
+            let hull = sheet.hull.get_or_insert_with(|| BitGrid::new(w, 128));
+            let end = sheet.used_h.min(y1 + gap_px);
+            sheet.occ.ensure_rows(end + pad);
+            hull.ensure_rows(end + pad);
+            for r in y.saturating_sub(gap_px)..end {
+                let row = (r + pad) * words;
+                hull.data[row..row + words].copy_from_slice(&sheet.occ.data[row..row + words]);
+                let hi = sheet.row_hi.get(r).copied().unwrap_or(0);
+                if hi == 0 {
+                    hull.fill_span(r + pad, 0, w as i64 - 1);
+                } else {
+                    hull.fill_span(r + pad, 0, (sheet.row_lo[r] + pad) as i64 - 1);
+                    hull.fill_span(r + pad, (hi + pad) as i64, w as i64 - 1);
+                }
+            }
+        }
     }
 }
 

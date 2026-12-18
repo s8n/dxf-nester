@@ -107,6 +107,10 @@ interface Sheet {
   rowHi: number[]
   colLo: number[]
   colHi: number[]
+  /** Fill passes: the occupancy grid with, in every row, everything outside
+   * [rowLo, rowHi) marked occupied too. A fit on it lies in a window or gap
+   * of the nest, never in the slack beside it. Kept up to date by stamp(). */
+  hull: BitGrid | null
 }
 
 /**
@@ -715,7 +719,7 @@ export function tsRaster(ctx: NestContext): RasterEngine {
     const occC = new BitGrid(innerW + 2 * PADC + OVERHANG + 1, Math.max(128, PADC + 1))
     // Sheet floor counts as contact.
     for (let y = 0; y <= PADC; y++) occC.fillSpan(y, 0, occC.w - 1)
-    return { occ: new BitGrid(innerW + 2 * PAD + OVERHANG + 1, 128), occC, contactRows: 0, topNest: 0, fits: new Map(), fitsOver: new Map(), fitsCap: [new Map(), new Map()], usedW: 0, usedH: 0, rowLo: [], rowHi: [], colLo: [], colHi: [] }
+    return { occ: new BitGrid(innerW + 2 * PAD + OVERHANG + 1, 128), occC, contactRows: 0, topNest: 0, fits: new Map(), fitsOver: new Map(), fitsCap: [new Map(), new Map()], usedW: 0, usedH: 0, rowLo: [], rowHi: [], colLo: [], colHi: [], hull: null }
   }
 
   // Keep occC's left/right sheet-edge columns marked as rows grow.
@@ -803,6 +807,12 @@ export function tsRaster(ctx: NestContext): RasterEngine {
         if (fillFirst && !strip && growth(mask, pos.x, pos.y) > 0 && sheet.usedW >= mask.w && sheet.usedH >= mask.h) {
           const inside = findFit(sheet, mask, ctx, false, { x: sheet.usedW - mask.w, y: sheet.usedH - mask.h })
           if (inside) offer(mask, inside.x, inside.y)
+        }
+        // The lowest spot may also be slack beside the nest (next to a frame
+        // that sits further in than its neighbour) while a window is free.
+        if (fillFirst && !strip && sheet.hull && sheet.usedW >= mask.w && sheet.usedH >= mask.h && spanGrowth(mask, pos.x, pos.y) > 0) {
+          const within = findFit(sheet, mask, ctx, false, { x: sheet.usedW - mask.w, y: sheet.usedH - mask.h }, true)
+          if (within) offer(mask, within.x, within.y)
         }
         // Or one that makes the nest taller but no wider (stacked on what is
         // there, where the lowest spot is beside it): the smaller box wins.
@@ -894,6 +904,24 @@ export function tsRaster(ctx: NestContext): RasterEngine {
         const hi = sheet.colHi[c] ?? 0
         sheet.colLo[c] = hi === 0 ? y : Math.min(sheet.colLo[c], y)
         sheet.colHi[c] = Math.max(hi, y1)
+      }
+      if (fill > 0) {
+        // Sheet.hull: redo every row this stamp touched, spacing halo included.
+        const hull = (sheet.hull ??= new BitGrid(sheet.occ.w, 128))
+        const occ = sheet.occ
+        const last = Math.min(sheet.usedH, y1 + gapPx) - 1
+        occ.ensureRows(last + PAD + 1)
+        hull.ensureRows(last + PAD + 1)
+        for (let r = Math.max(0, y - gapPx); r <= last; r++) {
+          const row = (r + PAD) * occ.words
+          hull.data.set(occ.data.subarray(row, row + occ.words), row)
+          const hi = sheet.rowHi[r] ?? 0
+          if (hi === 0) hull.fillSpan(r + PAD, 0, hull.w - 1)
+          else {
+            hull.fillSpan(r + PAD, 0, sheet.rowLo[r] + PAD - 1)
+            hull.fillSpan(r + PAD, hi + PAD, hull.w - 1)
+          }
+        }
       }
     },
 
@@ -1256,7 +1284,9 @@ function findFit(
   ctx: NestContext,
   overhang: boolean,
   /** Only positions up to this column and row (to search inside what is already used). */
-  cap?: { x: number; y: number }
+  cap?: { x: number; y: number },
+  /** Search Sheet.hull instead of the plain occupancy (needs `cap`; not remembered). */
+  hull = false
 ): { x: number; y: number } | null {
   const PAD = ctx.pad
   const over = overhang ? OVERHANG : 0
@@ -1275,10 +1305,10 @@ function findFit(
   // One remembered search per kind of cap: inside the used box, or its width only.
   const capCache = sheet.fitsCap[cap && cap.y === Infinity ? 1 : 0]
   const capped = cap ? capCache.get(mask) : undefined
-  const prev = cap ? (capped && capped.capX === cap.x && capped.capY === cap.y ? capped.pos : undefined) : fits.get(mask)
+  const prev = hull ? undefined : cap ? (capped && capped.capX === cap.x && capped.capY === cap.y ? capped.pos : undefined) : fits.get(mask)
   if (prev === null) return null
   const scanTop = Math.min(sheet.topNest, yLimit)
-  const occ = sheet.occ
+  const occ = hull ? sheet.hull! : sheet.occ
   // Leftmost free x >= x0 in row y, or -1.
   const scanRow = (y: number, x0: number): number => {
     for (let x = x0; x <= maxX; ) {
@@ -1313,6 +1343,7 @@ function findFit(
     }
     y = end + 1
   }
+  if (hull) return found
   if (cap) capCache.set(mask, { capX: cap.x, capY: cap.y, pos: found })
   else fits.set(mask, found)
   return found
