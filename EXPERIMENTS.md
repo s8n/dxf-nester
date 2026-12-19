@@ -291,10 +291,10 @@ moves a job needs: moves to 90 % of the 2M-move gain per part range from 4 to
 | 600k / orientations | 81.91 | 73.64 | 84 / 80 % | 10.7 | 18.0 |
 | stop after 50k moves without a shorter strip | 80.39 | 73.56 | | 4.5 | 18.8 |
 | stop after 100k moves without a shorter strip | 81.17 | 73.65 | | 8.5 | 24.8 |
-| stop after 100k / orient. without, at most 200k / orient. | 81.15 | 73.56 | | 5.6 | 18.8 |
-| stop after 100k / orient. without, at most 200k / orient. (moves x4) | 81.91 | 73.65 | | 10.4 | 24.0 |
+| stop after 200k / orient. without a shorter strip, at most 800k / orient. | 81.15 | 73.56 | | 5.6 | 18.8 |
+| stop after 400k / orient. without a shorter strip, at most 800k / orient. | 81.91 | 73.65 | | 10.4 | 24.0 |
 
-(The last row is 400k / 800k per orientation.) A budget divided by the mean
+A budget divided by the mean
 number of orientations per part does better than a constant at the same mean
 time and has half the worst case: it gives single-orientation jobs, whose moves
 are cheap, more of them. Scaling by the number of parts does worse than a
