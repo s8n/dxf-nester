@@ -18,20 +18,20 @@ export interface TransformSpec {
 
 export function xfPt(p: Pt, spec: TransformSpec): Pt {
   const pre = spec.pre ?? { x: 0, y: 0 }
-  const s = spec.scale ?? 1
-  let x = (p.x - pre.x) * s
-  let y = (p.y - pre.y) * s
+  const scale = spec.scale ?? 1
+  let x = (p.x - pre.x) * scale
+  let y = (p.y - pre.y) * scale
   if (spec.mirror) x = -x
-  const th = spec.theta ?? 0
-  if (th) {
-    const c = Math.cos(th)
-    const sn = Math.sin(th)
-    const rx = x * c - y * sn
-    y = x * sn + y * c
-    x = rx
+  const theta = spec.theta ?? 0
+  if (theta) {
+    const cos = Math.cos(theta)
+    const sin = Math.sin(theta)
+    const rotatedX = x * cos - y * sin
+    y = x * sin + y * cos
+    x = rotatedX
   }
-  const t = spec.t ?? { x: 0, y: 0 }
-  return { x: x + t.x, y: y + t.y }
+  const offset = spec.t ?? { x: 0, y: 0 }
+  return { x: x + offset.x, y: y + offset.y }
 }
 
 function norm(a: number): number {
@@ -40,111 +40,111 @@ function norm(a: number): number {
   return a
 }
 
-export function transformEntity(e: Entity, spec: TransformSpec, curveTol: number): Entity {
-  const s = spec.scale ?? 1
-  const th = spec.theta ?? 0
-  const m = !!spec.mirror
-  switch (e.type) {
+export function transformEntity(entity: Entity, spec: TransformSpec, curveTol: number): Entity {
+  const scale = spec.scale ?? 1
+  const theta = spec.theta ?? 0
+  const mirror = !!spec.mirror
+  switch (entity.type) {
     case 'LINE':
-      return { type: 'LINE', layer: e.layer, a: xfPt(e.a, spec), b: xfPt(e.b, spec) }
+      return { type: 'LINE', layer: entity.layer, a: xfPt(entity.a, spec), b: xfPt(entity.b, spec) }
     case 'CIRCLE':
-      return { type: 'CIRCLE', layer: e.layer, center: xfPt(e.center, spec), r: e.r * s }
+      return { type: 'CIRCLE', layer: entity.layer, center: xfPt(entity.center, spec), r: entity.r * scale }
     case 'ARC': {
-      const center = xfPt(e.center, spec)
+      const center = xfPt(entity.center, spec)
       // Mirroring maps angle a -> PI - a and reverses direction, so swap ends.
-      const start = m ? norm(th + Math.PI - e.end) : norm(e.start + th)
-      const end = m ? norm(th + Math.PI - e.start) : norm(e.end + th)
-      return { type: 'ARC', layer: e.layer, center, r: e.r * s, start, end }
+      const start = mirror ? norm(theta + Math.PI - entity.end) : norm(entity.start + theta)
+      const end = mirror ? norm(theta + Math.PI - entity.start) : norm(entity.end + theta)
+      return { type: 'ARC', layer: entity.layer, center, r: entity.r * scale, start, end }
     }
     case 'POLYLINE': {
-      const verts: PolyVertex[] = e.verts.map((v) => {
-        const q = xfPt(v, spec)
-        return { x: q.x, y: q.y, bulge: m ? -v.bulge : v.bulge }
+      const verts: PolyVertex[] = entity.verts.map((v) => {
+        const moved = xfPt(v, spec)
+        return { x: moved.x, y: moved.y, bulge: mirror ? -v.bulge : v.bulge }
       })
-      return { type: 'POLYLINE', layer: e.layer, closed: e.closed, verts }
+      return { type: 'POLYLINE', layer: entity.layer, closed: entity.closed, verts }
     }
     case 'ELLIPSE': {
-      if (m) {
-        const pts = sampleEllipse(e.center, e.major, e.ratio, e.start, e.end, curveTol).map((p) => xfPt(p, spec))
-        const closed = Math.abs(norm(e.end - e.start)) < 1e-9 || Math.abs(e.end - e.start - TAU) < 1e-6
+      if (mirror) {
+        const pts = sampleEllipse(entity.center, entity.major, entity.ratio, entity.start, entity.end, curveTol).map((p) => xfPt(p, spec))
+        const closed = Math.abs(norm(entity.end - entity.start)) < 1e-9 || Math.abs(entity.end - entity.start - TAU) < 1e-6
         return {
           type: 'POLYLINE',
-          layer: e.layer,
+          layer: entity.layer,
           closed,
           verts: pts.map((p) => ({ x: p.x, y: p.y, bulge: 0 })),
         }
       }
-      const c = Math.cos(th)
-      const sn = Math.sin(th)
-      const major = { x: (e.major.x * c - e.major.y * sn) * s, y: (e.major.x * sn + e.major.y * c) * s }
-      return { type: 'ELLIPSE', layer: e.layer, center: xfPt(e.center, spec), major, ratio: e.ratio, start: e.start, end: e.end }
+      const cos = Math.cos(theta)
+      const sin = Math.sin(theta)
+      const major = { x: (entity.major.x * cos - entity.major.y * sin) * scale, y: (entity.major.x * sin + entity.major.y * cos) * scale }
+      return { type: 'ELLIPSE', layer: entity.layer, center: xfPt(entity.center, spec), major, ratio: entity.ratio, start: entity.start, end: entity.end }
     }
     case 'SPLINE': {
       // B-splines are affine-invariant: transforming control points is exact.
       return {
         type: 'SPLINE',
-        layer: e.layer,
-        degree: e.degree,
-        closed: e.closed,
-        ctrl: e.ctrl.map((p) => xfPt(p, spec)),
-        knots: e.knots.slice(),
-        weights: e.weights?.slice(),
+        layer: entity.layer,
+        degree: entity.degree,
+        closed: entity.closed,
+        ctrl: entity.ctrl.map((p) => xfPt(p, spec)),
+        knots: entity.knots.slice(),
+        weights: entity.weights?.slice(),
       }
     }
   }
 }
 
 /** Arbitrary affine map (used for non-uniform INSERT scales): samples curves first. */
-export function transformEntityAffine(e: Entity, map: (p: Pt) => Pt, curveTol: number): Entity {
-  if (e.type === 'LINE') return { type: 'LINE', layer: e.layer, a: map(e.a), b: map(e.b) }
-  if (e.type === 'SPLINE') {
-    return { ...e, ctrl: e.ctrl.map(map), knots: e.knots.slice(), weights: e.weights?.slice() }
+export function transformEntityAffine(entity: Entity, map: (p: Pt) => Pt, curveTol: number): Entity {
+  if (entity.type === 'LINE') return { type: 'LINE', layer: entity.layer, a: map(entity.a), b: map(entity.b) }
+  if (entity.type === 'SPLINE') {
+    return { ...entity, ctrl: entity.ctrl.map(map), knots: entity.knots.slice(), weights: entity.weights?.slice() }
   }
-  const sampled = sampleEntityPoints(e, curveTol)
+  const sampled = sampleEntityPoints(entity, curveTol)
   return {
     type: 'POLYLINE',
-    layer: e.layer,
+    layer: entity.layer,
     closed: sampled.closed,
     verts: sampled.pts.map((p) => {
-      const q = map(p)
-      return { x: q.x, y: q.y, bulge: 0 }
+      const mapped = map(p)
+      return { x: mapped.x, y: mapped.y, bulge: 0 }
     }),
   }
 }
 
-export function sampleEntityPoints(e: Entity, tol: number): { pts: Pt[]; closed: boolean } {
-  switch (e.type) {
+export function sampleEntityPoints(entity: Entity, tol: number): { pts: Pt[]; closed: boolean } {
+  switch (entity.type) {
     case 'LINE':
-      return { pts: [e.a, e.b], closed: false }
+      return { pts: [entity.a, entity.b], closed: false }
     case 'CIRCLE':
-      return { pts: dedupeClosed(sampleArc(e.center, e.r, 0, TAU, tol)), closed: true }
+      return { pts: dedupeClosed(sampleArc(entity.center, entity.r, 0, TAU, tol)), closed: true }
     case 'ARC':
-      return { pts: sampleArc(e.center, e.r, e.start, e.end, tol), closed: false }
+      return { pts: sampleArc(entity.center, entity.r, entity.start, entity.end, tol), closed: false }
     case 'POLYLINE': {
       const pts: Pt[] = []
-      const n = e.verts.length
+      const n = entity.verts.length
       if (n === 0) return { pts, closed: false }
-      const segCount = e.closed ? n : n - 1
-      pts.push({ x: e.verts[0].x, y: e.verts[0].y })
+      const segCount = entity.closed ? n : n - 1
+      pts.push({ x: entity.verts[0].x, y: entity.verts[0].y })
       for (let i = 0; i < segCount; i++) {
-        const v = e.verts[i]
-        const w = e.verts[(i + 1) % n]
-        const seg = sampleBulge({ x: v.x, y: v.y }, { x: w.x, y: w.y }, v.bulge, tol)
+        const vertex = entity.verts[i]
+        const nextVertex = entity.verts[(i + 1) % n]
+        const seg = sampleBulge({ x: vertex.x, y: vertex.y }, { x: nextVertex.x, y: nextVertex.y }, vertex.bulge, tol)
         for (let j = 1; j < seg.length; j++) pts.push(seg[j])
       }
-      if (e.closed && pts.length > 1) pts.pop() // drop duplicated first point
-      return { pts, closed: e.closed }
+      if (entity.closed && pts.length > 1) pts.pop() // drop duplicated first point
+      return { pts, closed: entity.closed }
     }
     case 'ELLIPSE': {
-      const sweep = Math.abs(e.end - e.start)
+      const sweep = Math.abs(entity.end - entity.start)
       const closed = sweep < 1e-9 || Math.abs(sweep - TAU) < 1e-6
-      const pts = sampleEllipse(e.center, e.major, e.ratio, e.start, closed ? e.start + TAU : e.end, tol)
+      const pts = sampleEllipse(entity.center, entity.major, entity.ratio, entity.start, closed ? entity.start + TAU : entity.end, tol)
       return { pts: closed ? dedupeClosed(pts) : pts, closed }
     }
     case 'SPLINE': {
-      const n = Math.max(24, e.ctrl.length * 8)
-      let pts = sampleSpline(e.ctrl, e.degree, e.knots, e.weights, n)
-      let closed = e.closed
+      const n = Math.max(24, entity.ctrl.length * 8)
+      let pts = sampleSpline(entity.ctrl, entity.degree, entity.knots, entity.weights, n)
+      let closed = entity.closed
       if (!closed && pts.length > 2) {
         const a = pts[0]
         const b = pts[pts.length - 1]

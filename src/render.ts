@@ -65,10 +65,10 @@ export class CanvasView {
       pointers.set(e.pointerId, local(e))
       const after = grip()
       // Zoom about the old centre, then move that centre to the new one.
-      const f = before.spread > 1 && after.spread > 1 ? after.spread / before.spread : 1
-      this.view.x = after.cx - (before.cx - this.view.x) * f
-      this.view.y = after.cy - (before.cy - this.view.y) * f
-      this.view.k *= f
+      const zoom = before.spread > 1 && after.spread > 1 ? after.spread / before.spread : 1
+      this.view.x = after.cx - (before.cx - this.view.x) * zoom
+      this.view.y = after.cy - (before.cy - this.view.y) * zoom
+      this.view.k *= zoom
       this.request()
     })
     // A pointer also goes away when the browser takes it (a system gesture,
@@ -82,12 +82,12 @@ export class CanvasView {
       (e) => {
         e.preventDefault()
         const rect = canvas.getBoundingClientRect()
-        const mx = e.clientX - rect.left
-        const my = e.clientY - rect.top
-        const f = Math.exp(-e.deltaY * 0.0015)
-        this.view.x = mx - (mx - this.view.x) * f
-        this.view.y = my - (my - this.view.y) * f
-        this.view.k *= f
+        const mouseX = e.clientX - rect.left
+        const mouseY = e.clientY - rect.top
+        const zoom = Math.exp(-e.deltaY * 0.0015)
+        this.view.x = mouseX - (mouseX - this.view.x) * zoom
+        this.view.y = mouseY - (mouseY - this.view.y) * zoom
+        this.view.k *= zoom
         this.request()
       },
       { passive: false },
@@ -108,12 +108,12 @@ export class CanvasView {
   fit(minX: number, minY: number, maxX: number, maxY: number): void {
     const w = this.canvas.clientWidth
     const h = this.canvas.clientHeight
-    const bw = Math.max(maxX - minX, 1e-9)
-    const bh = Math.max(maxY - minY, 1e-9)
-    const k = Math.min((w * 0.9) / bw, (h * 0.9) / bh)
+    const boxW = Math.max(maxX - minX, 1e-9)
+    const boxH = Math.max(maxY - minY, 1e-9)
+    const k = Math.min((w * 0.9) / boxW, (h * 0.9) / boxH)
     this.view.k = k
-    this.view.x = w / 2 - k * (minX + bw / 2)
-    this.view.y = h / 2 + k * (minY + bh / 2)
+    this.view.x = w / 2 - k * (minX + boxW / 2)
+    this.view.y = h / 2 + k * (minY + boxH / 2)
     this.request()
   }
 
@@ -168,12 +168,12 @@ export function drawPartShape(
 ): void {
   const { rings, opens } = partPaths(part)
   const k = view.k
-  const c = Math.cos(pose.theta)
-  const s = Math.sin(pose.theta)
-  const m = pose.mirror ? -1 : 1
+  const cos = Math.cos(pose.theta)
+  const sin = Math.sin(pose.theta)
+  const flip = pose.mirror ? -1 : 1
   ctx.save()
   // local -> world (mirror, rotate, translate) -> screen (scale, y up).
-  ctx.transform(k * c * m, -k * s * m, -k * s, -k * c, view.x + k * pose.tx, view.y - k * pose.ty)
+  ctx.transform(k * cos * flip, -k * sin * flip, -k * sin, -k * cos, view.x + k * pose.tx, view.y - k * pose.ty)
   ctx.strokeStyle = stroke
   if (rings) {
     ctx.fillStyle = fill

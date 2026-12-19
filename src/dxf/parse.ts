@@ -45,8 +45,8 @@ export function parseDxf(text: string): ParseResult {
   let i = 0
   const n = pairs.length
   while (i < n) {
-    const p = pairs[i]
-    if (p.code === 0 && p.value === 'SECTION') {
+    const pair = pairs[i]
+    if (pair.code === 0 && pair.value === 'SECTION') {
       const name = i + 1 < n && pairs[i + 1].code === 2 ? pairs[i + 1].value : ''
       i += 2
       if (name === 'ENTITIES') {
@@ -82,13 +82,13 @@ interface Skipped {
   invalid: Map<string, number>
 }
 
-const bump = (m: Map<string, number>, type: string): void => void m.set(type, (m.get(type) ?? 0) + 1)
+const bump = (counts: Map<string, number>, type: string): void => void counts.set(type, (counts.get(type) ?? 0) + 1)
 
 /** True if every number anywhere in the value is finite. */
-function allFinite(v: unknown): boolean {
-  if (typeof v === 'number') return Number.isFinite(v)
-  if (Array.isArray(v)) return v.every(allFinite)
-  if (v && typeof v === 'object') return Object.values(v).every(allFinite)
+function allFinite(value: unknown): boolean {
+  if (typeof value === 'number') return Number.isFinite(value)
+  if (Array.isArray(value)) return value.every(allFinite)
+  if (value && typeof value === 'object') return Object.values(value).every(allFinite)
   return true
 }
 
@@ -111,15 +111,15 @@ function parseBlocks(pairs: Pair[], i: number, blocks: Map<string, Block>, skipp
       let name = ''
       const base: Pt = { x: 0, y: 0 }
       while (i < n && pairs[i].code !== 0) {
-        const p = pairs[i]
-        if (p.code === 2) name = p.value
-        else if (p.code === 10) base.x = parseFloat(p.value)
-        else if (p.code === 20) base.y = parseFloat(p.value)
+        const pair = pairs[i]
+        if (pair.code === 2) name = pair.value
+        else if (pair.code === 10) base.x = parseFloat(pair.value)
+        else if (pair.code === 20) base.y = parseFloat(pair.value)
         i++
       }
-      const ents: ParsedEntity[] = []
-      i = parseEntityList(pairs, i, 'ENDBLK', ents, skipped)
-      if (name) blocks.set(name, { base, entities: ents })
+      const entities: ParsedEntity[] = []
+      i = parseEntityList(pairs, i, 'ENDBLK', entities, skipped)
+      if (name) blocks.set(name, { base, entities })
     }
     i++
   }
@@ -130,13 +130,13 @@ function parseBlocks(pairs: Pair[], i: number, blocks: Map<string, Block>, skipp
 function parseEntityList(pairs: Pair[], i: number, terminator: string, out: ParsedEntity[], skipped: Skipped): number {
   const n = pairs.length
   while (i < n) {
-    const p = pairs[i]
-    if (p.code !== 0) {
+    const pair = pairs[i]
+    if (pair.code !== 0) {
       i++
       continue
     }
-    if (p.value === terminator) return i
-    const type = p.value
+    if (pair.value === terminator) return i
+    const type = pair.value
     // Collect this entity's pairs (POLYLINE also swallows VERTEX/SEQEND).
     const start = i + 1
     let end = start
@@ -158,9 +158,9 @@ function parseEntityList(pairs: Pair[], i: number, terminator: string, out: Pars
         entity = parseLwPolyline(pairs, start, end)
         break
       case 'POLYLINE': {
-        const res = parsePolyline(pairs, start, n)
-        entity = res.entity
-        next = res.next
+        const parsed = parsePolyline(pairs, start, n)
+        entity = parsed.entity
+        next = parsed.next
         break
       }
       case 'ELLIPSE':
@@ -201,31 +201,31 @@ function parseEntityList(pairs: Pair[], i: number, terminator: string, out: Pars
  * are stored in world coordinates and are left alone; an ellipse keeps its
  * world-space centre and axis but runs the other way round.
  */
-function applyOcs(e: ParsedEntity, pairs: Pair[], start: number, end: number): ParsedEntity {
-  let nz = 1
-  for (let i = start; i < end; i++) if (pairs[i].code === 230) nz = parseFloat(pairs[i].value)
-  if (nz >= 0) return e
-  switch (e.type) {
+function applyOcs(entity: ParsedEntity, pairs: Pair[], start: number, end: number): ParsedEntity {
+  let normalZ = 1
+  for (let i = start; i < end; i++) if (pairs[i].code === 230) normalZ = parseFloat(pairs[i].value)
+  if (normalZ >= 0) return entity
+  switch (entity.type) {
     case 'LINE':
     case 'SPLINE':
-      return e
+      return entity
     case 'ELLIPSE':
-      return { ...e, start: -e.end, end: -e.start }
+      return { ...entity, start: -entity.end, end: -entity.start }
     case 'INSERT':
       // Mirror(R(rot) S(sx, sy) p + at) = R(-rot) S(-sx, sy) p + Mirror(at)
-      return { ...e, at: { x: -e.at.x, y: e.at.y }, rotation: -e.rotation, sx: -e.sx, colSpacing: -e.colSpacing }
+      return { ...entity, at: { x: -entity.at.x, y: entity.at.y }, rotation: -entity.rotation, sx: -entity.sx, colSpacing: -entity.colSpacing }
     default:
-      return transformEntity(e, { mirror: true }, CURVE_TOL)
+      return transformEntity(entity, { mirror: true }, CURVE_TOL)
   }
 }
 
 function grab(pairs: Pair[], start: number, end: number): Map<number, number> {
-  const m = new Map<number, number>()
+  const values = new Map<number, number>()
   for (let i = start; i < end; i++) {
-    const v = parseFloat(pairs[i].value)
-    if (!m.has(pairs[i].code)) m.set(pairs[i].code, v)
+    const value = parseFloat(pairs[i].value)
+    if (!values.has(pairs[i].code)) values.set(pairs[i].code, value)
   }
-  return m
+  return values
 }
 
 function layerOf(pairs: Pair[], start: number, end: number): string {
@@ -233,56 +233,56 @@ function layerOf(pairs: Pair[], start: number, end: number): string {
   return '0'
 }
 
-function parseLine(pairs: Pair[], s: number, e: number): Entity | null {
-  const m = grab(pairs, s, e)
-  if (!m.has(10) || !m.has(11)) return null
+function parseLine(pairs: Pair[], from: number, to: number): Entity | null {
+  const values = grab(pairs, from, to)
+  if (!values.has(10) || !values.has(11)) return null
   return {
     type: 'LINE',
-    layer: layerOf(pairs, s, e),
-    a: { x: m.get(10)!, y: m.get(20) ?? 0 },
-    b: { x: m.get(11)!, y: m.get(21) ?? 0 },
+    layer: layerOf(pairs, from, to),
+    a: { x: values.get(10)!, y: values.get(20) ?? 0 },
+    b: { x: values.get(11)!, y: values.get(21) ?? 0 },
   }
 }
 
-function parseCircle(pairs: Pair[], s: number, e: number, isArc: boolean): Entity | null {
-  const m = grab(pairs, s, e)
-  const r = m.get(40)
-  if (!m.has(10) || r === undefined || r <= 0) return null
-  const center = { x: m.get(10)!, y: m.get(20) ?? 0 }
-  const layer = layerOf(pairs, s, e)
+function parseCircle(pairs: Pair[], from: number, to: number, isArc: boolean): Entity | null {
+  const values = grab(pairs, from, to)
+  const r = values.get(40)
+  if (!values.has(10) || r === undefined || r <= 0) return null
+  const center = { x: values.get(10)!, y: values.get(20) ?? 0 }
+  const layer = layerOf(pairs, from, to)
   if (!isArc) return { type: 'CIRCLE', layer, center, r }
-  const start = ((m.get(50) ?? 0) * Math.PI) / 180
-  const end = ((m.get(51) ?? 360) * Math.PI) / 180
+  const start = ((values.get(50) ?? 0) * Math.PI) / 180
+  const end = ((values.get(51) ?? 360) * Math.PI) / 180
   return { type: 'ARC', layer, center, r, start, end }
 }
 
-function parseLwPolyline(pairs: Pair[], s: number, e: number): Entity | null {
+function parseLwPolyline(pairs: Pair[], from: number, to: number): Entity | null {
   const verts: PolyVertex[] = []
   let closed = false
-  for (let i = s; i < e; i++) {
-    const p = pairs[i]
-    if (p.code === 70) closed = (parseInt(p.value, 10) & 1) === 1
-    else if (p.code === 10) verts.push({ x: parseFloat(p.value), y: 0, bulge: 0 })
-    else if (p.code === 20 && verts.length) verts[verts.length - 1].y = parseFloat(p.value)
-    else if (p.code === 42 && verts.length) verts[verts.length - 1].bulge = parseFloat(p.value)
+  for (let i = from; i < to; i++) {
+    const pair = pairs[i]
+    if (pair.code === 70) closed = (parseInt(pair.value, 10) & 1) === 1
+    else if (pair.code === 10) verts.push({ x: parseFloat(pair.value), y: 0, bulge: 0 })
+    else if (pair.code === 20 && verts.length) verts[verts.length - 1].y = parseFloat(pair.value)
+    else if (pair.code === 42 && verts.length) verts[verts.length - 1].bulge = parseFloat(pair.value)
   }
   if (verts.length < 2) return null
-  return { type: 'POLYLINE', layer: layerOf(pairs, s, e), closed, verts }
+  return { type: 'POLYLINE', layer: layerOf(pairs, from, to), closed, verts }
 }
 
-function parsePolyline(pairs: Pair[], s: number, n: number): { entity: Entity | null; next: number } {
+function parsePolyline(pairs: Pair[], from: number, n: number): { entity: Entity | null; next: number } {
   // Header pairs.
-  let i = s
+  let i = from
   let closed = false
   let is3dOrMesh = false
   let layer = '0'
   while (i < n && pairs[i].code !== 0) {
-    const p = pairs[i]
-    if (p.code === 8) layer = p.value
-    else if (p.code === 70) {
-      const f = parseInt(p.value, 10)
-      closed = (f & 1) === 1
-      if (f & (8 | 16 | 64)) is3dOrMesh = true
+    const pair = pairs[i]
+    if (pair.code === 8) layer = pair.value
+    else if (pair.code === 70) {
+      const flags = parseInt(pair.value, 10)
+      closed = (flags & 1) === 1
+      if (flags & (8 | 16 | 64)) is3dOrMesh = true
     }
     i++
   }
@@ -294,13 +294,13 @@ function parsePolyline(pairs: Pair[], s: number, n: number): { entity: Entity | 
     let bulge = 0
     let isControl = false
     while (i < n && pairs[i].code !== 0) {
-      const p = pairs[i]
-      if (p.code === 10) x = parseFloat(p.value)
-      else if (p.code === 20) y = parseFloat(p.value)
-      else if (p.code === 42) bulge = parseFloat(p.value)
+      const pair = pairs[i]
+      if (pair.code === 10) x = parseFloat(pair.value)
+      else if (pair.code === 20) y = parseFloat(pair.value)
+      else if (pair.code === 42) bulge = parseFloat(pair.value)
       // 16 = spline frame control point (not on the curve). Vertices flagged 8
       // are the fitted curve itself and are kept.
-      else if (p.code === 70 && parseInt(p.value, 10) & 16) isControl = true
+      else if (pair.code === 70 && parseInt(pair.value, 10) & 16) isControl = true
       i++
     }
     if (!isControl) verts.push({ x, y, bulge })
@@ -313,39 +313,39 @@ function parsePolyline(pairs: Pair[], s: number, n: number): { entity: Entity | 
   return { entity: { type: 'POLYLINE', layer, closed, verts }, next: i }
 }
 
-function parseEllipseEnt(pairs: Pair[], s: number, e: number): Entity | null {
-  const m = grab(pairs, s, e)
-  if (!m.has(10) || !m.has(11)) return null
+function parseEllipseEnt(pairs: Pair[], from: number, to: number): Entity | null {
+  const values = grab(pairs, from, to)
+  if (!values.has(10) || !values.has(11)) return null
   return {
     type: 'ELLIPSE',
-    layer: layerOf(pairs, s, e),
-    center: { x: m.get(10)!, y: m.get(20) ?? 0 },
-    major: { x: m.get(11)!, y: m.get(21) ?? 0 },
-    ratio: m.get(40) ?? 1,
-    start: m.get(41) ?? 0,
-    end: m.get(42) ?? Math.PI * 2,
+    layer: layerOf(pairs, from, to),
+    center: { x: values.get(10)!, y: values.get(20) ?? 0 },
+    major: { x: values.get(11)!, y: values.get(21) ?? 0 },
+    ratio: values.get(40) ?? 1,
+    start: values.get(41) ?? 0,
+    end: values.get(42) ?? Math.PI * 2,
   }
 }
 
-function parseSplineEnt(pairs: Pair[], s: number, e: number): Entity | null {
+function parseSplineEnt(pairs: Pair[], from: number, to: number): Entity | null {
   const ctrl: Pt[] = []
   const knots: number[] = []
   const weights: number[] = []
   let degree = 3
   let closed = false
-  for (let i = s; i < e; i++) {
-    const p = pairs[i]
-    if (p.code === 71) degree = parseInt(p.value, 10)
-    else if (p.code === 70) closed = (parseInt(p.value, 10) & 1) === 1
-    else if (p.code === 40) knots.push(parseFloat(p.value))
-    else if (p.code === 41) weights.push(parseFloat(p.value))
-    else if (p.code === 10) ctrl.push({ x: parseFloat(p.value), y: 0 })
-    else if (p.code === 20 && ctrl.length) ctrl[ctrl.length - 1].y = parseFloat(p.value)
+  for (let i = from; i < to; i++) {
+    const pair = pairs[i]
+    if (pair.code === 71) degree = parseInt(pair.value, 10)
+    else if (pair.code === 70) closed = (parseInt(pair.value, 10) & 1) === 1
+    else if (pair.code === 40) knots.push(parseFloat(pair.value))
+    else if (pair.code === 41) weights.push(parseFloat(pair.value))
+    else if (pair.code === 10) ctrl.push({ x: parseFloat(pair.value), y: 0 })
+    else if (pair.code === 20 && ctrl.length) ctrl[ctrl.length - 1].y = parseFloat(pair.value)
   }
   if (ctrl.length < 2) return null
   return {
     type: 'SPLINE',
-    layer: layerOf(pairs, s, e),
+    layer: layerOf(pairs, from, to),
     degree,
     closed,
     ctrl,
@@ -354,23 +354,23 @@ function parseSplineEnt(pairs: Pair[], s: number, e: number): Entity | null {
   }
 }
 
-function parseInsert(pairs: Pair[], s: number, e: number): InsertEntity | null {
-  const m = grab(pairs, s, e)
+function parseInsert(pairs: Pair[], from: number, to: number): InsertEntity | null {
+  const values = grab(pairs, from, to)
   let block = ''
-  for (let i = s; i < e; i++) if (pairs[i].code === 2) block = pairs[i].value
+  for (let i = from; i < to; i++) if (pairs[i].code === 2) block = pairs[i].value
   if (!block) return null
   return {
     type: 'INSERT',
-    layer: layerOf(pairs, s, e),
+    layer: layerOf(pairs, from, to),
     block,
-    at: { x: m.get(10) ?? 0, y: m.get(20) ?? 0 },
-    sx: m.get(41) ?? 1,
-    sy: m.get(42) ?? 1,
-    rotation: ((m.get(50) ?? 0) * Math.PI) / 180,
-    cols: Math.max(1, Math.round(m.get(70) ?? 1)),
-    rows: Math.max(1, Math.round(m.get(71) ?? 1)),
-    colSpacing: m.get(44) ?? 0,
-    rowSpacing: m.get(45) ?? 0,
+    at: { x: values.get(10) ?? 0, y: values.get(20) ?? 0 },
+    sx: values.get(41) ?? 1,
+    sy: values.get(42) ?? 1,
+    rotation: ((values.get(50) ?? 0) * Math.PI) / 180,
+    cols: Math.max(1, Math.round(values.get(70) ?? 1)),
+    rows: Math.max(1, Math.round(values.get(71) ?? 1)),
+    colSpacing: values.get(44) ?? 0,
+    rowSpacing: values.get(45) ?? 0,
   }
 }
 
@@ -379,45 +379,45 @@ function expandInto(out: Entity[], list: ParsedEntity[], blocks: Map<string, Blo
     warnings.push('INSERT nesting deeper than 8 levels — truncated')
     return
   }
-  for (const e of list) {
-    if (e.type !== 'INSERT') {
-      out.push(e)
+  for (const entity of list) {
+    if (entity.type !== 'INSERT') {
+      out.push(entity)
       continue
     }
-    const block = blocks.get(e.block)
+    const block = blocks.get(entity.block)
     if (!block) {
-      if (!e.block.startsWith('*')) warnings.push(`INSERT references missing block "${e.block}"`)
+      if (!entity.block.startsWith('*')) warnings.push(`INSERT references missing block "${entity.block}"`)
       continue
     }
     // Expand the block once (recursively), then stamp per grid cell.
     const inner: Entity[] = []
     expandInto(inner, block.entities, blocks, depth + 1, warnings)
-    const cos = Math.cos(e.rotation)
-    const sin = Math.sin(e.rotation)
-    for (let row = 0; row < e.rows; row++) {
-      for (let col = 0; col < e.cols; col++) {
+    const cos = Math.cos(entity.rotation)
+    const sin = Math.sin(entity.rotation)
+    for (let row = 0; row < entity.rows; row++) {
+      for (let col = 0; col < entity.cols; col++) {
         // Column/row offsets apply in the insert's rotated frame.
-        const ox = col * e.colSpacing
-        const oy = row * e.rowSpacing
-        const t = { x: e.at.x + ox * cos - oy * sin, y: e.at.y + ox * sin + oy * cos }
-        const conformal = Math.abs(Math.abs(e.sx) - Math.abs(e.sy)) < 1e-9 && e.sx !== 0
+        const offsetX = col * entity.colSpacing
+        const offsetY = row * entity.rowSpacing
+        const translation = { x: entity.at.x + offsetX * cos - offsetY * sin, y: entity.at.y + offsetX * sin + offsetY * cos }
+        const conformal = Math.abs(Math.abs(entity.sx) - Math.abs(entity.sy)) < 1e-9 && entity.sx !== 0
         for (const child of inner) {
           let placed: Entity
           if (conformal) {
-            const scale = Math.abs(e.sx)
-            const mirror = e.sx < 0 !== e.sy < 0
-            const theta = e.rotation + (e.sy < 0 ? Math.PI : 0)
-            placed = transformEntity(child, { pre: block.base, mirror, theta, scale, t }, CURVE_TOL)
+            const scale = Math.abs(entity.sx)
+            const mirror = entity.sx < 0 !== entity.sy < 0
+            const theta = entity.rotation + (entity.sy < 0 ? Math.PI : 0)
+            placed = transformEntity(child, { pre: block.base, mirror, theta, scale, t: translation }, CURVE_TOL)
           } else {
             const map = (p: Pt): Pt => {
-              const x = (p.x - block.base.x) * e.sx
-              const y = (p.y - block.base.y) * e.sy
-              return { x: t.x + x * cos - y * sin, y: t.y + x * sin + y * cos }
+              const x = (p.x - block.base.x) * entity.sx
+              const y = (p.y - block.base.y) * entity.sy
+              return { x: translation.x + x * cos - y * sin, y: translation.y + x * sin + y * cos }
             }
             placed = transformEntityAffine(child, map, CURVE_TOL)
           }
           // Layer 0 inside a block means "the layer of whatever inserts me".
-          if (placed.layer === '0') placed.layer = e.layer
+          if (placed.layer === '0') placed.layer = entity.layer
           out.push(placed)
         }
       }

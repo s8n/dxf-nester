@@ -1,13 +1,13 @@
 import type { Entity } from './dxf/types'
 
-const L = (x1: number, y1: number, x2: number, y2: number, layer = '0'): Entity => ({
+const line = (x1: number, y1: number, x2: number, y2: number, layer = '0'): Entity => ({
   type: 'LINE',
   layer,
   a: { x: x1, y: y1 },
   b: { x: x2, y: y2 },
 })
 
-const C = (x: number, y: number, r: number, layer = '0'): Entity => ({
+const circle = (x: number, y: number, r: number, layer = '0'): Entity => ({
   type: 'CIRCLE',
   layer,
   center: { x, y },
@@ -46,9 +46,9 @@ function slot(x: number, y: number, len: number, r: number, layer = '0'): Entity
 function star(cx: number, cy: number, rOuter: number, rInner: number, n: number, layer = '0'): Entity {
   const verts = []
   for (let i = 0; i < n * 2; i++) {
-    const r = i % 2 === 0 ? rOuter : rInner
-    const a = (Math.PI * i) / n - Math.PI / 2
-    verts.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a), bulge: 0 })
+    const radius = i % 2 === 0 ? rOuter : rInner
+    const angle = (Math.PI * i) / n - Math.PI / 2
+    verts.push({ x: cx + radius * Math.cos(angle), y: cy + radius * Math.sin(angle), bulge: 0 })
   }
   return { type: 'POLYLINE', layer, closed: true, verts }
 }
@@ -59,35 +59,35 @@ export function demoEntities(): Entity[] {
 
   // Plate with two round holes and a slot.
   out.push(rect(0, 0, 120, 80))
-  out.push(C(25, 40, 11))
-  out.push(C(95, 40, 11))
+  out.push(circle(25, 40, 11))
+  out.push(circle(95, 40, 11))
   out.push(slot(45, 62, 30, 5))
 
   // L-bracket built from individual lines (tests chaining).
-  const lx = 160
-  out.push(L(lx, 0, lx + 70, 0))
-  out.push(L(lx + 70, 0, lx + 70, 22))
-  out.push(L(lx + 70, 22, lx + 22, 22))
-  out.push(L(lx + 22, 22, lx + 22, 70))
-  out.push(L(lx + 22, 70, lx, 70))
-  out.push(L(lx, 70, lx, 0))
+  const bracketX = 160
+  out.push(line(bracketX, 0, bracketX + 70, 0))
+  out.push(line(bracketX + 70, 0, bracketX + 70, 22))
+  out.push(line(bracketX + 70, 22, bracketX + 22, 22))
+  out.push(line(bracketX + 22, 22, bracketX + 22, 70))
+  out.push(line(bracketX + 22, 70, bracketX, 70))
+  out.push(line(bracketX, 70, bracketX, 0))
 
   // Ring: big disc with a large hole — small parts can nest inside it.
-  out.push(C(300, 45, 42))
-  out.push(C(300, 45, 27))
+  out.push(circle(300, 45, 42))
+  out.push(circle(300, 45, 27))
 
   // Small discs (some fit into the ring's hole).
-  out.push(C(380, 20, 11))
-  out.push(C(380, 60, 11))
+  out.push(circle(380, 20, 11))
+  out.push(circle(380, 60, 11))
 
   // Star.
   out.push(star(460, 45, 34, 15, 5))
 
   // Triangle with an arc base (tests arc chaining).
-  const tx = 520
-  out.push(L(tx, 0, tx + 50, 0))
-  out.push(L(tx + 50, 0, tx + 25, 45))
-  out.push(L(tx + 25, 45, tx, 0))
+  const triangleX = 520
+  out.push(line(triangleX, 0, triangleX + 50, 0))
+  out.push(line(triangleX + 50, 0, triangleX + 25, 45))
+  out.push(line(triangleX + 25, 45, triangleX, 0))
 
   // Small rectangles.
   out.push(rect(600, 0, 34, 18))

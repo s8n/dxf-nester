@@ -26,12 +26,12 @@ export interface WriteOptions {
 
 export function writeDxf(groups: PlacedGroup[], opts: WriteOptions): string {
   let entities: Entity[] = []
-  for (const g of groups) {
-    for (const e of g.entities) {
-      const t = transformEntity(e, { pre: g.origin, mirror: g.mirror, theta: g.theta, t: g.t }, opts.curveTol)
-      const renamed = g.layerMap?.[t.layer]
-      if (renamed != null) t.layer = renamed
-      entities.push(t)
+  for (const group of groups) {
+    for (const entity of group.entities) {
+      const placed = transformEntity(entity, { pre: group.origin, mirror: group.mirror, theta: group.theta, t: group.t }, opts.curveTol)
+      const renamed = group.layerMap?.[placed.layer]
+      if (renamed != null) placed.layer = renamed
+      entities.push(placed)
     }
   }
   if (opts.mergeLines) entities = trimCollinear(mergeCoincident(explode(entities), opts.mergeTol), opts.mergeTol)
@@ -48,7 +48,7 @@ export function writeDxf(groups: PlacedGroup[], opts: WriteOptions): string {
   writeLayerTable(push, entities)
   push(0, 'SECTION')
   push(2, 'ENTITIES')
-  for (const e of entities) writeEntity(push, e, opts.curveTol)
+  for (const entity of entities) writeEntity(push, entity, opts.curveTol)
   push(0, 'ENDSEC')
   push(0, 'EOF')
   return out.join('\n') + '\n'
@@ -63,13 +63,13 @@ const LAYER_COLORS = [1, 3, 5, 2, 4, 6, 30, 90, 210, 40, 130, 200, 11, 96, 176, 
  * declared, color-coded layers make per-part selection and per-layer settings
  * straightforward.
  */
-function writeLayerTable(push: (c: number, v: string | number) => void, entities: Entity[]): void {
+function writeLayerTable(push: (code: number, value: string | number) => void, entities: Entity[]): void {
   const layers: string[] = []
   const seen = new Set<string>()
-  for (const e of entities) {
-    if (!seen.has(e.layer)) {
-      seen.add(e.layer)
-      layers.push(e.layer)
+  for (const entity of entities) {
+    if (!seen.has(entity.layer)) {
+      seen.add(entity.layer)
+      layers.push(entity.layer)
     }
   }
   push(0, 'SECTION')
@@ -99,73 +99,73 @@ function writeLayerTable(push: (c: number, v: string | number) => void, entities
   push(0, 'ENDSEC')
 }
 
-function fmt(v: number): string {
-  if (!Number.isFinite(v)) return '0'
-  const s = v.toFixed(6)
-  return s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s
+function fmt(value: number): string {
+  if (!Number.isFinite(value)) return '0'
+  const text = value.toFixed(6)
+  return text.includes('.') ? text.replace(/0+$/, '').replace(/\.$/, '') : text
 }
 
-function writeEntity(push: (c: number, v: string | number) => void, e: Entity, curveTol: number): void {
-  switch (e.type) {
+function writeEntity(push: (code: number, value: string | number) => void, entity: Entity, curveTol: number): void {
+  switch (entity.type) {
     case 'LINE':
       push(0, 'LINE')
-      push(8, e.layer)
-      push(10, e.a.x)
-      push(20, e.a.y)
+      push(8, entity.layer)
+      push(10, entity.a.x)
+      push(20, entity.a.y)
       push(30, 0)
-      push(11, e.b.x)
-      push(21, e.b.y)
+      push(11, entity.b.x)
+      push(21, entity.b.y)
       push(31, 0)
       return
     case 'CIRCLE':
       push(0, 'CIRCLE')
-      push(8, e.layer)
-      push(10, e.center.x)
-      push(20, e.center.y)
+      push(8, entity.layer)
+      push(10, entity.center.x)
+      push(20, entity.center.y)
       push(30, 0)
-      push(40, e.r)
+      push(40, entity.r)
       return
     case 'ARC':
       push(0, 'ARC')
-      push(8, e.layer)
-      push(10, e.center.x)
-      push(20, e.center.y)
+      push(8, entity.layer)
+      push(10, entity.center.x)
+      push(20, entity.center.y)
       push(30, 0)
-      push(40, e.r)
-      push(50, (e.start * 180) / Math.PI)
-      push(51, (e.end * 180) / Math.PI)
+      push(40, entity.r)
+      push(50, (entity.start * 180) / Math.PI)
+      push(51, (entity.end * 180) / Math.PI)
       return
     case 'POLYLINE':
       push(0, 'POLYLINE')
-      push(8, e.layer)
+      push(8, entity.layer)
       push(66, 1)
-      push(70, e.closed ? 1 : 0)
-      for (const v of e.verts) {
+      push(70, entity.closed ? 1 : 0)
+      for (const vertex of entity.verts) {
         push(0, 'VERTEX')
-        push(8, e.layer)
-        push(10, v.x)
-        push(20, v.y)
+        push(8, entity.layer)
+        push(10, vertex.x)
+        push(20, vertex.y)
         push(30, 0)
-        if (v.bulge) push(42, v.bulge)
+        if (vertex.bulge) push(42, vertex.bulge)
       }
       push(0, 'SEQEND')
       return
     case 'ELLIPSE':
     case 'SPLINE': {
       // R12 has no ellipse/spline entity — emit a sampled polyline.
-      const sampled = samplePolyline(e, curveTol)
+      const sampled = samplePolyline(entity, curveTol)
       if (sampled) writeEntity(push, sampled, curveTol)
       return
     }
   }
 }
 
-function samplePolyline(e: Entity, tol: number): Entity | null {
-  const { pts, closed } = sampleEntityPoints(e, tol)
+function samplePolyline(entity: Entity, tol: number): Entity | null {
+  const { pts, closed } = sampleEntityPoints(entity, tol)
   if (pts.length < 2) return null
   return {
     type: 'POLYLINE',
-    layer: e.layer,
+    layer: entity.layer,
     closed,
     verts: pts.map((p) => ({ x: p.x, y: p.y, bulge: 0 })),
   }
@@ -174,24 +174,24 @@ function samplePolyline(e: Entity, tol: number): Entity | null {
 /** Break polylines into individual LINE/ARC entities so duplicates can be dropped. */
 function explode(entities: Entity[]): Entity[] {
   const out: Entity[] = []
-  for (const e of entities) {
-    if (e.type !== 'POLYLINE') {
-      out.push(e)
+  for (const entity of entities) {
+    if (entity.type !== 'POLYLINE') {
+      out.push(entity)
       continue
     }
-    const n = e.verts.length
-    const segCount = e.closed ? n : n - 1
+    const n = entity.verts.length
+    const segCount = entity.closed ? n : n - 1
     for (let i = 0; i < segCount; i++) {
-      const v = e.verts[i]
-      const w = e.verts[(i + 1) % n]
-      if (v.bulge) {
-        const arc = bulgeToArc(v, w, v.bulge)
+      const vertex = entity.verts[i]
+      const nextVertex = entity.verts[(i + 1) % n]
+      if (vertex.bulge) {
+        const arc = bulgeToArc(vertex, nextVertex, vertex.bulge)
         if (arc) {
-          out.push({ type: 'ARC', layer: e.layer, ...arc })
+          out.push({ type: 'ARC', layer: entity.layer, ...arc })
           continue
         }
       }
-      out.push({ type: 'LINE', layer: e.layer, a: { x: v.x, y: v.y }, b: { x: w.x, y: w.y } })
+      out.push({ type: 'LINE', layer: entity.layer, a: { x: vertex.x, y: vertex.y }, b: { x: nextVertex.x, y: nextVertex.y } })
     }
   }
   return out
@@ -202,17 +202,17 @@ function bulgeToArc(p1: PolyVertex, p2: PolyVertex, bulge: number): { center: Pt
   const chord = Math.hypot(p2.x - p1.x, p2.y - p1.y)
   if (chord < 1e-12) return null
   const r = Math.abs(chord / (2 * Math.sin(theta / 2)))
-  const d = Math.sqrt(Math.max(0, r * r - (chord * chord) / 4)) * (Math.abs(theta) > Math.PI ? -1 : 1)
+  const centerOffset = Math.sqrt(Math.max(0, r * r - (chord * chord) / 4)) * (Math.abs(theta) > Math.PI ? -1 : 1)
   const nx = -(p2.y - p1.y) / chord
   const ny = (p2.x - p1.x) / chord
-  const s = bulge > 0 ? 1 : -1
-  const cx = (p1.x + p2.x) / 2 + nx * d * s
-  const cy = (p1.y + p2.y) / 2 + ny * d * s
-  let a0 = Math.atan2(p1.y - cy, p1.x - cx)
-  let a1 = Math.atan2(p2.y - cy, p2.x - cx)
+  const side = bulge > 0 ? 1 : -1
+  const centerX = (p1.x + p2.x) / 2 + nx * centerOffset * side
+  const centerY = (p1.y + p2.y) / 2 + ny * centerOffset * side
+  let a0 = Math.atan2(p1.y - centerY, p1.x - centerX)
+  let a1 = Math.atan2(p2.y - centerY, p2.x - centerX)
   // DXF arcs are CCW from start to end; a CW bulge swaps endpoints.
   if (bulge < 0) [a0, a1] = [a1, a0]
-  return { center: { x: cx, y: cy }, r, start: norm(a0), end: norm(a1) }
+  return { center: { x: centerX, y: centerY }, r, start: norm(a0), end: norm(a1) }
 }
 
 function norm(a: number): number {
@@ -233,8 +233,8 @@ function mergeCoincident(entities: Entity[], tol: number): Entity[] {
   // checks the neighbouring cells so a cell boundary cannot hide a match.
   const cells = new Map<string, Round[]>()
   const angleGap = (p: number, q: number): number => {
-    const d = Math.abs(norm(p) - norm(q))
-    return Math.min(d, TAU - d)
+    const diff = Math.abs(norm(p) - norm(q))
+    return Math.min(diff, TAU - diff)
   }
   const same = (p: Round, q: Round): boolean => {
     if (p.type !== q.type) return false
@@ -243,25 +243,25 @@ function mergeCoincident(entities: Entity[], tol: number): Entity[] {
     return angleGap(p.start, q.start) * p.r <= tol && angleGap(p.end, q.end) * p.r <= tol
   }
   const out: Entity[] = []
-  for (const e of entities) {
-    if (e.type === 'LINE') {
-      if (Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y) <= 1e-9) continue
-    } else if (e.type === 'ARC' || e.type === 'CIRCLE') {
-      const cx = Math.floor(e.center.x / tol)
-      const cy = Math.floor(e.center.y / tol)
+  for (const entity of entities) {
+    if (entity.type === 'LINE') {
+      if (Math.hypot(entity.b.x - entity.a.x, entity.b.y - entity.a.y) <= 1e-9) continue
+    } else if (entity.type === 'ARC' || entity.type === 'CIRCLE') {
+      const cellX = Math.floor(entity.center.x / tol)
+      const cellY = Math.floor(entity.center.y / tol)
       let dup = false
       for (let dx = -1; dx <= 1 && !dup; dx++) {
         for (let dy = -1; dy <= 1 && !dup; dy++) {
-          dup = (cells.get(`${cx + dx},${cy + dy}`) ?? []).some((k) => same(k, e))
+          dup = (cells.get(`${cellX + dx},${cellY + dy}`) ?? []).some((kept) => same(kept, entity))
         }
       }
       if (dup) continue
-      const key = `${cx},${cy}`
+      const key = `${cellX},${cellY}`
       const cell = cells.get(key)
-      if (cell) cell.push(e)
-      else cells.set(key, [e])
+      if (cell) cell.push(entity)
+      else cells.set(key, [entity])
     }
-    out.push(e)
+    out.push(entity)
   }
   return out
 }
@@ -281,8 +281,8 @@ const ANGLE_TOL = 1e-6
 function trimCollinear(entities: Entity[], tol: number): Entity[] {
   type Line = Extract<Entity, { type: 'LINE' }>
   interface Rec {
-    idx: number
-    e: Line
+    index: number
+    entity: Line
     angle: number
     /** Offset of the line from the origin and its extent along the group direction. */
     rho: number
@@ -290,68 +290,68 @@ function trimCollinear(entities: Entity[], tol: number): Entity[] {
     t1: number
   }
   const recs: Rec[] = []
-  entities.forEach((e, idx) => {
-    if (e.type !== 'LINE') return
-    let angle = Math.atan2(e.b.y - e.a.y, e.b.x - e.a.x)
+  entities.forEach((entity, index) => {
+    if (entity.type !== 'LINE') return
+    let angle = Math.atan2(entity.b.y - entity.a.y, entity.b.x - entity.a.x)
     if (angle < 0) angle += Math.PI
     if (angle >= Math.PI - ANGLE_TOL / 2) angle -= Math.PI // keep near-horizontal lines together
-    recs.push({ idx, e, angle, rho: 0, t0: 0, t1: 0 })
+    recs.push({ index, entity, angle, rho: 0, t0: 0, t1: 0 })
   })
   // Replacement pieces per entity index; absent = keep as is.
   const pieces = new Map<number, Line[]>()
 
   recs.sort((p, q) => p.angle - q.angle)
-  for (let g0 = 0; g0 < recs.length; ) {
-    let g1 = g0 + 1
-    while (g1 < recs.length && recs[g1].angle - recs[g0].angle <= ANGLE_TOL) g1++
-    const group = recs.slice(g0, g1)
-    g0 = g1
+  for (let groupStart = 0; groupStart < recs.length; ) {
+    let groupEnd = groupStart + 1
+    while (groupEnd < recs.length && recs[groupEnd].angle - recs[groupStart].angle <= ANGLE_TOL) groupEnd++
+    const group = recs.slice(groupStart, groupEnd)
+    groupStart = groupEnd
     if (group.length < 2) continue
     const dx = Math.cos(group[0].angle)
     const dy = Math.sin(group[0].angle)
-    for (const r of group) {
-      const ta = r.e.a.x * dx + r.e.a.y * dy
-      const tb = r.e.b.x * dx + r.e.b.y * dy
-      r.t0 = Math.min(ta, tb)
-      r.t1 = Math.max(ta, tb)
-      r.rho = ((r.e.a.y + r.e.b.y) * dx - (r.e.a.x + r.e.b.x) * dy) / 2
+    for (const rec of group) {
+      const alongA = rec.entity.a.x * dx + rec.entity.a.y * dy
+      const alongB = rec.entity.b.x * dx + rec.entity.b.y * dy
+      rec.t0 = Math.min(alongA, alongB)
+      rec.t1 = Math.max(alongA, alongB)
+      rec.rho = ((rec.entity.a.y + rec.entity.b.y) * dx - (rec.entity.a.x + rec.entity.b.x) * dy) / 2
     }
     group.sort((p, q) => p.rho - q.rho)
-    for (let l0 = 0; l0 < group.length; ) {
-      let l1 = l0 + 1
-      while (l1 < group.length && group[l1].rho - group[l0].rho <= tol) l1++
-      const line = group.slice(l0, l1).sort((p, q) => p.idx - q.idx)
-      l0 = l1
+    for (let lineStart = 0; lineStart < group.length; ) {
+      let lineEnd = lineStart + 1
+      while (lineEnd < group.length && group[lineEnd].rho - group[lineStart].rho <= tol) lineEnd++
+      const line = group.slice(lineStart, lineEnd).sort((p, q) => p.index - q.index)
+      lineStart = lineEnd
       // Intervals already cut along this line, kept sorted and disjoint.
       let covered: [number, number][] = []
-      for (const r of line) {
-        let rest: [number, number][] = [[r.t0, r.t1]]
-        for (const [c0, c1] of covered) {
+      for (const rec of line) {
+        let rest: [number, number][] = [[rec.t0, rec.t1]]
+        for (const [coveredStart, coveredEnd] of covered) {
           const next: [number, number][] = []
-          for (const [s0, s1] of rest) {
-            if (Math.min(s1, c1) - Math.max(s0, c0) <= tol) next.push([s0, s1])
+          for (const [restStart, restEnd] of rest) {
+            if (Math.min(restEnd, coveredEnd) - Math.max(restStart, coveredStart) <= tol) next.push([restStart, restEnd])
             else {
-              if (c0 - s0 > tol) next.push([s0, c0])
-              if (s1 - c1 > tol) next.push([c1, s1])
+              if (coveredStart - restStart > tol) next.push([restStart, coveredStart])
+              if (restEnd - coveredEnd > tol) next.push([coveredEnd, restEnd])
             }
           }
           rest = next
         }
-        if (rest.length !== 1 || rest[0][0] !== r.t0 || rest[0][1] !== r.t1) {
+        if (rest.length !== 1 || rest[0][0] !== rec.t0 || rest[0][1] !== rec.t1) {
           // Map the remaining stretches back onto the line's own endpoints.
-          const { a, b } = r.e
-          const ta = a.x * dx + a.y * dy
-          const tb = b.x * dx + b.y * dy
+          const { a, b } = rec.entity
+          const alongA = a.x * dx + a.y * dy
+          const alongB = b.x * dx + b.y * dy
           const at = (t: number): Pt => {
-            if (t === ta) return { x: a.x, y: a.y }
-            if (t === tb) return { x: b.x, y: b.y }
-            const k = (t - ta) / (tb - ta)
-            return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }
+            if (t === alongA) return { x: a.x, y: a.y }
+            if (t === alongB) return { x: b.x, y: b.y }
+            const fraction = (t - alongA) / (alongB - alongA)
+            return { x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction }
           }
-          const [from, to] = ta <= tb ? [0, 1] : [1, 0]
+          const [from, to] = alongA <= alongB ? [0, 1] : [1, 0]
           pieces.set(
-            r.idx,
-            rest.map((s) => ({ type: 'LINE', layer: r.e.layer, a: at(s[from]), b: at(s[to]) }))
+            rec.index,
+            rest.map((stretch) => ({ type: 'LINE', layer: rec.entity.layer, a: at(stretch[from]), b: at(stretch[to]) }))
           )
         }
         covered = [...covered, ...rest].sort((p, q) => p[0] - q[0])
@@ -359,5 +359,5 @@ function trimCollinear(entities: Entity[], tol: number): Entity[] {
     }
   }
   if (pieces.size === 0) return entities
-  return entities.flatMap((e, idx) => pieces.get(idx) ?? [e])
+  return entities.flatMap((entity, index) => pieces.get(index) ?? [entity])
 }

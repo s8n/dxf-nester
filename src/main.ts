@@ -92,8 +92,8 @@ const els = {
 // ---------- numeric input helpers ----------
 
 const num = (el: HTMLInputElement, fallback: number): number => {
-  const v = parseFloat(el.value)
-  return Number.isFinite(v) ? v : fallback
+  const value = parseFloat(el.value)
+  return Number.isFinite(value) ? value : fallback
 }
 
 const buildOpts = () => ({
@@ -151,7 +151,7 @@ function saveSettings(): void {
 function resetSettings(): void {
   for (const el of Object.values(settingControls)) {
     if (el instanceof HTMLSelectElement) {
-      for (const o of el.options) o.selected = o.defaultSelected
+      for (const option of el.options) option.selected = option.defaultSelected
     } else if (el.type === 'checkbox') {
       el.checked = el.defaultChecked
     } else {
@@ -178,13 +178,13 @@ function loadSettings(): void {
   if (!data || typeof data !== 'object') return
   const values = data as Record<string, unknown>
   for (const [key, el] of Object.entries(settingControls)) {
-    const v = values[key]
+    const value = values[key]
     if (el instanceof HTMLInputElement && el.type === 'checkbox') {
-      if (typeof v === 'boolean') el.checked = v
-    } else if (typeof v === 'string') {
+      if (typeof value === 'boolean') el.checked = value
+    } else if (typeof value === 'string') {
       // Ignore select values that no longer exist so they keep their default.
-      if (el instanceof HTMLSelectElement && ![...el.options].some((o) => o.value === v)) continue
-      el.value = v
+      if (el instanceof HTMLSelectElement && ![...el.options].some((option) => option.value === value)) continue
+      el.value = value
     }
   }
   if (typeof values.advancedOpen === 'boolean') els.advanced.open = values.advancedOpen
@@ -208,18 +208,18 @@ function message(text: string, kind: 'info' | 'warn' | 'error' = 'info'): void {
 
 async function addFiles(files: FileList | File[]): Promise<void> {
   clearMessages()
-  for (const f of files) {
+  for (const file of files) {
     try {
-      const text = await f.text()
+      const text = await file.text()
       const { entities, warnings } = parseDxf(text)
-      for (const w of warnings.slice(0, 3)) message(`${f.name}: ${w}`, 'warn')
+      for (const warning of warnings.slice(0, 3)) message(`${file.name}: ${warning}`, 'warn')
       if (entities.length === 0) {
-        message(`${f.name}: no supported entities found`, 'error')
+        message(`${file.name}: no supported entities found`, 'error')
         continue
       }
-      state.files.push({ name: uniqueFileName(f.name.replace(/\.dxf$/i, '')), entities })
+      state.files.push({ name: uniqueFileName(file.name.replace(/\.dxf$/i, '')), entities })
     } catch (err) {
-      message(`${f.name}: ${err instanceof Error ? err.message : String(err)}`, 'error')
+      message(`${file.name}: ${err instanceof Error ? err.message : String(err)}`, 'error')
     }
   }
   rebuildParts()
@@ -239,9 +239,9 @@ function uniqueFileName(name: string): string {
 const entityIds = new WeakMap<Entity, number>()
 let nextEntityId = 1
 function partKey(part: Part): string {
-  const ids = part.entities.map((e) => {
-    let id = entityIds.get(e)
-    if (id === undefined) entityIds.set(e, (id = nextEntityId++))
+  const ids = part.entities.map((entity) => {
+    let id = entityIds.get(entity)
+    if (id === undefined) entityIds.set(entity, (id = nextEntityId++))
     return id
   })
   return ids.sort((a, b) => a - b).join(',')
@@ -261,7 +261,7 @@ function rebuildParts(): void {
   const oldCounts = new Map(state.parts.map((p) => [partKey(p), p.count]))
   resetPartIds()
   const opts = buildOpts()
-  state.parts = state.files.flatMap((f) => buildParts(f.name, f.entities, opts))
+  state.parts = state.files.flatMap((file) => buildParts(file.name, file.entities, opts))
   for (const p of state.parts) p.count = oldCounts.get(partKey(p)) ?? p.count
   state.result = null
   setTab('parts')
@@ -280,38 +280,38 @@ function syncUi(): void {
   els.tabNested.disabled = state.result == null
 
   els.partsList.innerHTML = ''
-  for (const p of state.parts) {
+  for (const part of state.parts) {
     const li = document.createElement('li')
-    const sw = document.createElement('span')
-    sw.className = 'swatch'
-    sw.style.background = partColor(p.id, 0.9)
+    const swatch = document.createElement('span')
+    swatch.className = 'swatch'
+    swatch.style.background = partColor(part.id, 0.9)
     const meta = document.createElement('div')
     meta.className = 'meta'
     const name = document.createElement('div')
     name.className = 'name'
-    name.textContent = p.name
-    name.title = p.name
+    name.textContent = part.name
+    name.title = part.name
     const dims = document.createElement('div')
     dims.className = 'dims'
-    dims.textContent = `${fmt(p.width)} × ${fmt(p.height)} u`
+    dims.textContent = `${fmt(part.width)} × ${fmt(part.height)} u`
     meta.append(name, dims)
     const count = document.createElement('input')
     count.type = 'number'
     count.min = '0'
     count.step = '1'
-    count.value = String(p.count)
+    count.value = String(part.count)
     count.title = 'Quantity to nest'
     count.addEventListener('change', () => {
-      p.count = Math.max(0, Math.round(parseFloat(count.value) || 0))
-      count.value = String(p.count)
+      part.count = Math.max(0, Math.round(parseFloat(count.value) || 0))
+      count.value = String(part.count)
     })
-    li.append(sw, meta, count)
+    li.append(swatch, meta, count)
     els.partsList.appendChild(li)
   }
 }
 
-function fmt(v: number): string {
-  return v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)
+function fmt(value: number): string {
+  return value >= 100 ? value.toFixed(0) : value >= 10 ? value.toFixed(1) : value.toFixed(2)
 }
 
 // ---------- canvas ----------
@@ -329,21 +329,21 @@ interface PartSlot {
 
 function partSlots(): { slots: PartSlot[]; w: number; h: number } {
   const slots: PartSlot[] = []
-  const pad = state.parts.reduce((m, p) => Math.max(m, p.width, p.height), 10) * 0.12
-  const targetW = Math.sqrt(state.parts.reduce((s, p) => s + (p.width + pad) * (p.height + pad), 0)) * 1.4
+  const pad = state.parts.reduce((largest, p) => Math.max(largest, p.width, p.height), 10) * 0.12
+  const targetW = Math.sqrt(state.parts.reduce((sum, p) => sum + (p.width + pad) * (p.height + pad), 0)) * 1.4
   let x = 0
   let y = 0
   let rowH = 0
   let maxW = 0
-  for (const p of state.parts) {
-    if (x > 0 && x + p.width > targetW) {
+  for (const part of state.parts) {
+    if (x > 0 && x + part.width > targetW) {
       x = 0
       y += rowH + pad
       rowH = 0
     }
-    slots.push({ part: p, x, y })
-    x += p.width + pad
-    rowH = Math.max(rowH, p.height)
+    slots.push({ part, x, y })
+    x += part.width + pad
+    rowH = Math.max(rowH, part.height)
     maxW = Math.max(maxW, x)
   }
   return { slots, w: maxW, h: y + rowH }
@@ -351,16 +351,16 @@ function partSlots(): { slots: PartSlot[]; w: number; h: number } {
 
 function drawParts(ctx: CanvasRenderingContext2D, view: { k: number; x: number; y: number }): void {
   const { slots } = partSlots()
-  for (const s of slots) {
-    const pose = { theta: 0, mirror: false, tx: s.x, ty: s.y }
-    drawPartShape(ctx, view, s.part, pose, partColor(s.part.id, 0.45), partColor(s.part.id, 1))
-    if (s.part.count !== 1) {
-      const c = canvasView.toScreen({ x: s.x + s.part.width / 2, y: s.y + s.part.height / 2 })
+  for (const slot of slots) {
+    const pose = { theta: 0, mirror: false, tx: slot.x, ty: slot.y }
+    drawPartShape(ctx, view, slot.part, pose, partColor(slot.part.id, 0.45), partColor(slot.part.id, 1))
+    if (slot.part.count !== 1) {
+      const center = canvasView.toScreen({ x: slot.x + slot.part.width / 2, y: slot.y + slot.part.height / 2 })
       ctx.fillStyle = '#e6edf3'
       ctx.font = '600 13px system-ui'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      ctx.fillText(`×${s.part.count}`, c.x, c.y)
+      ctx.fillText(`×${slot.part.count}`, center.x, center.y)
     }
   }
 }
@@ -378,11 +378,11 @@ function drawNested(ctx: CanvasRenderingContext2D, view: { k: number; x: number;
 
   // Sheet outlines.
   for (let i = 0; i < result.sheets.length; i++) {
-    const ox = layout.offsets[i]
+    const offsetX = layout.offsets[i]
     const w = result.sheetH != null ? result.sheetW : Math.max(result.sheets[i].usedW, 1e-6)
     const h = result.sheetH ?? result.sheets[i].usedH
-    const a = canvasView.toScreen({ x: ox, y: 0 })
-    const b = canvasView.toScreen({ x: ox + w, y: h })
+    const a = canvasView.toScreen({ x: offsetX, y: 0 })
+    const b = canvasView.toScreen({ x: offsetX + w, y: h })
     ctx.fillStyle = 'rgba(255,255,255,0.03)'
     ctx.strokeStyle = '#3b4759'
     ctx.lineWidth = 1
@@ -400,10 +400,10 @@ function drawNested(ctx: CanvasRenderingContext2D, view: { k: number; x: number;
     ctx.fillText(`sheet ${i + 1}: ${fmt(w)} × ${fmt(h)} u`, Math.min(a.x, b.x), Math.min(a.y, b.y) - 4)
   }
 
-  for (const pl of result.placements) {
-    const part = partById.get(pl.partId)
+  for (const placement of result.placements) {
+    const part = partById.get(placement.partId)
     if (!part) continue
-    const pose = { theta: pl.theta, mirror: pl.mirror, tx: pl.tx + (layout.offsets[pl.sheet] ?? 0), ty: pl.ty }
+    const pose = { theta: placement.theta, mirror: placement.mirror, tx: placement.tx + (layout.offsets[placement.sheet] ?? 0), ty: placement.ty }
     drawPartShape(ctx, view, part, pose, partColor(part.id, 0.45), partColor(part.id, 1))
   }
 }
@@ -489,10 +489,10 @@ async function startNest(): Promise<void> {
   const growPool = (specs: number): void => {
     const want = Math.max(1, Math.min(maxWorkers(), specs))
     while (pool.length < want) {
-      const w = idleWorkers.pop() ?? new NestWorker()
-      w.onerror = null
-      w.postMessage({ kind: 'init', parts: nestParts, opts } satisfies WorkerRequest)
-      pool.push(w)
+      const worker = idleWorkers.pop() ?? new NestWorker()
+      worker.onerror = null
+      worker.postMessage({ kind: 'init', parts: nestParts, opts } satisfies WorkerRequest)
+      pool.push(worker)
     }
   }
   growPool(stage1.length)
@@ -529,15 +529,15 @@ async function orchestrateNest(
   const fractions: number[] = []
   let totalPasses = stage1.length
   const showProgress = () => {
-    els.progress.value = fractions.reduce((s, f) => s + (f || 0), 0) / totalPasses
+    els.progress.value = fractions.reduce((sum, fraction) => sum + (fraction || 0), 0) / totalPasses
   }
   try {
-    const r1 = await runSpecsOnPool(pool, stage1, 0, fractions, showProgress)
+    const stage1Results = await runSpecsOnPool(pool, stage1, 0, fractions, showProgress)
     if (state.pool !== pool) return // cancelled
-    let best = r1[0]
+    let best = stage1Results[0]
     // The spec that gave the best pass: the improvement search climbs from it.
     let bestSpec = stage1[0]
-    r1.forEach((pass, i) => {
+    stage1Results.forEach((pass, i) => {
       if (i > 0 && betterPass(pass, best)) {
         best = pass
         bestSpec = stage1[i]
@@ -551,10 +551,10 @@ async function orchestrateNest(
       if (stage2.length === 0) break
       totalPasses += stage2.length
       growPool(stage2.length)
-      const r2 = await runSpecsOnPool(pool, stage2, seq, fractions, showProgress)
+      const stage2Results = await runSpecsOnPool(pool, stage2, seq, fractions, showProgress)
       if (state.pool !== pool) return
       seq += stage2.length
-      r2.forEach((pass, i) => {
+      stage2Results.forEach((pass, i) => {
         if (betterPass(pass, best)) {
           best = pass
           bestSpec = stage2[i]
@@ -742,7 +742,7 @@ const PHASE_CHUNK_MS = 150
 async function tightenNest(
   ctx: NestContext,
   from: NestResult,
-  w: Worker,
+  worker: Worker,
   pool: Worker[],
   t0: number,
   mode: 'auto' | 'always'
@@ -753,7 +753,7 @@ async function tightenNest(
   const budget = Math.max(1, Math.round(num(els.tightenMoves, tightenMoves(ctx, from))))
   const started = performance.now()
   const strip = ctx.opts.sheetWidth != null
-  const dims = (r: NestResult): [number, number] => [r.sheets[0]?.usedW ?? 0, r.sheets[0]?.usedH ?? 0]
+  const dims = (result: NestResult): [number, number] => [result.sheets[0]?.usedW ?? 0, result.sheets[0]?.usedH ?? 0]
   const before = dims(from)
   let after = before
   let found = 0
@@ -771,11 +771,11 @@ async function tightenNest(
   showProgress(0)
   let done = 0
   try {
-    w.postMessage({ kind: 'phase-begin', phase: 'tighten', from, moves: budget } satisfies WorkerRequest)
+    worker.postMessage({ kind: 'phase-begin', phase: 'tighten', from, moves: budget } satisfies WorkerRequest)
     let chunk = 200
     for (;;) {
-      const t = performance.now()
-      const step = await runPhaseOnWorker(w, chunk)
+      const chunkStart = performance.now()
+      const step = await runPhaseOnWorker(worker, chunk)
       if (state.pool !== pool) return null
       if (state.parts !== parts) break
       done = step.done
@@ -787,15 +787,15 @@ async function tightenNest(
       showProgress(done)
       if (step.finished || stopped) break
       // Aim the next chunk at PHASE_CHUNK_MS.
-      const ms = Math.max(1, performance.now() - t)
-      chunk = Math.round(Math.min(100_000, Math.max(50, (chunk * PHASE_CHUNK_MS) / ms)))
+      const elapsedMs = Math.max(1, performance.now() - chunkStart)
+      chunk = Math.round(Math.min(100_000, Math.max(50, (chunk * PHASE_CHUNK_MS) / elapsedMs)))
     }
-    w.postMessage({ kind: 'phase-end' } satisfies WorkerRequest)
+    worker.postMessage({ kind: 'phase-end' } satisfies WorkerRequest)
   } catch (err) {
     if (state.pool !== pool) return null
     // The worker may be dead or mid-chunk: not one to keep.
-    pool.splice(pool.indexOf(w), 1)
-    w.terminate()
+    pool.splice(pool.indexOf(worker), 1)
+    worker.terminate()
     message(`Tightening failed: ${err instanceof Error ? err.message : String(err)}. The nest shown is the best before it.`, 'warn')
   } finally {
     state.stopImproving = null
@@ -805,32 +805,32 @@ async function tightenNest(
 
 /** How much smaller tightening made a nest: a strip by length, a nest without a sheet by bounding area. */
 function tightenGain(strip: boolean, before: [number, number], after: [number, number]): number {
-  const size = (d: [number, number]): number => (strip ? d[1] : d[0] * d[1])
+  const size = (dims: [number, number]): number => (strip ? dims[1] : dims[0] * dims[1])
   return size(before) > 0 ? 1 - size(after) / size(before) : 0
 }
 
-/** One chunk of the phase begun on worker `w`. */
-function runPhaseOnWorker(w: Worker, work: number): Promise<Extract<WorkerResponse, { type: 'phase-step' }>> {
+/** One chunk of the phase begun on worker `worker`. */
+function runPhaseOnWorker(worker: Worker, work: number): Promise<Extract<WorkerResponse, { type: 'phase-step' }>> {
   return new Promise((resolve, reject) => {
-    w.onmessage = (ev: MessageEvent<WorkerResponse>) => {
+    worker.onmessage = (ev: MessageEvent<WorkerResponse>) => {
       if (ev.data.type === 'phase-step') resolve(ev.data)
       else if (ev.data.type === 'error') reject(new Error(ev.data.message))
     }
-    w.onerror = (e) => reject(new Error(e.message || 'worker crashed'))
-    w.postMessage({ kind: 'phase-run', work } satisfies WorkerRequest)
+    worker.onerror = (e) => reject(new Error(e.message || 'worker crashed'))
+    worker.postMessage({ kind: 'phase-run', work } satisfies WorkerRequest)
   })
 }
 
-function finalizeOnWorker(w: Worker, ctx: NestContext, best: PassResult): Promise<NestResult> {
+function finalizeOnWorker(worker: Worker, ctx: NestContext, best: PassResult): Promise<NestResult> {
   return new Promise((resolve) => {
     // Any trouble in the worker: fall back to doing it here.
     const local = (): void => resolve(finalizeNest(ctx, best))
-    w.onmessage = (ev: MessageEvent<WorkerResponse>) => {
+    worker.onmessage = (ev: MessageEvent<WorkerResponse>) => {
       if (ev.data.type === 'final') resolve(ev.data.result)
       else if (ev.data.type === 'error') local()
     }
-    w.onerror = local
-    w.postMessage({ kind: 'finalize', pass: best } satisfies WorkerRequest)
+    worker.onerror = local
+    worker.postMessage({ kind: 'finalize', pass: best } satisfies WorkerRequest)
   })
 }
 
@@ -844,15 +844,15 @@ function runSpecsOnPool(
 ): Promise<PassResult[]> {
   return new Promise((resolve, reject) => {
     const results = new Array<PassResult>(specs.length)
-    let nextIdx = 0
+    let nextIndex = 0
     let doneCount = 0
-    const feed = (w: Worker): void => {
-      if (nextIdx >= specs.length) return
-      const idx = nextIdx++
-      w.postMessage({ kind: 'pass', seq: seqBase + idx, spec: specs[idx] } satisfies WorkerRequest)
+    const feed = (worker: Worker): void => {
+      if (nextIndex >= specs.length) return
+      const index = nextIndex++
+      worker.postMessage({ kind: 'pass', seq: seqBase + index, spec: specs[index] } satisfies WorkerRequest)
     }
-    for (const w of pool) {
-      w.onmessage = (ev: MessageEvent<WorkerResponse>) => {
+    for (const worker of pool) {
+      worker.onmessage = (ev: MessageEvent<WorkerResponse>) => {
         const msg = ev.data
         if (msg.type === 'pass-progress') {
           fractions[msg.seq] = msg.total ? msg.done / msg.total : 0
@@ -863,13 +863,13 @@ function runSpecsOnPool(
           results[msg.seq - seqBase] = msg.pass
           doneCount++
           if (doneCount === specs.length) resolve(results)
-          else feed(w)
+          else feed(worker)
         } else if (msg.type === 'error') {
           reject(new Error(msg.message))
         }
       }
-      w.onerror = (e) => reject(new Error(e.message || 'worker crashed'))
-      feed(w)
+      worker.onerror = (e) => reject(new Error(e.message || 'worker crashed'))
+      feed(worker)
     }
   })
 }
@@ -877,13 +877,13 @@ function runSpecsOnPool(
 /** End the running nest. Workers that finished their work are kept for the
  * next one; after a cancel or failure they may be mid-pass and are discarded. */
 function stopPool(keepWorkers: boolean): void {
-  for (const w of state.pool ?? []) {
+  for (const worker of state.pool ?? []) {
     if (keepWorkers && idleWorkers.length < maxWorkers()) {
-      w.onmessage = null
-      w.onerror = null
-      idleWorkers.push(w)
+      worker.onmessage = null
+      worker.onerror = null
+      idleWorkers.push(worker)
     } else {
-      w.terminate()
+      worker.terminate()
     }
   }
   state.pool = null
@@ -925,32 +925,32 @@ function reportProblems(result: NestResult, askedResolution: number | null): voi
   }
 }
 
-function showStats(r: NestResult, elapsedMs: number, search?: SearchStats, tightened?: TightenStats): void {
+function showStats(result: NestResult, elapsedMs: number, search?: SearchStats, tightened?: TightenStats): void {
   const rows: [string, string][] = []
-  const placed = r.placements.length
-  const total = state.parts.reduce((s, p) => s + p.count, 0)
+  const placed = result.placements.length
+  const total = state.parts.reduce((sum, p) => sum + p.count, 0)
   rows.push(['Placed', `${placed} / ${total} parts`])
-  if (r.sheetH != null) {
-    rows.push(['Sheets used', `${r.sheets.length} × ${fmt(r.sheetW)} × ${fmt(r.sheetH)} u`])
-  } else if (r.sheets.length === 1) {
-    rows.push(['Nest size', `${fmt(r.sheets[0].usedW)} × ${fmt(r.sheets[0].usedH)} u`])
+  if (result.sheetH != null) {
+    rows.push(['Sheets used', `${result.sheets.length} × ${fmt(result.sheetW)} × ${fmt(result.sheetH)} u`])
+  } else if (result.sheets.length === 1) {
+    rows.push(['Nest size', `${fmt(result.sheets[0].usedW)} × ${fmt(result.sheets[0].usedH)} u`])
   }
-  rows.push(['Material used', `${(r.utilization * 100).toFixed(1)} %`])
+  rows.push(['Material used', `${(result.utilization * 100).toFixed(1)} %`])
   // What is left that is worth keeping: free rectangles above the minimum
   // size, the drop from a frame's window included.
-  const pieces = r.leftover.pieces
+  const pieces = result.leftover.pieces
   if (pieces.length === 0) {
     rows.push(['Offcuts', 'none worth keeping'])
   } else {
-    const big = pieces.reduce((p, q) => (q.w * q.h > p.w * p.h ? q : p))
-    const where = r.sheets.length > 1 ? ` (sheet ${big.sheet + 1})` : ''
-    const stock = r.sheetH != null ? r.sheetW * r.sheetH : 0
-    const total = stock > 0 ? `${(r.leftover.area / stock).toFixed(2)} sheets` : `${fmt(r.leftover.area)} u²`
-    rows.push(['Offcuts', `${pieces.length} worth keeping, ${total} in all`])
+    const big = pieces.reduce((largest, piece) => (piece.w * piece.h > largest.w * largest.h ? piece : largest))
+    const where = result.sheets.length > 1 ? ` (sheet ${big.sheet + 1})` : ''
+    const stock = result.sheetH != null ? result.sheetW * result.sheetH : 0
+    const leftoverTotal = stock > 0 ? `${(result.leftover.area / stock).toFixed(2)} sheets` : `${fmt(result.leftover.area)} u²`
+    rows.push(['Offcuts', `${pieces.length} worth keeping, ${leftoverTotal} in all`])
     rows.push(['Largest offcut', `${fmt(big.w)} × ${fmt(big.h)} u${where}`])
   }
-  if (r.sharedCut != null) rows.push(['Shared cut line', `${fmt(r.sharedCut)} u`])
-  rows.push(['Resolution', `${r.resolution.toFixed(3)} u/px`])
+  if (result.sharedCut != null) rows.push(['Shared cut line', `${fmt(result.sharedCut)} u`])
+  rows.push(['Resolution', `${result.resolution.toFixed(3)} u/px`])
   rows.push(['Nest time', elapsedMs < 9500 ? `${(elapsedMs / 1000).toFixed(2)} s` : `${(elapsedMs / 1000).toFixed(1)} s`])
   if (search) {
     rows.push(['Extra search', `${search.tried} layouts in ${search.seconds.toFixed(1)} s`])
@@ -980,11 +980,11 @@ function showStats(r: NestResult, elapsedMs: number, search?: SearchStats, tight
     rows.push(['Tightening', text])
   }
   els.stats.innerHTML = ''
-  for (const [k, v] of rows) {
+  for (const [label, value] of rows) {
     const key = document.createElement('span')
-    key.textContent = k
+    key.textContent = label
     const val = document.createElement('b')
-    val.textContent = v
+    val.textContent = value
     els.stats.append(key, val)
   }
 }
@@ -1013,22 +1013,22 @@ function download(): void {
   const remakeLayers = els.grouping.value !== 'layer'
   const usedNames = new Set<string>()
   const layerMaps = new Map<number, Record<string, string>>()
-  for (const pl of result.placements) {
-    const part = partById.get(pl.partId)
+  for (const placement of result.placements) {
+    const part = partById.get(placement.partId)
     if (!part) continue
     let layerMap = layerMaps.get(part.id)
     if (!layerMap && remakeLayers) {
       const partLayer = layerName(part.name, usedNames)
       layerMap = {}
-      for (const e of part.entities) layerMap[e.layer] = partLayer
+      for (const entity of part.entities) layerMap[entity.layer] = partLayer
       layerMaps.set(part.id, layerMap)
     }
     groups.push({
       entities: part.entities,
       origin: part.origin,
-      theta: pl.theta,
-      mirror: pl.mirror,
-      t: { x: pl.tx + (layout.offsets[pl.sheet] ?? 0), y: pl.ty },
+      theta: placement.theta,
+      mirror: placement.mirror,
+      t: { x: placement.tx + (layout.offsets[placement.sheet] ?? 0), y: placement.ty },
       layerMap,
     })
   }
@@ -1038,11 +1038,11 @@ function download(): void {
     curveTol: Math.max(num(els.curveTol, 0.05), 1e-4),
   })
   const blob = new Blob([dxf], { type: 'application/dxf' })
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = 'nested.dxf'
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(blob)
+  link.download = 'nested.dxf'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 5000)
 }
 
 // ---------- events ----------
