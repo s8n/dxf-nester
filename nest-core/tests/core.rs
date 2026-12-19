@@ -348,3 +348,25 @@ fn tightening_is_recommended_only_for_loosely_packed_strips() {
     let result = nest_core::driver::nest_in(&mut ctx, 0, &mut |_, _| {});
     assert_eq!(tighten_moves(&ctx, &result), 400_000);
 }
+
+/// A part that alone sets the strip's length, standing upright though it
+/// could lie flat, with loose parts beside it: every shorter length leaves
+/// it sticking out and overlapping nothing. Tightening must still end, and
+/// must lay it flat.
+#[test]
+fn tightening_ends_when_one_upright_part_sets_the_length() {
+    use nest_core::driver::nest_in;
+    use nest_core::squeeze::{Squeeze, SqueezeConfig};
+    let parts = || vec![rect_part(1, 10.0, 50.0, 1), rect_part(2, 8.0, 8.0, 3)];
+    let upright = NestOptions { rotation_step: 0.0, ..strip_opts(1.0) };
+    let mut ctx = NestContext::with_own_rotations(parts(), upright).unwrap();
+    let start = nest_in(&mut ctx, 0, &mut |_, _| {});
+    let turning = NestContext::with_own_rotations(parts(), strip_opts(1.0)).unwrap();
+    let mut run = Squeeze::new(&turning, &start, 5000, SqueezeConfig::default());
+    let mut calls = 0;
+    while !run.run(&turning, 500) {
+        calls += 1;
+        assert!(calls <= 5000, "a chunk made no progress");
+    }
+    assert!(run.best().sheets[0].used_h < start.sheets[0].used_h - 20.0, "{} from {}", run.best().sheets[0].used_h, start.sheets[0].used_h);
+}

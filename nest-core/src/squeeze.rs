@@ -707,6 +707,8 @@ struct Run {
     total_cells: f64,
     /// No strip is shorter than its tallest part in its flattest orientation.
     floor_len: f64,
+    /// The moves made when the length being tried was begun.
+    moves_at_length: u64,
     /// The shortest layout without overlap on the search grid, its length
     /// there, and its exact length (the answer's).
     best_coarse: f64,
@@ -871,6 +873,7 @@ impl Run {
             res,
             total_cells,
             floor_len,
+            moves_at_length: 0,
             best_coarse: f64::INFINITY,
             incumbent,
             best_len: start_len,
@@ -943,12 +946,33 @@ impl Run {
                         } else {
                             swap_large(search, st, target, &mut self.rng);
                         }
+                        // A part taller than the length in the orientation it
+                        // has turns to its flattest (separate() would leave it
+                        // sticking out, overlapping nothing, and call that
+                        // resolved at a length that is no shorter).
+                        for i in 0..n {
+                            if search.max_y(st.shape[i], target) < 0 {
+                                let flattest = st.choices[i].iter().copied().filter(|&s| search.max_y(s, target) >= 0).min_by(|&a, &b| search.shapes[a].h_px.total_cmp(&search.shapes[b].h_px));
+                                if let Some(s) = flattest {
+                                    st.shape[i] = s;
+                                    st.x[i] = st.x[i].min(search.max_x(s).max(0));
+                                    st.y[i] = 0;
+                                    search.refresh(st, i);
+                                }
+                            }
+                        }
                         report.lengths_tried += 1;
                         self.len = target;
                         self.active = true;
+                        self.moves_at_length = report.moves;
                     }
                     let Some(outcome) = self.separate(cfg, self.len, limit, report) else { return };
                     self.active = false;
+                    // A length that took no move counts as one, so that the
+                    // budget bounds the lengths tried too and a run always ends.
+                    if report.moves == self.moves_at_length {
+                        report.moves += 1;
+                    }
                     if cfg.trace {
                         eprintln!("len {:.1} -> {:.1} {} moves {} overlap {}", self.best_coarse, self.len, matches!(outcome, Outcome::Resolved), report.moves, self.st.total);
                     }
