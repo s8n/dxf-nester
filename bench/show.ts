@@ -50,6 +50,8 @@ export interface JobReport {
   /** The same unit with no waste at all: part area in sheets, or part area over strip width. */
   ideal: number
   seconds: number
+  /** Published densities for the instance, in percent, and which entry of manifest.references they are from. */
+  reference: { from: string; best: number; previousBest?: number; packingsolver?: number } | null
   warnings: string[]
   svg: string
 }
@@ -161,6 +163,7 @@ for (const job of manifest.jobs) {
     consumed,
     ideal,
     seconds,
+    reference: job.reference ?? null,
     warnings: loaded.warnings,
     svg: draw(loaded, res),
   }

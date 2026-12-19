@@ -25,12 +25,23 @@ const groups = [
   ['Your fixtures', 'The two files already in the repository.', (r) => r.source === 'this repository' && !variant(r)],
   ['Real projects on a strip', 'The same drawings on a strip as wide as the short side of their sheet, as short as possible. Drawn with the strip running left to right.', (r) => variant(r) === 'strip'],
   ['Real projects with no sheet', 'The same drawings with no sheet given (the app\'s Auto setting): the nest is judged by the area of its bounding box, the dashed outline. Drawn with its length running left to right.', (r) => variant(r) === 'auto'],
-  ['Academic instances', 'ESICUP strip-packing benchmarks: a strip of fixed width, as short as possible. Drawn with the strip running left to right.', (r) => r.id.startsWith('esicup-')],
+  ['Academic instances', 'ESICUP strip-packing benchmarks: a strip of fixed width, as short as possible. Drawn with the strip running left to right. <b>Best published</b> is the highest density reported for the instance, to compare with Material used: from Gardeyn, Vanden Berghe &amp; Wauters (2025, arXiv:2509.13329), whose solver sparrow ran 20 minutes per instance, and for one instance from the record solutions in sparrow\'s repository. Each job also gives the best figure from before sparrow and that of PackingSolver (Fontan 2023) under the same 20 minutes, as that paper reports them. They are long searches: a ceiling to measure against, where the nests here took seconds.', (r) => r.id.startsWith('esicup-')],
 ]
 
 const result = (r) => (r.box ? `${num(r.box[0])} × ${num(r.box[1])}` : r.length != null ? `length ${num(r.length)}` : `${r.sheets} sheet${r.sheets === 1 ? '' : 's'}`)
 // Stock consumed and the no-waste figure: in sheets, in strip length, or (no sheet) as an area.
 const amount = (r, v) => (modeOf(r) === 'auto' ? Math.round(v).toLocaleString('en-US') : modeOf(r) === 'strip' ? num(v) : `${v.toFixed(2)} sheets`)
+// The densities published for an academic instance, next to the nest's own
+// "material used" (the same measure: piece area over strip width times length).
+const published = (r) => {
+  const ref = r.reference
+  if (!ref) return ''
+  if (ref.from === 'exact') return '100 % (a perfect fit exists: the pieces are a cut-up rectangle)'
+  const out = [`${ref.best.toFixed(1)} % best published${ref.from === 'sparrow-records' ? ' (sparrow record solution)' : ' (sparrow, 20-minute runs)'}`]
+  if (ref.previousBest != null && ref.previousBest < ref.best) out.push(`${ref.previousBest.toFixed(1)} % before sparrow`)
+  if (ref.packingsolver != null) out.push(`${ref.packingsolver.toFixed(1)} % PackingSolver, 20 minutes`)
+  return out.join(' · ')
+}
 // What tightening did to a job, where it ran.
 const tightening = (r) => {
   if (!r.tightened) return ''
@@ -43,7 +54,7 @@ const rotation = (r) => (r.rotationStep ? `${r.rotationStep}° steps` : 'no rota
 const row = (r) => `<tr${r.placed < r.pieces ? ' class="short"' : ''}>
 <th scope="row"><a href="#${r.id}">${esc(r.title)}</a></th>
 <td>${esc(r.stock)}</td><td>${r.gap}</td><td>${r.placed} / ${r.pieces}</td>
-<td>${result(r)}</td><td>${amount(r, r.consumed)}</td><td>${amount(r, r.ideal)}</td><td>${pct(r.utilization)}</td><td>${secs(r.seconds)}</td></tr>`
+<td>${result(r)}</td><td>${amount(r, r.consumed)}</td><td>${amount(r, r.ideal)}</td><td>${pct(r.utilization)}</td>${r.id.startsWith('esicup-') ? `<td>${r.reference ? `${r.reference.best.toFixed(1)} %` : '–'}</td>` : ''}<td>${secs(r.seconds)}</td></tr>`
 
 const figure = (r) => `<figure id="${r.id}">
 <figcaption>
@@ -60,6 +71,7 @@ const figure = (r) => `<figure id="${r.id}">
 <div><dt>Material used</dt><dd>${pct(r.utilization)}</dd></div>
 <div><dt>Time</dt><dd>${secs(r.seconds)}</dd></div>
 ${r.tightened ? `<div><dt>Tightening</dt><dd>${tightening(r)}</dd></div>` : ''}
+${r.reference ? `<div><dt>Published for this instance</dt><dd>${published(r)}</dd></div>` : ''}
 </dl>
 ${r.warnings.length ? `<p class="warn">${r.warnings.slice(0, 3).map(esc).join('<br>')}</p>` : ''}
 </figcaption>
@@ -93,7 +105,7 @@ const sections = groups
 <h2>${title}</h2>
 <p class="blurb">${blurb}</p>
 <div class="scroll"><table>
-<thead><tr><th scope="col">Job</th><th scope="col">Stock</th><th scope="col">Spacing</th><th scope="col">Placed</th><th scope="col">Result</th><th scope="col">Stock consumed</th><th scope="col">Parts alone</th><th scope="col">Material used</th><th scope="col">Time</th></tr></thead>
+<thead><tr><th scope="col">Job</th><th scope="col">Stock</th><th scope="col">Spacing</th><th scope="col">Placed</th><th scope="col">Result</th><th scope="col">Stock consumed</th><th scope="col">Parts alone</th><th scope="col">Material used</th>${rs.some((r) => r.id.startsWith('esicup-')) ? '<th scope="col">Best published</th>' : ''}<th scope="col">Time</th></tr></thead>
 <tbody>${rs.map(row).join('')}</tbody>
 </table></div>
 ${rs.map(figure).join('\n')}
