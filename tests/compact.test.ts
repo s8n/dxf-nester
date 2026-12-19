@@ -340,6 +340,36 @@ describe('compaction', () => {
     expect(out.placements[1].tx).toBeCloseTo(0, 9)
   })
 
+  // Which way a half-frame opens when it is placed decides whether the panels
+  // can go inside it. That must not depend on how the parts happen to be drawn.
+  it('nests the case fixture on one sheet however its parts are turned on the drawing', () => {
+    const { entities } = parseDxf(caseDxf)
+    resetPartIds()
+    const parts = buildParts('case', entities, { mode: 'auto', joinTol: 0.01, curveTol: 0.05 })
+    const turned = (deg: (id: number) => number): NestPart[] =>
+      parts.map((p) => {
+        const a = (deg(p.id) * Math.PI) / 180
+        const turn = (r: { x: number; y: number }[]) => r.map((q) => ({ x: q.x * Math.cos(a) - q.y * Math.sin(a), y: q.x * Math.sin(a) + q.y * Math.cos(a) }))
+        const rings = p.rings.map(turn)
+        const xs = rings.flat().map((q) => q.x)
+        const ys = rings.flat().map((q) => q.y)
+        return { id: p.id, rings, opens: p.opens.map(turn), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys), area: p.area, count: p.count }
+      })
+    const opts = { gap: 0, margin: 10, resolution: null, sheetWidth: 1200, sheetHeight: 600, rotationStep: 90, mirror: false }
+    for (const [name, deg] of [
+      ['as drawn', () => 0],
+      ['a quarter turn', () => 90],
+      ['a half turn', () => 180],
+      ['30 degrees', () => 30],
+      ['the frames a quarter turn', (id: number) => (id >= 5 ? 90 : 0)],
+      ['each by its own angle', (id: number) => 20 + id * 7.3],
+    ] as const) {
+      const res = nest(turned(deg), opts)
+      expect(res.failures, name).toHaveLength(0)
+      expect(res.sheets, name).toHaveLength(1)
+    }
+  })
+
   it('packs the case fixture into two identical groups in full contact', () => {
     const { entities, warnings } = parseDxf(caseDxf)
     expect(warnings).toHaveLength(0)

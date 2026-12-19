@@ -24,7 +24,39 @@ projects and the repository's fixtures.
 | Own sine and cosine (fdlibm's) | Nests identical on every platform; values are V8's, so nothing moved | `9a167eb`, `trig.rs` |
 | An outline counts as a hole of another only if most of its corners lie in it | Bug fix: parts could be slid into a solid outline that touched another outline of the same part | `13f3dcf`, `compact.rs` `build_shape` |
 | A squared-up orientation for parts drawn askew | 8 to 40 % less stock on such jobs, nothing else changed | `fe680a5` |
+| Ties between orientations decided by the part's weight, as a per-pass option (`PassSpec.level`); parts drawn askew measured by their smallest box | `case-skewed` 2 sheets → 1 (−6.9 %); real jobs on sheets unchanged; see below | `nest.rs`, `driver.rs` |
 | Push-apart, as "Tighten the nest" (off by default; strips only) | Academic density 76.8 → 81.5 % on average in about 10 s, better than the ordinary search given the same time on 15 of 16 jobs; with it off nothing changes | `12c5aa8`, `6939047`, `squeeze.rs`; below |
+
+### Which way a part faces when two orientations fit equally well
+
+The case fixture nests on one sheet as drawn and took two with every part drawn
+askew, or simply with every part turned half a turn on the drawing. The squared-up
+orientations were exact; the difference was a tie. A half-frame fits the first corner
+equally well opening up or down, the first of the part's orientations won, and that
+list starts from the drawing. Opening down, nothing can go inside it, and the search
+only reorders parts.
+
+- **Adopted:** a per-pass option, `PassSpec.level`: on an exact tie (same spot, same
+  growth, same contact) the orientation with the part's weight lower, then further
+  left, wins. The first nest runs the orders that lead with mostly-empty parts once
+  more with it, and where such orders exist half of the random orders of "keep
+  improving" use it; climbing inherits it from the best pass. Parts that get a
+  squared-up orientation are also measured by their smallest bounding box when
+  deciding what is "mostly empty" and which of two equal-area parts is longer (the box
+  on the drawing made every askew part look like a frame). At 200 layouts against the
+  run before: case-skewed 2 sheets → 1; the 19 real jobs on sheets unchanged; strips
+  and no-sheet jobs within 0.2 %; academic 1 better, 2 worse (fu +4.5 %, from the
+  different random orders); voron0-skewed +1.2 % and lasersaur-skewed +2.5 %. Same
+  time.
+- **Not adopted: the same tie-break as a fixed rule** for every pass. It fixed
+  case-skewed too, but real strips got 1.8 % worse (1 better, 8 worse) and no-sheet
+  jobs 0.6 %: on most jobs the orientation a part is drawn in is as good a choice as
+  any, and changing every tie only reshuffles the search.
+- **Not adopted: the rule for mostly-empty parts only.** It changed few jobs and did
+  not fix case-skewed: the panels' ties matter there as well.
+- **Still open:** a part drawn within a few degrees of square gets no squared-up
+  orientation (the box must shrink to 90 % for that), so the case fixture with one
+  panel turned 88° still takes two sheets.
 
 ### Push-apart (overlap minimisation): "Tighten the nest"
 

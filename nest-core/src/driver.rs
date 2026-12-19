@@ -271,6 +271,7 @@ pub fn run_pass<F: FnMut(usize, usize)>(ctx: &mut NestContext, spec: &PassSpec, 
     let stack = spec.stack.unwrap_or(false);
     let pool = spec.assign.as_ref().map_or(0, |a| a.iter().map(|&si| si + 1).max().unwrap_or(0));
     ctx.begin_pass(spec.policy, pool, if fill { if stack { 2 } else { 1 } } else { 0 });
+    ctx.level = spec.level.unwrap_or(false);
 
     // Exact geometry of everything placed so far.
     let mut size = 0.0;
@@ -444,6 +445,7 @@ pub fn run_pass<F: FnMut(usize, usize)>(ctx: &mut NestContext, spec: &PassSpec, 
         settle,
         fill,
         stack: fill && stack,
+        level: spec.level.unwrap_or(false),
     }
 }
 
@@ -452,6 +454,7 @@ pub fn run_pass<F: FnMut(usize, usize)>(ctx: &mut NestContext, spec: &PassSpec, 
 /// "before" that the compaction tests compare against.
 pub fn grid_pass(ctx: &mut NestContext, spec: &PassSpec) -> Vec<Placement> {
     ctx.begin_pass(spec.policy, 0, 0);
+    ctx.level = spec.level.unwrap_or(false);
     let mut out = Vec::new();
     for &ii in &spec.order {
         let Some(fit) = ctx.place(ii, None, false) else { continue };
@@ -510,7 +513,7 @@ pub fn better_pass(a: &PassResult, b: &PassResult) -> bool {
 }
 
 fn spec(order: Vec<usize>, policy: Policy, settle: bool, fill: bool, stack: bool) -> PassSpec {
-    PassSpec { order, policy, assign: None, settle: Some(settle), fill: Some(fill), stack: Some(stack) }
+    PassSpec { order, policy, assign: None, settle: Some(settle), fill: Some(fill), stack: Some(stack), level: None }
 }
 
 /// Stage-1 passes: contact-scored passes over every candidate order, a classic
@@ -519,6 +522,12 @@ fn spec(order: Vec<usize>, policy: Policy, settle: bool, fill: bool, stack: bool
 pub fn plan_stage1(ctx: &NestContext) -> Vec<PassSpec> {
     let base = &ctx.orders[0];
     let mut specs: Vec<PassSpec> = ctx.orders.iter().map(|o| spec(o.clone(), Policy::Contact, false, false, false)).collect();
+    // The orders that lead with mostly-empty parts again, with ties between
+    // orientations decided by the part's weight (PassSpec.level): whether
+    // anything fits inside a frame depends on which way it opens.
+    for o in ctx.orders.iter().skip(1) {
+        specs.push(PassSpec { level: Some(true), ..spec(o.clone(), Policy::Contact, false, false, false) });
+    }
     specs.push(spec(base.clone(), Policy::Bl, false, false, false));
     specs.push(spec(base.clone(), Policy::Contact, true, false, false));
     specs.push(spec(base.clone(), Policy::Bl, true, false, false));
@@ -569,7 +578,7 @@ pub fn plan_balanced(ctx: &NestContext, best: &PassResult) -> Vec<PassSpec> {
         }
         for order in orders {
             let assign = deal_across(ctx, &order, pool);
-            specs.push(PassSpec { order, policy: Policy::Contact, assign: Some(assign), settle: Some(best.settle), fill: Some(best.fill), stack: Some(best.stack) });
+            specs.push(PassSpec { order, policy: Policy::Contact, assign: Some(assign), settle: Some(best.settle), fill: Some(best.fill), stack: Some(best.stack), level: best.level.then_some(true) });
         }
     }
     specs
@@ -642,6 +651,10 @@ pub fn plan_improve(ctx: &NestContext, best: &PassResult, start: usize, count: u
         let mut s = spec(order, if k % 2 == 1 { Policy::Contact } else { Policy::Bl }, (k >> 1) % 2 == 1, (k >> 2) % 2 == 1, (k >> 2) % 4 == 3);
         if pool > 1 && k % 3 != 0 {
             s.assign = Some(deal_across(ctx, &s.order, pool));
+        }
+        // Where parts can go inside others, half of the orders decide ties by weight.
+        if ctx.orders.len() > 1 && (k >> 4) % 2 == 1 {
+            s.level = Some(true);
         }
         specs.push(s);
     }

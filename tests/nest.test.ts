@@ -718,6 +718,7 @@ describe('nest', () => {
       settle: false,
       fill: false,
       stack: false,
+    level: false,
     }
     const tidied = tidySmallParts(ctx, pass)
     expect(tidied.leftoverScore).toBeGreaterThan(pass.leftoverScore + 0.01)

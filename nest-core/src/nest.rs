@@ -144,6 +144,12 @@ pub struct PassSpec {
     /// With `fill`: also consider stacking squarely on what is there.
     #[serde(default)]
     pub stack: Option<bool>,
+    /// Between orientations that fit a spot equally well, take the one with
+    /// the part's weight lower, then further left, instead of the first of
+    /// the part's orientations: the open side of a frame or a C then faces the
+    /// room still free, however the part was drawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -196,6 +202,9 @@ pub struct PassResult {
     pub settle: bool,
     pub fill: bool,
     pub stack: bool,
+    /// PassSpec.level, as the pass was run.
+    #[serde(default)]
+    pub level: bool,
 }
 
 /// Pixels past the sheet's far edges an overhang search may reach.
@@ -234,6 +243,10 @@ pub(crate) struct Mask {
     band_row: usize,
     band_col: usize,
     band_run: usize,
+    /// The mask's centre of mass, as sums over its cells of y and of x times
+    /// the cell count's inverse: (height, then offset from the left). Decides
+    /// between orientations that fit the same spot equally well.
+    mass: (f64, f64),
 }
 
 /// How many extra rows of a mask find_fit() checks for room (Mask::probes).
@@ -357,6 +370,8 @@ pub struct NestContext {
     /// Instances that are mostly empty inside and the rest, both biggest first.
     pub(crate) containers: Vec<usize>,
     pub(crate) fillers: Vec<usize>,
+    /// The pass in progress: PassSpec.level.
+    pub(crate) level: bool,
     /// Grid columns covering the usable width (the last one may be partial).
     pub(crate) inner_w: usize,
     /// Exact usable width / height in pixels.
@@ -456,28 +471,37 @@ impl NestContext {
                 instances.push(pi);
             }
         }
-        instances.sort_by(|&ai, &bi| {
-            let a = &usable[ai];
-            let b = &usable[bi];
-            b.area
-                .partial_cmp(&a.area)
-                .unwrap()
-                .then(b.width.max(b.height).partial_cmp(&a.width.max(a.height)).unwrap())
-        });
+        // A part drawn askew (one that gets a squared-up orientation, see
+        // part_orientations()) is measured by its smallest bounding box, not
+        // by the box it happens to have on the drawing: (area, longer side,
+        // the latter rounded so that copies drawn at different angles count as
+        // equally long).
+        let boxes: Vec<(f64, f64)> = usable
+            .iter()
+            .map(|p| {
+                let (_, area, long) = min_box(p);
+                if part_orientations(p, &rotations, &opts).len() > rotations.len() { (area, (long * 1e6).round() / 1e6) } else { (p.width * p.height, p.width.max(p.height)) }
+            })
+            .collect();
+        // Among parts of one area the longer goes first.
+        let long_side: Vec<f64> = boxes.iter().map(|b| b.1).collect();
+        instances.sort_by(|&ai, &bi| usable[bi].area.partial_cmp(&usable[ai].area).unwrap().then(long_side[bi].partial_cmp(&long_side[ai]).unwrap()));
 
         // Placement orders: plain biggest-first, plus orders that lead with
         // mostly-empty parts so that others can nest into them.
-        let void_area = |p: &NestPart| (p.width * p.height - p.area).max(0.0);
-        let is_container = |p: &NestPart| void_area(p) >= p.area;
-        let could_nest = usable.iter().enumerate().filter(|(_, c)| is_container(c)).any(|(ci, c)| {
-            c.count > 1 || usable.iter().enumerate().any(|(pi, p)| pi != ci && p.area <= void_area(c))
+        // "Mostly empty" is judged on that box too: a solid part drawn askew
+        // has a big box on the drawing and is no container.
+        let void_of = |pi: usize| (boxes[pi].0 - usable[pi].area).max(0.0);
+        let is_container_at = |pi: usize| void_of(pi) >= usable[pi].area;
+        let could_nest = (0..usable.len()).filter(|&ci| is_container_at(ci)).any(|ci| {
+            usable[ci].count > 1 || usable.iter().enumerate().any(|(pi, p)| pi != ci && p.area <= void_of(ci))
         });
         let base: Vec<usize> = (0..instances.len()).collect();
         let nesting = instances.len() > 1 && could_nest;
         let containers: Vec<usize> =
-            if nesting { base.iter().copied().filter(|&i| is_container(&usable[instances[i]])).collect() } else { Vec::new() };
+            if nesting { base.iter().copied().filter(|&i| is_container_at(instances[i])).collect() } else { Vec::new() };
         let fillers: Vec<usize> =
-            if nesting { base.iter().copied().filter(|&i| !is_container(&usable[instances[i]])).collect() } else { Vec::new() };
+            if nesting { base.iter().copied().filter(|&i| !is_container_at(instances[i])).collect() } else { Vec::new() };
         let mut orders: Vec<Vec<usize>> = vec![base];
         for k in [containers.len(), 1, 2] {
             if let Some(order) = lead_order(&containers, &fillers, k) {
@@ -501,6 +525,7 @@ impl NestContext {
             orders,
             containers,
             fillers,
+            level: false,
             inner_w,
             inner_w_px,
             inner_h_px,
@@ -646,10 +671,17 @@ pub fn part_orientations(p: &NestPart, rotations: &[f64], opts: &NestOptions) ->
 /// The rotation (degrees) that makes a part's bounding box smallest, and that
 /// box's area: one of the turns that level an edge of the convex hull.
 fn min_box_angle(p: &NestPart) -> (f64, f64) {
+    let (angle, area, _) = min_box(p);
+    (angle, area)
+}
+
+/// min_box_angle(), and the longer side of that box.
+fn min_box(p: &NestPart) -> (f64, f64, f64) {
     let pts: Vec<Pt> = p.rings.iter().chain(p.opens.iter()).flatten().copied().collect();
     if pts.len() < 3 {
-        return (0.0, p.width * p.height);
+        return (0.0, p.width * p.height, p.width.max(p.height));
     }
+    let mut best_long = p.width.max(p.height);
     let hull = convex_hull(&pts);
     let mut best_area = f64::INFINITY;
     let mut best = 0.0;
@@ -680,9 +712,10 @@ fn min_box_angle(p: &NestPart) -> (f64, f64) {
         if area < best_area - 1e-9 {
             best_area = area;
             best = (turn * 180.0) / PI;
+            best_long = (max_x - min_x).max(max_y - min_y);
         }
     }
-    (best, best_area)
+    (best, best_area, best_long)
 }
 
 /// The convex hull of points (Andrew's monotone chain), anticlockwise.
@@ -823,7 +856,21 @@ fn build_mask(p: &NestPart, theta: f64, mirror: bool, scale: f64) -> Option<Mask
             probes.push((r, longest_run(&grid, r, 0, w, true)));
         }
     }
+    let mass = {
+        let (mut n, mut sx, mut sy) = (0u64, 0u64, 0u64);
+        for y in 0..h {
+            for x in 0..w {
+                if grid.get(x as i64, y as i64) == 1 {
+                    n += 1;
+                    sx += x as u64;
+                    sy += y as u64;
+                }
+            }
+        }
+        if n > 0 { (sy as f64 / n as f64, sx as f64 / n as f64) } else { (0.0, 0.0) }
+    };
     Some(Mask {
+        mass,
         grid,
         w,
         h,
@@ -1059,6 +1106,7 @@ fn best_on_sheet(ctx: &mut NestContext, pi: usize, sheet: &mut Sheet, overhang: 
     let mut best_growth: i64 = i64::MAX;
     let mut best_span: i64 = i64::MAX;
     let rotations = ctx.rotations_for(pi);
+    let level = ctx.level;
     for mir_i in 0..ctx.mirrors.len() {
         let mir = ctx.mirrors[mir_i];
         for &rot in &rotations {
@@ -1119,6 +1167,10 @@ fn best_on_sheet(ctx: &mut NestContext, pi: usize, sheet: &mut Sheet, overhang: 
                         g < best_growth
                             || sp < best_span
                             || (sp == best_span && (c > best_contact || (c == best_contact && (y < by || (y == by && x < bx)))))
+                            // PassSpec.level: the same spot, as good in
+                            // every way; then the orientation with its weight
+                            // lower, then further left.
+                            || (level && g == best_growth && sp == best_span && c == best_contact && y == by && x == bx && lower_mass(mask.mass, ctx.masks[sheet_best.unwrap().0].mass))
                     }
                 };
                 if better {
@@ -1133,6 +1185,13 @@ fn best_on_sheet(ctx: &mut NestContext, pi: usize, sheet: &mut Sheet, overhang: 
     sheet_best
 }
 
+/// Whether centre of mass `a` lies clearly lower than `b`, or as low and
+/// clearly further left (in cells; a hundredth of a cell counts as equal).
+fn lower_mass(a: (f64, f64), b: (f64, f64)) -> bool {
+    const EPS: f64 = 0.01;
+    a.0 < b.0 - EPS || (a.0 <= b.0 + EPS && a.1 < b.1 - EPS)
+}
+
 /// The grid half of a placement pass: must give
 /// the same answers as tsRaster() there.
 impl NestContext {
@@ -1140,6 +1199,7 @@ impl NestContext {
     pub fn begin_pass(&mut self, policy: Policy, pool: usize, fill: u8) {
         self.policy = policy;
         self.fill = fill;
+        self.level = false;
         self.sheets = Vec::new();
         while self.sheets.len() < pool {
             let sheet = new_sheet(self);

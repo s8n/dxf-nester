@@ -81,7 +81,7 @@ fn places_all_rects_without_failures() {
     let mut ctx = NestContext::new(parts, opts(), Default::default()).unwrap();
     let n = ctx.instance_count();
     assert_eq!(n, 6);
-    let spec = PassSpec { order: (0..n).collect(), policy: Policy::Contact, assign: None, settle: None, fill: None, stack: None };
+    let spec = PassSpec { order: (0..n).collect(), policy: Policy::Contact, assign: None, settle: None, fill: None, stack: None, level: None };
     let result = run_pass(&mut ctx, &spec, |_, _| {});
     assert!(result.failures.is_empty());
     assert_eq!(result.placements.len(), 6);

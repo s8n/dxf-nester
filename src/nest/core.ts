@@ -151,6 +151,9 @@ export interface PassSpec {
   fill?: boolean | null
   /** With `fill`: also consider stacking squarely on what is there. */
   stack?: boolean | null
+  /** Between orientations that fit a spot equally well, take the one with the
+   * part's weight lower, then further left, instead of the first listed. */
+  level?: boolean | null
 }
 
 /** Outcome of one pass: enough to compare passes and to build the final
@@ -169,6 +172,7 @@ export interface PassResult {
   settle: boolean
   fill: boolean
   stack: boolean
+  level: boolean
 }
 
 export type ProgressFn = (done: number, total: number) => void
