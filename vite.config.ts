@@ -24,5 +24,6 @@ export default defineConfig({
   build: { target: 'es2020' },
   define: { __APP_VERSION__: JSON.stringify(appVersion()) },
   // Vitest (not typed here, to keep vite's own config type).
-  ...{ test: { setupFiles: ['tests/setup.ts'] } },
+  // Worktrees under .claude/ hold whole copies of the repository, tests included.
+  ...{ test: { setupFiles: ['tests/setup.ts'], exclude: ['**/node_modules/**', '**/dist/**', '**/.claude/**'] } },
 })
