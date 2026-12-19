@@ -52,6 +52,9 @@ const els = {
   clearParts: $('clear-parts'),
   gap: $<HTMLInputElement>('opt-gap'),
   merge: $<HTMLInputElement>('opt-merge'),
+  perSheet: $<HTMLInputElement>('opt-per-sheet'),
+  perSheetRow: $('per-sheet-row'),
+  blocks: $<HTMLInputElement>('opt-blocks'),
   grouping: $<HTMLSelectElement>('opt-grouping'),
   rotation: $<HTMLSelectElement>('opt-rotation'),
   mirror: $<HTMLInputElement>('opt-mirror'),
@@ -115,6 +118,8 @@ const SETTINGS_KEY = 'dxf-nester:settings'
 const settingControls: Record<string, HTMLInputElement | HTMLSelectElement> = {
   gap: els.gap,
   merge: els.merge,
+  perSheet: els.perSheet,
+  blocks: els.blocks,
   grouping: els.grouping,
   rotation: els.rotation,
   mirror: els.mirror,
@@ -907,6 +912,7 @@ function finishNest(result: NestResult, elapsedMs: number, askedResolution: numb
 function showResult(result: NestResult, elapsedMs: number, fit: boolean, first = true): void {
   state.result = result
   if (first) syncUi()
+  els.perSheetRow.hidden = result.sheets.length < 2
   showStats(result, elapsedMs)
   setTab('nested')
   if (fit) fitNestedView()
@@ -1005,42 +1011,55 @@ function download(): void {
   if (!result) return
   const layout = layoutSheets(result)
   const partById = new Map(state.parts.map((p) => [p.id, p]))
-  const groups: PlacedGroup[] = []
   // Remake layers so every detected part gets exactly one layer of its own,
   // letting importers (e.g. LightBurn) select and configure per part. The one
   // exception is "by layer" grouping, where parts already are the original
   // layers, so those are kept untouched.
   const remakeLayers = els.grouping.value !== 'layer'
-  const usedNames = new Set<string>()
+  const usedLayerNames = new Set<string>()
+  const usedBlockNames = new Set<string>()
   const layerMaps = new Map<number, Record<string, string>>()
+  // One file per sheet, each sheet at the origin; or every sheet in one file,
+  // side by side as on screen.
+  const perSheet = els.perSheet.checked && result.sheets.length > 1
+  const files: PlacedGroup[][] = Array.from({ length: perSheet ? result.sheets.length : 1 }, () => [])
   for (const placement of result.placements) {
     const part = partById.get(placement.partId)
     if (!part) continue
     let layerMap = layerMaps.get(part.id)
     if (!layerMap && remakeLayers) {
-      const partLayer = layerName(part.name, usedNames)
+      const partLayer = layerName(part.name, usedLayerNames)
       layerMap = {}
       for (const entity of part.entities) layerMap[entity.layer] = partLayer
       layerMaps.set(part.id, layerMap)
     }
-    groups.push({
+    files[perSheet ? placement.sheet : 0]?.push({
       entities: part.entities,
       origin: part.origin,
       theta: placement.theta,
       mirror: placement.mirror,
-      t: { x: placement.tx + (layout.offsets[placement.sheet] ?? 0), y: placement.ty },
+      t: { x: placement.tx + (perSheet ? 0 : (layout.offsets[placement.sheet] ?? 0)), y: placement.ty },
       layerMap,
+      blockName: layerName(part.name, usedBlockNames),
     })
   }
-  const dxf = writeDxf(groups, {
-    mergeLines: els.merge.checked,
-    mergeTol: Math.max(num(els.mergeTol, 0.05), 1e-6),
-    curveTol: Math.max(num(els.curveTol, 0.05), 1e-4),
+  files.forEach((groups, fileIndex) => {
+    const dxf = writeDxf(groups, {
+      mergeLines: els.merge.checked,
+      mergeTol: Math.max(num(els.mergeTol, 0.05), 1e-6),
+      curveTol: Math.max(num(els.curveTol, 0.05), 1e-4),
+      blocks: els.blocks.checked,
+    })
+    const name = perSheet ? `nested-sheet-${fileIndex + 1}.dxf` : 'nested.dxf'
+    // A browser may drop downloads started in the same instant: space them out.
+    setTimeout(() => saveFile(name, dxf), fileIndex * 400)
   })
-  const blob = new Blob([dxf], { type: 'application/dxf' })
+}
+
+function saveFile(name: string, text: string): void {
   const link = document.createElement('a')
-  link.href = URL.createObjectURL(blob)
-  link.download = 'nested.dxf'
+  link.href = URL.createObjectURL(new Blob([text], { type: 'application/dxf' }))
+  link.download = name
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 5000)
 }

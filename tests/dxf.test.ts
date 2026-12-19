@@ -326,4 +326,49 @@ describe('dxf parser', () => {
     expect(line.b.x).toBeCloseTo(100)
     expect(line.b.y).toBeCloseTo(110)
   })
+
+  it('writes each group as a block of its own, placed by one insert', () => {
+    const square = (layer: string): Entity[] => [
+      { type: 'POLYLINE', layer, closed: true, verts: [{ x: 0, y: 0, bulge: 0 }, { x: 10, y: 0, bulge: 0 }, { x: 10, y: 10, bulge: 0 }, { x: 0, y: 10, bulge: 0 }] },
+      { type: 'CIRCLE', layer, center: { x: 5, y: 5 }, r: 2 },
+    ]
+    const groups = [
+      { entities: square('a'), origin: { x: 0, y: 0 }, theta: 0, mirror: false, t: { x: 0, y: 0 }, blockName: 'left' },
+      { entities: square('b'), origin: { x: 0, y: 0 }, theta: Math.PI / 2, mirror: false, t: { x: 30, y: 0 }, blockName: 'right' },
+    ]
+    const options = { mergeLines: false, mergeTol: 0.01, curveTol: 0.05 }
+    const text = writeDxf(groups, { ...options, blocks: true })
+    const lines = text.split('\n')
+    // Two blocks, two inserts, and nothing loose in the ENTITIES section.
+    expect(lines.filter((line) => line === 'BLOCK')).toHaveLength(2)
+    const drawn = lines.slice(lines.lastIndexOf('ENTITIES'))
+    expect(drawn.filter((line) => line === 'INSERT')).toHaveLength(2)
+    expect(drawn.filter((line) => line === 'POLYLINE' || line === 'CIRCLE')).toHaveLength(0)
+    // Read back, it is the same drawing as without blocks.
+    const withBlocks = parseDxf(text)
+    expect(withBlocks.warnings).toEqual([])
+    expect(withBlocks.entities).toEqual(parseDxf(writeDxf(groups, options)).entities)
+  })
+
+  it('keeps merged lines in the block of the part they stayed with', () => {
+    // Two 10 x 10 squares side by side: the shared edge stays with the first.
+    const square: Entity[] = [
+      { type: 'POLYLINE', layer: '0', closed: true, verts: [{ x: 0, y: 0, bulge: 0 }, { x: 10, y: 0, bulge: 0 }, { x: 10, y: 10, bulge: 0 }, { x: 0, y: 10, bulge: 0 }] },
+    ]
+    const text = writeDxf(
+      [
+        { entities: square, origin: { x: 0, y: 0 }, theta: 0, mirror: false, t: { x: 0, y: 0 }, blockName: 'first' },
+        { entities: square, origin: { x: 0, y: 0 }, theta: 0, mirror: false, t: { x: 10, y: 0 }, blockName: 'second' },
+      ],
+      { mergeLines: true, mergeTol: 0.01, curveTol: 0.05, blocks: true },
+    )
+    const lines = text.split('\n')
+    const linesIn = (name: string): number => {
+      const start = lines.findIndex((line, index) => line === 'BLOCK' && lines.slice(index, index + 6).includes(name))
+      return lines.slice(start, lines.indexOf('ENDBLK', start)).filter((line) => line === 'LINE').length
+    }
+    expect(linesIn('first')).toBe(4)
+    expect(linesIn('second')).toBe(3)
+    expect(parseDxf(text).entities).toHaveLength(7)
+  })
 })

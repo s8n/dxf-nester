@@ -13,6 +13,9 @@ export interface PlacedGroup {
   t: Pt
   /** Optional source-layer -> output-layer renames (e.g. one layer per part). */
   layerMap?: Record<string, string>
+  /** Name of this group's block when WriteOptions.blocks is on (letters,
+   * digits, $, -, _; unique in the file). Default: PART_<number>. */
+  blockName?: string
 }
 
 export interface WriteOptions {
@@ -22,18 +25,38 @@ export interface WriteOptions {
   /** Coordinate tolerance used when matching coincident segments. */
   mergeTol: number
   curveTol: number
+  /**
+   * Write every group as a block of its own, placed by one INSERT, instead of
+   * loose entities. A program that imports a block as one object then gives a
+   * group per part. The blocks hold the geometry where it ends up, and the
+   * inserts neither move, turn nor scale them, which asks the least of an
+   * importer. Default false.
+   */
+  blocks?: boolean
+}
+
+/** Which group an entity came from, kept through exploding and trimming, for
+ * WriteOptions.blocks. */
+const groupOf = new WeakMap<Entity, number>()
+
+/** `made` belongs to the group `from` belongs to. */
+function inGroupOf<T extends Entity>(made: T, from: Entity): T {
+  const groupIndex = groupOf.get(from)
+  if (groupIndex !== undefined) groupOf.set(made, groupIndex)
+  return made
 }
 
 export function writeDxf(groups: PlacedGroup[], opts: WriteOptions): string {
   let entities: Entity[] = []
-  for (const group of groups) {
+  groups.forEach((group, groupIndex) => {
     for (const entity of group.entities) {
       const placed = transformEntity(entity, { pre: group.origin, mirror: group.mirror, theta: group.theta, t: group.t }, opts.curveTol)
       const renamed = group.layerMap?.[placed.layer]
       if (renamed != null) placed.layer = renamed
+      groupOf.set(placed, groupIndex)
       entities.push(placed)
     }
-  }
+  })
   if (opts.mergeLines) entities = trimCollinear(mergeCoincident(explode(entities), opts.mergeTol), opts.mergeTol)
 
   const out: string[] = []
@@ -46,10 +69,47 @@ export function writeDxf(groups: PlacedGroup[], opts: WriteOptions): string {
   push(1, 'AC1009')
   push(0, 'ENDSEC')
   writeLayerTable(push, entities)
-  push(0, 'SECTION')
-  push(2, 'ENTITIES')
-  for (const entity of entities) writeEntity(push, entity, opts.curveTol)
-  push(0, 'ENDSEC')
+  if (opts.blocks) {
+    // What is left of each group after merging, in group order. A group whose
+    // lines were all cut as part of its neighbours has nothing to write.
+    const members = groups.map((): Entity[] => [])
+    for (const entity of entities) members[groupOf.get(entity) ?? 0]?.push(entity)
+    const names = groups.map((group, groupIndex) => group.blockName ?? `PART_${groupIndex + 1}`)
+    push(0, 'SECTION')
+    push(2, 'BLOCKS')
+    members.forEach((blockEntities, groupIndex) => {
+      if (blockEntities.length === 0) return
+      push(0, 'BLOCK')
+      push(8, '0')
+      push(2, names[groupIndex])
+      push(70, 0)
+      push(10, 0)
+      push(20, 0)
+      push(30, 0)
+      push(3, names[groupIndex])
+      for (const entity of blockEntities) writeEntity(push, entity, opts.curveTol)
+      push(0, 'ENDBLK')
+      push(8, '0')
+    })
+    push(0, 'ENDSEC')
+    push(0, 'SECTION')
+    push(2, 'ENTITIES')
+    members.forEach((blockEntities, groupIndex) => {
+      if (blockEntities.length === 0) return
+      push(0, 'INSERT')
+      push(8, blockEntities[0].layer)
+      push(2, names[groupIndex])
+      push(10, 0)
+      push(20, 0)
+      push(30, 0)
+    })
+    push(0, 'ENDSEC')
+  } else {
+    push(0, 'SECTION')
+    push(2, 'ENTITIES')
+    for (const entity of entities) writeEntity(push, entity, opts.curveTol)
+    push(0, 'ENDSEC')
+  }
   push(0, 'EOF')
   return out.join('\n') + '\n'
 }
@@ -187,11 +247,11 @@ function explode(entities: Entity[]): Entity[] {
       if (vertex.bulge) {
         const arc = bulgeToArc(vertex, nextVertex, vertex.bulge)
         if (arc) {
-          out.push({ type: 'ARC', layer: entity.layer, ...arc })
+          out.push(inGroupOf({ type: 'ARC', layer: entity.layer, ...arc }, entity))
           continue
         }
       }
-      out.push({ type: 'LINE', layer: entity.layer, a: { x: vertex.x, y: vertex.y }, b: { x: nextVertex.x, y: nextVertex.y } })
+      out.push(inGroupOf({ type: 'LINE', layer: entity.layer, a: { x: vertex.x, y: vertex.y }, b: { x: nextVertex.x, y: nextVertex.y } }, entity))
     }
   }
   return out
@@ -351,7 +411,7 @@ function trimCollinear(entities: Entity[], tol: number): Entity[] {
           const [from, to] = alongA <= alongB ? [0, 1] : [1, 0]
           pieces.set(
             rec.index,
-            rest.map((stretch) => ({ type: 'LINE', layer: rec.entity.layer, a: at(stretch[from]), b: at(stretch[to]) }))
+            rest.map((stretch) => inGroupOf<Line>({ type: 'LINE', layer: rec.entity.layer, a: at(stretch[from]), b: at(stretch[to]) }, rec.entity))
           )
         }
         covered = [...covered, ...rest].sort((p, q) => p[0] - q[0])
