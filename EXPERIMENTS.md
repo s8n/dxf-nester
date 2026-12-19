@@ -26,7 +26,7 @@ projects and the repository's fixtures.
 | A squared-up orientation for parts drawn askew | 8 to 40 % less stock on such jobs, nothing else changed | `fe680a5` |
 | At spacing 0, shared cut line weighed against the leftover instead of always deciding first | 0.6 % less stock on the spacing-0 sheet jobs for 1.5 % less shared line; LifeTrac at spacing 0 −5.9 % | `driver.rs` `SHARED_WORTH`; see below |
 | Ties between orientations decided by the part's weight, as a per-pass option (`PassSpec.level`); parts drawn askew measured by their smallest box | `case-skewed` 2 sheets → 1 (−6.9 %); real jobs on sheets unchanged; see below | `nest.rs`, `driver.rs` |
-| Push-apart, as "Tighten the nest" (off by default; strips only) | Academic density 76.8 → 81.5 % on average in about 10 s, better than the ordinary search given the same time on 15 of 16 jobs; with it off nothing changes | `12c5aa8`, `6939047`, `squeeze.rs`; below |
+| Push-apart, as "Tighten the nest" (in the app: Automatic by default, so only where its rule expects a gain; off in the crate's own options; strips only) | Academic density 76.8 → 81.5 % on average in about 10 s, better than the ordinary search given the same time on 15 of 16 jobs; with it off nothing changes | `12c5aa8`, `6939047`, `squeeze.rs`; below |
 
 ### Which way a part faces when two orientations fit equally well
 

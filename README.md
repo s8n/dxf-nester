@@ -56,7 +56,7 @@ drawing units of your DXF.
   best so far. How much it gains depends on the job: a lot where irregular
   parts leave gaps that a different order fills, nothing where the first nest is
   already tight.
-- **Tighten the nest** (Advanced, off by default; for *Fixed width* and *Auto*) —
+- **Tighten the nest** (Advanced, *Automatic* by default; for *Fixed width* and *Auto*) —
   after the search, the strip is made a little shorter than the nest, so that parts
   overlap, and parts are moved one at a time to where they overlap least until none
   do; each time that works, the strip is shortened again. With no sheet (*Auto*) the

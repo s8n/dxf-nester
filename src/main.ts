@@ -129,7 +129,8 @@ const settingControls: Record<string, HTMLInputElement | HTMLSelectElement> = {
   margin: els.margin,
   resolution: els.resolution,
   attempts: els.attempts,
-  tighten: els.tighten,
+  // Renamed when its default went from Off to Automatic, so a saved Off does not stick.
+  tightenMode: els.tighten,
   tightenMoves: els.tightenMoves,
   // Renamed when its default went from 2 to 3, so a saved 2 does not stick.
   minOffcutPct: els.minOffcut,

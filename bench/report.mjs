@@ -98,7 +98,7 @@ const tightenedLede = (() => {
     part('real projects on a strip', ran.filter((report) => variant(report) === 'strip')),
     part('real projects with no sheet', ran.filter((report) => variant(report) === 'auto')),
   ].filter(Boolean)
-  return `<p class="lede"><b>Tightening.</b> Strips and nests without a sheet are shown after “Tighten the nest”, an optional setting that is off by default, at its default amount of work: parts are allowed to overlap in a shorter strip and are then pushed apart. Each such job says what it gained. In stock consumed, ${parts.join('; ')}. Fixed-size sheets are not affected.</p>`
+  return `<p class="lede"><b>Tightening.</b> Strips and nests without a sheet are shown after “Tighten the nest”, a setting the app leaves on Automatic (it then runs only where its rule expects a gain; here it is applied to every such job), at its default amount of work: parts are allowed to overlap in a shorter strip and are then pushed apart. Each such job says what it gained. In stock consumed, ${parts.join('; ')}. Fixed-size sheets are not affected.</p>`
 })()
 
 const sections = groups
