@@ -5,6 +5,8 @@
 //!       nest with 200 layouts, then push-apart until the last of the given
 //!       times (seconds of push-apart, measured here); prints the best strip
 //!       length at each, and the number of moves that budget comes to
+//!   cargo run --release --example squeeze -- job.json --orientations
+//!       the mean number of orientations per part, and nothing else
 //!   cargo run --release --example squeeze -- job.json --improve N
 //!       the ordinary search with N layouts, for comparison at equal time
 //!
@@ -41,6 +43,16 @@ fn main() {
     let density = |len: f64| area / (width * len);
     let mut ctx = NestContext::with_own_rotations(job.parts.clone(), job.opts.clone()).expect("parts");
 
+    if args.iter().any(|a| a == "--orientations") {
+        // Orientations per part (the divisor of the budget recommended in EXPERIMENTS.md), averaged over the copies.
+        let (mut sum, mut count) = (0usize, 0usize);
+        for p in &job.parts {
+            sum += ctx.rotations_of(p.id).len() * if job.opts.mirror { 2 } else { 1 } * p.count as usize;
+            count += p.count as usize;
+        }
+        println!("{}", serde_json::json!({ "job": job.id, "orientations": sum as f64 / count.max(1) as f64 }));
+        return;
+    }
     if let Some(improve) = arg(&args, "--improve") {
         let improve: usize = improve.parse().unwrap();
         let t0 = Instant::now();
@@ -91,6 +103,8 @@ fn main() {
     let mut checked = 0usize;
     let mut check_secs = 0.0;
     let mut faults_seen: Vec<String> = Vec::new();
+    // (moves, seconds of push-apart) at each new best, to put a time on the history.
+    let mut found_at: Vec<(u64, f64)> = Vec::new();
     let mut checkpoints: Vec<serde_json::Value> = Vec::new();
     let mut next = 0usize;
     let last = *secs.last().unwrap();
@@ -98,6 +112,7 @@ fn main() {
         // Every new best layout is checked; the check's time is not counted.
         if rep.history.len() > checked {
             checked = rep.history.len();
+            found_at.push((rep.moves, t1.elapsed().as_secs_f64() - check_secs));
             let tc = Instant::now();
             for f in layout_faults(&ctx, best, 4000.0) {
                 faults_seen.push(format!("at {} moves: {}", rep.moves, f));
@@ -141,6 +156,7 @@ fn main() {
             "lengthsResolved": report.lengths_resolved,
             "localMinima": report.local_minima,
             "history": report.history,
+            "historySecs": found_at,
             "resolved": report.resolved,
             "resolution": report.resolution,
             "startCells": report.start_cells,

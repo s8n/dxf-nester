@@ -125,7 +125,8 @@ function printJob(job: Job, { row, m }: Outcome): void {
 
   const vsBase = !base ? '' : !comparable ? `placed ${row.placed - base.placed > 0 ? '+' : ''}${row.placed - base.placed}` : Math.abs(ratio! - 1) < 1e-9 ? '=' : signed(ratio! - 1)
   // Density, as the literature reports it, next to the best published one.
-  const vsBest = job.reference && m.length != null ? `${(m.utilization * 100).toFixed(1)} / ${job.reference.best.toFixed(1)}` : ''
+  // (Strip jobs without one, the real jobs on a strip, show their density alone.)
+  const vsBest = m.length != null ? `${(m.utilization * 100).toFixed(1)} / ${job.reference ? job.reference.best.toFixed(1) : '–'}` : ''
   console.log(
     `${pad(job.id, 26)}${lead(`${m.placed}/${m.pieces}`, 10)}${lead(m.length != null ? '-' : String(m.sheets), 8)}${lead(fig(m.consumed), 11)}${lead(vsBase, 9)}${lead(fig(m.ideal), 10)}${lead(vsBest, 15)}${lead(seconds.toFixed(2) + 's', 8)}`
   )

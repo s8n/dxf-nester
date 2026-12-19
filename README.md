@@ -250,7 +250,9 @@ runs the crate's own.
 `bench/` holds a set of nesting jobs to judge changes against: drawings from public
 open-hardware projects (a printer enclosure, laser-cut machine parts, routed frame
 panels, WikiHouse plywood blocks), the fixtures in this repository, and the academic
-ESICUP strip-packing instances.
+ESICUP strip-packing instances. Fourteen of the real jobs also appear on a strip
+(`<job>-strip`: as wide as the short side of their sheet, no length limit), so that
+strip modes can be judged on real parts and not only on the academic ones.
 
 ```bash
 npm run bench:fetch   # download the drawings into bench/data/ (needs git)
@@ -268,8 +270,8 @@ per job, as the app does by default. `npm run bench -- --parallel 8` nests eight
 at a time, each in its own process: much quicker for comparing stock, but the jobs
 then share the machine, so compare times from a plain run. `npm run bench -- --save`
 makes the current results the new baseline. To try a placement idea, change the crate,
-rebuild, and run the benchmark against the saved baseline before adopting it. The
-academic instances also show their density next to the best published one.
+rebuild, and run the benchmark against the saved baseline before adopting it. Strip
+jobs also show their density, the academic instances next to the best published one.
 
 [`EXPERIMENTS.md`](EXPERIMENTS.md) records what has been tried so far, adopted or not,
 with the figures, and the papers read: look there before trying an idea, and add to it
