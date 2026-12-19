@@ -236,6 +236,177 @@ al.'s scheme for bin packing); the experiment with emptying the least-filled she
 suggests the sheet count is mostly set by a few large parts, so the first use is
 the likelier gain.
 
+### Push-apart: how much work by default, and when to run it unasked
+
+Branch `tighten/measure`. Measured on the 16 academic strips and on 14 real jobs put
+on a strip for this (`<job>-strip` in the manifest: the same drawings, spacing and
+rotations, on a strip as wide as the short side of the job's sheet; 6 to 85 parts).
+One native run per job of 2 million moves after 200 layouts
+(`nest-core/examples/squeeze.rs`; the history of new bests gives the whole curve of
+density against moves from that one run, and a run cut off at B moves gives the
+same nest as a budget of B). Every new best was checked with `check.rs`: no faults.
+Seconds are native, on an AMD Ryzen 7 9700X, from a separate 4-second run per job
+with nothing else of mine running (a move's cost under load was within 5 % of that);
+the WASM benchmark (`npm run bench -- --improve 200 --squeeze N`) gave the same strip
+length as the native run on all 30 jobs, at about 1.2 times the time.
+
+**The curves.** Average density after the given number of moves:
+
+| moves | 0 | 2k | 8k | 32k | 128k | 512k | 1M | 2M |
+|---|---|---|---|---|---|---|---|---|
+| academic (16) | 76.8 | 78.1 | 78.6 | 79.4 | 80.7 | 81.8 | 82.6 | 82.8 |
+| real strips (14) | 71.8 | 72.7 | 73.0 | 73.1 | 73.6 | 73.9 | 74.0 | 74.1 |
+
+No knee: per job the curve is a staircase, long flat stretches and then a jump
+(dighe1 82.9 from 100k to 200k moves, then 89.5; albano 88.0 from 16k to 1M, then
+89.5), and on average the academic jobs gain about half a point per doubling up
+to a million moves. The real jobs are different: what they gain mostly comes in
+the first 4k to 16k moves (opentrons-ot1 +7.4 in 100 moves, mendel90-frame +5.1 in
+1.4k, lifetrac-plates +2.2 in 14k: a part left sticking out of the end of the
+strip that a single move tucks in) and little after. Six of the 14 gain nothing
+in 2M moves (voron0-panels, jpl-rover-body, skylark-wall, skylark-roof, reprappro-
+fisher; itopie-plates +1.2 only after 790k).
+
+**What a move costs.** 13 to 120 µs natively, and that spread is mostly the
+number of orientations a part may take: a move tries each. Per move and
+orientation it is 10 to 30 µs (dighe1, shapes0, han with 1 orientation: 13 to 19
+µs a move; jakobs, mearm, lasersaur with 4: 84 to 112). The same job with its
+allowed rotations changed confirms it (jakobs2: 33 / 66 / 123 / 269 µs a move at 1
+/ 2 / 4 / 8 orientations, under load). The number of parts does not predict the
+moves a job needs: moves to 90 % of the 2M-move gain per part range from 4 to
+72 000, shirts (99 parts) is done at 320k and dighe1 (16) needs 570k.
+
+**Budget policies at equal time** (seconds native, mean / max over the 30 jobs;
+"share" is of the gain the job reaches in 2M moves, summed over the group):
+
+| budget | academic | real | share acad. / real | mean s | max s |
+|---|---|---|---|---|---|
+| none (200 layouts) | 76.79 | 71.80 | 0 / 0 % | 0 | 0 |
+| 100k moves | 80.40 | 73.42 | | 5.6 | 12.0 |
+| 200k moves | 81.18 | 73.65 | | 11.2 | 24.0 |
+| 2000 moves per part | 79.85 | 73.19 | | 3.6 | 11.2 |
+| 4000 moves per part | 80.38 | 73.40 | | 7.2 | 22.5 |
+| 300k / orientations | 81.13 | 73.42 | 72 / 71 % | 5.3 | 9.0 |
+| **400k / orientations** | **81.30** | **73.42** | **74 / 71 %** | **7.1** | **12.0** |
+| 600k / orientations | 81.91 | 73.64 | 84 / 80 % | 10.7 | 18.0 |
+| stop after 50k moves without a shorter strip | 80.39 | 73.56 | | 4.5 | 18.8 |
+| stop after 100k moves without a shorter strip | 81.17 | 73.65 | | 8.5 | 24.8 |
+| stop after 100k / orient. without, at most 200k / orient. | 81.15 | 73.56 | | 5.6 | 18.8 |
+| stop after 100k / orient. without, at most 200k / orient. (moves x4) | 81.91 | 73.65 | | 10.4 | 24.0 |
+
+(The last row is 400k / 800k per orientation.) A budget divided by the mean
+number of orientations per part does better than a constant at the same mean
+time and has half the worst case: it gives single-orientation jobs, whose moves
+are cheap, more of them. Scaling by the number of parts does worse than a
+constant. An early stop ("no shorter strip for N moves") is no better than a
+fixed budget of the same mean time: the staircases have long flat steps before a
+jump, so an N small enough to save time on jobs that are done also gives up on
+jobs about to jump; it only pays on jobs that never gain, which the rule below
+leaves out anyway. Counting new bests on the search grid instead of exact ones
+(the grid often resolves shorter strips before the exact length moves) changes
+nothing to speak of.
+
+**Recommended default:** 400 000 / (mean number of orientations a placed part may
+take), i.e. 100k moves with quarter turns, 200k with half turns, 400k with none.
+About 7 s natively on this machine (4 to 12 s), so about 8.5 s in the browser here
+and somewhat more on an ordinary laptop. It reaches 74 % (academic) and 71 % (real)
+of what 2M moves reach. 600k / orientations gets 84 / 80 % for 50 % more time.
+No early stop. Untested beyond 4 orientations (45° steps: 50k moves). The mean is
+over the placed parts, counting mirror images; the squared-up orientation for parts
+drawn askew adds one for some parts (4.06 to 4.30 on four real jobs, which changed
+no result; `squeeze.rs --orientations` prints it).
+
+**When it is worth running.** At that budget, per job (gain in points of density;
+"kinds" is the number of different parts, `ctx.parts.len()`; fills are averages
+over the parts; curved = share of parts with an outline of 30 or more vertices,
+rectangles = share filling 99 % of their smallest enclosing rectangle, holes =
+area of holes over area of outlines):
+
+| job | parts | kinds | orient. | µs/move | 200 layouts | moves | s | density | gain | at 2M moves | hull fill (by count / by area) | box fill | curved / rectangles / holes | rule |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| dighe1 | 16 | 16 | 1 | 18 | 69.6 | 400k | 7.0 | 89.5 | +19.9 | 96.0 | 0.98 / 0.97 | 0.53 | 0.00 / 0.00 / 0.00 | yes |
+| dighe2 | 10 | 10 | 1 | 13 | 71.6 | 400k | 5.3 | 86.8 | +15.2 | 86.8 | 0.99 / 0.99 | 0.69 | 0.00 / 0.00 / 0.00 | yes |
+| han | 23 | 20 | 1 | 18 | 67.8 | 400k | 7.3 | 77.3 | +9.5 | 78.6 | 0.85 / 0.88 | 0.71 | 0.00 / 0.22 / 0.00 | yes |
+| opentrons-ot1-strip | 23 | 23 | 4 | 53 | 78.8 | 100k | 5.3 | 86.2 | +7.4 | 86.2 | 0.89 / 0.92 | 0.91 | 0.26 / 0.35 / 0.09 | yes |
+| mendel90-frame-strip | 6 | 6 | 4 | 41 | 78.2 | 100k | 4.1 | 83.3 | +5.1 | 83.3 | 0.91 / 0.90 | 0.90 | 0.83 / 0.67 / 0.01 | yes |
+| jakobs2 | 25 | 25 | 4 | 84 | 72.1 | 100k | 8.4 | 77.2 | +5.1 | 79.5 | 0.88 / 0.91 | 0.70 | 0.00 / 0.12 / 0.00 | yes |
+| blaz | 28 | 7 | 2 | 32 | 77.3 | 200k | 6.4 | 81.4 | +4.2 | 82.0 | 0.90 / 0.89 | 0.72 | 0.00 / 0.14 / 0.00 | yes |
+| marques | 24 | 8 | 4 | 60 | 84.8 | 100k | 6.0 | 88.2 | +3.4 | 89.2 | 0.89 / 0.94 | 0.88 | 0.00 / 0.25 / 0.00 | no |
+| swim | 48 | 10 | 2 | 42 | 69.2 | 200k | 8.4 | 72.0 | +2.8 | 73.6 | 0.81 / 0.79 | 0.56 | 0.12 / 0.00 / 0.00 | yes |
+| trousers | 64 | 17 | 2 | 46 | 82.8 | 200k | 9.2 | 85.6 | +2.8 | 85.6 | 0.98 / 0.94 | 0.79 | 0.00 / 0.25 / 0.00 | yes |
+| lasersaur-parts-strip | 27 | 27 | 4 | 112 | 60.6 | 100k | 11.2 | 63.2 | +2.6 | 63.9 | 0.83 / 0.73 | 0.57 | 0.48 / 0.07 / 0.09 | yes |
+| jakobs1 | 25 | 25 | 4 | 85 | 81.7 | 100k | 8.5 | 84.1 | +2.4 | 85.7 | 0.92 / 0.93 | 0.78 | 0.00 / 0.24 / 0.00 | yes |
+| case-x3-strip | 24 | 8 | 4 | 120 | 57.0 | 100k | 12.0 | 59.4 | +2.4 | 65.6 | 0.52 / 0.71 | 0.71 | 1.00 / 0.50 / 0.12 | yes |
+| risha-compartments-x4-strip | 8 | 2 | 4 | 74 | 71.7 | 100k | 7.4 | 74.1 | +2.3 | 74.1 | 0.83 / 0.83 | 0.81 | 0.50 / 0.50 / 0.10 | yes |
+| shapes1 | 43 | 4 | 2 | 40 | 66.5 | 200k | 7.9 | 68.7 | +2.2 | 70.7 | 0.67 / 0.72 | 0.52 | 0.00 / 0.16 / 0.00 | yes |
+| lifetrac-plates-strip | 19 | 19 | 4 | 58 | 82.7 | 100k | 5.8 | 84.9 | +2.2 | 84.9 | 0.91 / 0.93 | 0.80 | 0.63 / 0.37 / 0.02 | yes |
+| shapes0 | 43 | 4 | 1 | 19 | 60.9 | 400k | 7.6 | 62.3 | +1.4 | 63.4 | 0.67 / 0.72 | 0.52 | 0.00 / 0.16 / 0.00 | yes |
+| albano | 24 | 8 | 2 | 26 | 87.1 | 200k | 5.2 | 88.0 | +1.0 | 89.5 | 0.91 / 0.95 | 0.86 | 0.00 / 0.25 / 0.00 | no |
+| mao | 20 | 9 | 4 | 68 | 82.8 | 100k | 6.8 | 83.7 | +0.9 | 84.7 | 0.95 / 0.91 | 0.75 | 0.00 / 0.10 / 0.00 | yes |
+| fu | 12 | 12 | 4 | 54 | 86.4 | 100k | 5.4 | 86.9 | +0.5 | 89.1 | 1.00 / 1.00 | 0.82 | 0.00 / 0.42 / 0.00 | no |
+| dagli | 30 | 10 | 2 | 34 | 83.8 | 200k | 6.9 | 84.3 | +0.5 | 86.1 | 0.96 / 0.98 | 0.78 | 0.00 / 0.10 / 0.00 | no |
+| mearm-v2-strip | 35 | 35 | 4 | 85 | 67.7 | 100k | 8.5 | 68.1 | +0.4 | 68.1 | 0.76 / 0.80 | 0.68 | 0.86 / 0.00 / 0.11 | no |
+| openrov-2.7-strip | 30 | 30 | 4 | 81 | 64.0 | 100k | 8.1 | 64.3 | +0.3 | 65.6 | 0.77 / 0.78 | 0.68 | 0.80 / 0.00 / 0.12 | no |
+| shirts | 99 | 8 | 2 | 36 | 84.4 | 200k | 7.2 | 84.7 | +0.3 | 85.1 | 0.96 / 0.93 | 0.82 | 0.00 / 0.30 / 0.00 | no |
+| itopie-plates-strip | 63 | 63 | 4 | 87 | 65.2 | 100k | 8.7 | 65.2 | +0.0 | 66.4 | 0.93 / 0.70 | 0.63 | 0.97 / 0.03 / 0.20 | no |
+| jpl-rover-body-strip | 14 | 7 | 4 | 53 | 86.0 | 100k | 5.3 | 86.0 | +0.0 | 86.0 | 0.95 / 0.96 | 0.96 | 0.71 / 0.14 / 0.03 | no |
+| reprappro-fisher-strip | 38 | 38 | 4 | 91 | 62.6 | 100k | 9.1 | 62.6 | +0.0 | 62.6 | 0.70 / 0.58 | 0.57 | 0.74 / 0.00 / 0.35 | no |
+| skylark-roof-strip | 85 | 85 | 4 | 66 | 71.7 | 100k | 6.6 | 71.7 | +0.0 | 71.7 | 0.98 / 0.91 | 0.90 | 0.15 / 0.33 / 0.01 | no |
+| skylark-wall-strip | 45 | 45 | 4 | 43 | 75.3 | 100k | 4.3 | 75.3 | +0.0 | 75.3 | 0.99 / 0.92 | 0.91 | 0.11 / 0.22 / 0.01 | no |
+| voron0-panels-strip | 11 | 11 | 4 | 42 | 83.6 | 100k | 4.2 | 83.6 | +0.0 | 83.6 | 0.98 / 0.99 | 0.99 | 0.27 / 0.82 / 0.00 | no |
+
+The single best threshold on any one quantity gets 7 of 30 wrong (density after
+the search below 0.83, or hull fill below 0.92), and a threshold chosen on 29 jobs
+misjudges the 30th 19 times in 30: no single quantity separates them. Two
+together do much better:
+
+**Rule:** run it when the density after the ordinary search is below 0.83 AND the
+job has fewer than 30 kinds of parts. Wrong on 2 of 30: marques (84.8 %, +3.4)
+missed, mao (82.8 %, +0.9) run for little; albano (+1.0) is on the line and left
+out. Picked: 17 jobs, average gain 5.2 points in 7.6 s; left out: 13 jobs, 0.5.
+Chosen with one job held out in turn, the best pair of thresholds misjudges the
+held-out job 5 times in 30, so expect it to be wrong on about one job in six.
+- Density after the search is what catches dighe1, dighe2 (and han): convex
+  parts (hull fill 0.97 to 0.99) that fill only 70 % of the strip, a jigsaw the
+  constructive search does not solve. Hull fill alone misses them, as the
+  provisional rule did; fu (convex, 86 %) gains only 0.5 at this budget and 2.7
+  only after 250k moves.
+- Many parts is the wrong way round, as suspected: every real job with more than
+  30 parts gained under half a point (mearm 35, reprappro-fisher 38, skylark-wall
+  45, itopie 63, skylark-roof 85), and the academic job with most parts (shirts,
+  99) least. Many curved parts does not predict it either: "more than 40 parts or
+  more than half curved" is wrong on 17 of 30; curved share alone on 18.
+- Why many kinds of part gain little is not established. All five real jobs above
+  30 kinds have a spacing and a grid cell of 0.7 to 7 mm; on two (itopie, skylark-
+  roof) the nest needs 3 % more length just to sit on the search grid, and on
+  mearm and itopie the first 47k to 68k moves go into putting the start on the grid
+  at all. Kinds and "real job with many parts" coincide in this set (no academic job
+  has more than 25 kinds), so the rule may be standing in for the grid's cost.
+- It rests on 30 jobs, 17 of them gaining a point or more, with both thresholds
+  fitted to them; treat 0.83 and 30 as rough.
+
+As code (`ctx`, the finished `result`; density as the benchmark measures it, part
+area over strip width times used length):
+
+```rust
+pub const TIGHTEN_WORK: u64 = 400_000; // moves x orientations
+pub fn tighten_moves(ctx: &NestContext, result: &NestResult) -> u64 {
+    let per: f64 = result.placements.iter().map(|pl| {
+        let pi = ctx.parts.iter().position(|p| p.id == pl.part_id).unwrap();
+        (ctx.rotations_for(pi).len() * ctx.mirrors.len()) as f64
+    }).sum::<f64>() / result.placements.len().max(1) as f64;
+    (TIGHTEN_WORK as f64 / per.max(1.0)).round() as u64
+}
+pub fn tighten_recommended(ctx: &NestContext, result: &NestResult) -> bool {
+    let area: f64 = result.placements.iter().map(|pl| ctx.parts.iter().find(|p| p.id == pl.part_id).map_or(0.0, |p| p.area)).sum();
+    let used = result.sheets[0].used_h;
+    can_squeeze(ctx, result) && area / (ctx.opts.sheet_width.unwrap() * used) < 0.83 && ctx.parts.len() < 30
+}
+```
+
+Leads not followed: the grid's cost on long strips with a spacing (above); and
+fu, albano and dagli, which gain 2 to 3 points but only after 250k to 1M moves.
+
 ### Speed
 
 - **Searching on a coarser grid, finishing on the fine one**: the extra layouts on a
