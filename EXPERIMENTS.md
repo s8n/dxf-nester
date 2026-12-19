@@ -315,6 +315,39 @@ pub fn tighten_recommended(ctx: &NestContext, result: &NestResult) -> bool {
 Leads not followed: the grid's cost on long strips with a spacing (above); and
 fu, albano and dagli, which gain 2 to 3 points but only after 250k to 1M moves.
 
+### Push-apart: the search grid's size, and how much of a result is luck
+
+Two experiments pointed at the search grid as what holds real jobs back: on jobs with
+many kinds of parts and a small spacing, the nest handed in needs up to 3 % more
+length just to sit on the grid without overlap. Measured natively on the 14 real strip
+jobs at 400, 450 (the default), 500, 700, 900, 1000, 1100 and 1500 cells, for 4, 8
+and 16 seconds of push-apart each (12 to 14 jobs at a time, so the seconds are rough),
+and on the 16 academic strips at 450 and 1000. Every layout checked: no faults.
+
+| Cells | 400 | 450 | 500 | 700 | 900 | 1000 | 1100 | 1500 |
+|---|---|---|---|---|---|---|---|---|
+| Real strips, mean gain in points of density at 16 s | 1.86 | 1.67 | 2.48 | 1.49 | 2.01 | 1.98 | 1.88 | 1.86 |
+
+- **The grid's size is not the obstacle.** A finer grid does remove the start's extra
+  length (skylark-roof 3.2 % at 450, none at 1000; case-x3 4.8 % to none), but the
+  mean gain does not rise with the cell count: 500 cells is the best column and 700
+  the worst.
+- **Neighbouring sizes differ as much as distant ones**, so a grid size acts as a
+  random seed. case-x3 gains 7.6, 2.4, 10.5, 0.1, 0.6, 3.2, 2.2 and 0.2 points across
+  the eight sizes; itopie gains 3.5 at 900 and nothing at 450, 500, 700 and 1000;
+  skylark-roof gains 2.0 to 2.6 at five sizes and nothing at three. A single run's
+  result on a real job is mostly luck.
+- **Academic strips at equal time**: 1000 cells 6.09 points against 5.19 at 16 s (11
+  jobs better, 5 worse; dighe2 alone is half of the difference), though a move costs
+  about twice as much. Not enough to change the default, and the default budget is
+  calibrated to 450.
+- **What follows from it**: the best of the eight runs per job averages 3.0 points on
+  the real strips, against 1.67 for the default alone. Several runs from the same
+  start that differ only in their random numbers, one per worker, keeping the
+  shortest, should get much of that in the same wall time. Not built yet; it stays
+  deterministic if the number of runs is fixed rather than taken from the core
+  count.
+
 ## Tried and not adopted
 
 Each entry says what was measured and, where the code survives, where to find it.
@@ -369,6 +402,52 @@ Each entry says what was measured and, where the code survives, where to find it
   Even with both tried and the better kept, about 1 % on the academic jobs that form
   pairs, for a doubled first nest. The touching-perimeter rule already finds these
   fits: on 24 L-brackets pairing changes nothing.
+
+- - **Matching parts to holes before nesting**: decide up front which parts go into
+  which window (closed inner ring) of a frame, nest them there, and nest the frame
+  with its fillers as one composite part. Measured first how much there is to gain
+  (`bench/windows.ts`), then built as a prototype outside the crate
+  (`bench/holes.ts`): frames in order of window area, largest first; each frame alone
+  on a sheet its own size with the unused parts that could fit, every planned pass
+  run, and the pass that puts the most area wholly inside the windows kept.
+  - The academic jobs have no holes. Of the 23 real jobs, 14 have windows nothing
+    fits into (`case`, `fancase`, `risha`, `jpl-rover`: the windows are cut-outs,
+    the panels are bigger). Window area ranges from under 0.1 % of the part area
+    (Voron) to 52 % (Fisher, with many large windows few parts fit); the nests at 200
+    layouts already fill iTopie's windows 32 %, Fisher's 26 %, MeArm's 20 %.
+  - A ceiling, each window nested with every part it could take (no part used up):
+    iTopie 0.056 sheets, filled today 0.055; Fisher close to its bounding-box bound
+    (0.134, filled 0.125); MeArm at most 0.018 sheets more, OpenROV 0.013, Opentrons
+    0.010, Skylark 0.004. Under 1 % of the stock on every job, and a part moved into a
+    window frees space elsewhere that only counts if it joins an offcut.
+  - The prototype on the 9 jobs where it formed composites. First nest: stock 4
+    better, 2 worse, 3 unchanged; the engine's ranking 3 better (OpenROV one sheet
+    instead of two, Fisher, lasersaur-skewed), 2 worse (lasersaur, MeArm). 200
+    layouts: stock 3 better (skylark-floor −1.2 %, skylark-kit −0.6 %, Opentrons
+    −0.7 %), 4 worse (lasersaur +1.3 %, Fisher +1.2 %, lasersaur-skewed +2.6 %,
+    iTopie: same stock, leftover score 0.567 → 0.512), 2 unchanged. The Skylark gains
+    are 5 to 10 times the area that went into windows (0.004 sheets): the search
+    landing elsewhere, not the windows. (A control that turned the same frames into
+    parts of their own without fillers changed nothing, so it is the composites.)
+  - Made-up jobs where it should matter (`--synth`): two window sizes, with small
+    frames that fit the big window and panels meant for it, −7 % stock at 200
+    layouts (0.738 → 0.685; the plain nest puts two small frames into the big window
+    and leaves the big panel outside). Fan panels with round windows and discs
+    −13 %, but that is the grid: at the auto resolution a disc with 3 units of
+    clearance does not fit the window; on a grid twice as fine the plain nest puts
+    the discs in and beats the prototype on stock (0.604 against 0.631). Picture
+    frames with one panel each: the same at 200 layouts.
+  - Valid throughout: no overlap by area, and frames and fillers exactly the spacing
+    apart. Composites cost an extra 10 to 50 % of a first nest; keeping the better of
+    both nests would double the search.
+
+  Not built in the crate: the real jobs have too little window area to gain from,
+  and the engine already fills what there is. Worth reviving only with jobs of many
+  frames whose windows take other frames or panels. Two leads from it: the grid can
+  be too coarse for a tight fit in a window (a finer grid inside windows, or for
+  candidate fillers, might be cheap); and the composite path works (fillers stay
+  material, the gap around them stays free) should another idea need it. Branch
+  `idea/match-parts-to-holes`, `70e8461`.
 
 - **Placing big parts for the offcut** (the gap the README admits to): on fixed
   sheets, a part of at least 10 % of a sheet goes to whichever candidate position
@@ -543,6 +622,168 @@ dense sheet, or a last sheet with several parts and room) could ride along
 behind the same switch at little extra code; it should then be measured by time,
 not moves.
 
+### Refining the best layout at the end of the search
+
+Two ideas that work on the best layout once most of the search is done, both for jobs
+on several fixed sheets, measured first on branches of their own and then together on
+branch `idea/final-phase`. There they are one experiment behind one switch,
+`NestOptions.finalPhase` (off by default; with it off every one of the 39 jobs is
+bit for bit what `main` gives). When it is on and the planned passes need more than
+one fixed sheet, the last quarter of the layouts (50 of 200) goes to a final phase
+instead of climbing: `finalOrder` names the refinements and their order, `finalSplit`
+the share of the time the first one gets. The code is `nest-core/src/refine.rs`.
+The phase's time is counted in ticks, three to a layout: a ruin-and-recreate step
+is one tick, a pilot pass four (timed: a pilot pass costs about a third more than a
+climbing layout; at three ticks the pilot ran 4 % over on the whole search). Whatever the pilot leaves unspent goes to the
+next refinement, or back to climbing after the last one. The figures below are on
+the 23 fixed-sheet jobs at 200 layouts against `main` unless they say otherwise;
+"engine" is the engine's own ranking (`better_pass`: sheets, then shared cut line at
+spacing 0, then the leftover score). Strip jobs never run the phase, and no job
+placed fewer parts in any variant.
+
+- **Ruin and recreate** (Schrimpf et al. 2000; several ruin kinds as in Pisinger &
+  Ropke 2007, chosen at random, not adaptively): take 2 to 20 % of the parts out of
+  the best layout (at random, the ones nearest a random part, or the ones nearest a
+  random part on the last sheet), leave the rest where they are, put the ones taken
+  out back with the pass's own placement rule, biggest first give or take, each slid
+  onto its exact outline. Keep the new layout if it ranks better, or ranks the same
+  and its parts sit lower (area-weighted height, later sheets higher), so the walk
+  can cross layouts the ranking cannot tell apart. Measured first on branch
+  `idea/ruin-and-recreate` (`7162fff` with the tuning knobs, `df3c189`), now
+  `refine.rs` `Ruin`.
+  - **Strips: worse.** As a replacement for the climbing (random quarter, then R&R)
+    at about equal time: academic 4 to 5 better, 8 to 10 worse, stock +0.7 to +1.0 %,
+    across ruin sizes (10 to 100 % of the parts), ruin kinds, acceptance (no worse /
+    length then gravity / threshold accepting) and sliding the parts that stay into
+    the room first. Over 93 % of steps give a longer strip; improvements are about
+    1 step in 65. As a polish after 150 climbing layouts: still 4 better, 8 worse.
+    Refilling the holes greedily rarely beats a fresh order on a strip.
+  - **Several fixed sheets**, as the last quarter of the layouts (150 climbing
+    layouts, then 3 steps per remaining layout): stock −0.20 %, 6 better / 2 worse;
+    engine 6 better / 0 worse (lifetrac −2.0 % and a much larger offcut, itopie
+    −1.4 %, skylark-kit −0.8 %, skylark-roof −0.8 %, mearm −0.7 %; voron +0.8 % and
+    fisher +0.3 % in stock, with a better or equal score). Reproduced exactly on
+    `idea/final-phase`. **But it depends on the random stream:** with the steps
+    numbered from 1000, 2000 and 3000 instead of 0 it gave stock +0.06 %, +0.04 %,
+    −0.01 % (3 or 4 better, 3 worse each), engine 4 / 1, 4 / 0, 5 / 0, which is
+    hardly more than the climbing controls (below). The branch had reported −0.1 %
+    and engine 5 / 0 for two other streams. More steps (5 or 8 per layout) gained
+    next to nothing; pure R&R after the random quarter was worse than this hybrid
+    (engine 6 better, 5 worse). At 100 layouts −0.02 % (engine 2 / 3), at 300
+    −0.08 % (engine 5 / 0).
+  - On one sheet it found nothing and only cost time (reprappro-mendel lost what the
+    last 50 climbing layouts find).
+  - Cost: a step is 0.2 to 0.5 of a layout on the multi-sheet jobs (lifetrac 1.6 ms
+    against 8.3 ms, itopie 42 ms against 127 ms), so three steps a layout take about
+    the time of the climbing they replace. Rebuilding the grid at first cost 70 % of
+    a step: the grid can only be added to, so a step rebuilds only the sheets it
+    touches and copies the others, keeps the parts' exact outlines between steps
+    (`ExactLayout::clear`), and re-measures the leftover only on sheets that changed.
+
+- **Looking ahead for the big parts** (the pilot method, Duin & Voß 1999): for the
+  first k parts of the best order, each candidate position the pass already
+  computes (per orientation the lowest fit, a fit inside the used box, a fit in a
+  window, a stacked fit; on every sheet with parts, and on one empty sheet) is tried
+  with the rest of the pass greedy, the finished layouts are ranked with
+  `better_pass`, and the winner's choice is fixed before the next part is looked at.
+  A pass is told where to put a part by `PassSpec.pick`, pairs of (instance,
+  candidate number), and reports how many candidates each such part had in
+  `PassResult.choices`; candidate numbers are stable because everything before the
+  part is the same. Candidates the policy would have chosen anyway are skipped.
+  Measured first on branch `idea/pilot-lookahead` (`c769c9f`), with experiment
+  options for k, the candidates, the budget and where it runs; now `refine.rs`
+  `Pilot` with k = 16 and 16 candidates, the branch's best setting.
+  - Where it sits matters. Before the improvement layouts it is noise (k = 4: stock
+    +0.2 % real, 2 better / 2 worse by the engine's ranking). As the last quarter
+    of the search (k = 16, at most 16 candidates per part, at most 50 passes), on
+    every job: stock −0.56 %, 8 better / 1 worse, engine 6 better / 1 worse;
+    academic −0.02 %, 3 / 3. Reproduced exactly. Of that, −0.24 points is one
+    single-sheet job, reprappro-mendel (−5.4 %, an engine tie); run only where the
+    planned passes need several sheets, as on `idea/final-phase`: stock −0.32 %,
+    7 better / 1 worse, engine 6 / 1, every multi-sheet job as on the branch. At
+    equal time (four ticks a pass, so 37 passes instead of 50): stock −0.35 %,
+    7 better / 1 worse, engine 6 / 1 (skylark-kit −1.45 % instead of −0.8 %, the
+    rest the same).
+  - It has no random part: with the climbing that follows it shifted to other
+    random streams (1000, 2000, 3000) all 23 jobs came out the same. At 100
+    layouts nothing: −0.14 %, engine 3 better / 3 worse (at equal time −0.12 %,
+    3 / 3). At 300: −0.50 %, engine 7 / 0 (at equal time −0.48 %, 6 / 0).
+  - Controls on the branch: the same number of passes with every big part's
+    candidate drawn at random gave −0.12 %, engine 4 / 0.
+  - Jobs that gain at 200 layouts: skylark-roof −1.2 %, itopie −1.9 %, case-skewed
+    −3.1 % (shared cut line up 1.5 %; the half-frames lie side by side instead of
+    interlocked), skylark-kit −0.8 %, voron0 −0.2 %; the one loser by the engine is
+    mearm-v2 (score 0.097 → 0.088, stock −0.7 %): the pilot ranks passes, the
+    engine's final figure comes after tidying. The drawings show sensible moves: on
+    skylark-roof a long plate stood up in the middle so the right side of the sheet
+    stays clear; on iTopie a bar moved from the second sheet to the first, leaving
+    the second one offcut.
+  - Strip jobs: the candidates are only the orientations (1 to 4), so the pilot
+    spends 1 to 25 passes and hands the rest back to climbing. Nothing gained.
+  - On top of the first nest (k = 16, up to 50 extra passes), against the same
+    number of plain improvement layouts: academic 7 better / 2 worse, real 9 / 6 by
+    the engine, real stock −0.16 %. Not worth its time there.
+  - Cost: a pass with a big part forced somewhere unusual costs more than a
+    climbing pass, 2 to 15 % more for the whole search on the branch. k = 8, 16
+    and 32 and a cap of 8 or 16 candidates gave much the same; 100 passes instead
+    of 50, or only parts of at least 5 % of a sheet, were weaker.
+
+- **Both together.** The order that makes sense is the pilot first, then ruin and
+  recreate from the pilot's best layout: the pilot re-runs passes from a spec, so
+  after ruin and recreate it walks from the spec, not from the refined layout, and
+  only the better of the two survives. Measured both ways, the 50 layouts' worth of
+  ticks shared out:
+
+  | Variant (share of the 50 layouts) | Stock | Stock better / worse | Engine better / worse |
+  |---|---|---|---|
+  | `main`, climbing with other random streams (3 controls) | −0.04, −0.07, −0.05 % | 3 / 1, 3 / 0, 3 / 0 | 3 / 1, 2 / 1, 2 / 1 |
+  | Ruin and recreate alone (4 streams) | −0.20, +0.06, +0.04, −0.01 % | 6 / 2 … 3 / 3 | 6 / 0, 4 / 1, 4 / 0, 5 / 0 |
+  | Pilot alone (equal time; no random part) | −0.35 % | 7 / 1 | 6 / 1 |
+  | Pilot 50 %, then R&R (equal time, 4 streams) | −0.31, −0.18, −0.10, −0.16 % | 7 / 1 … 5 / 2 | 6 / 0, 5 / 1, 5 / 0, 6 / 0 |
+  | Pilot 75 %, then R&R (equal time, 4 streams) | −0.24, −0.27, −0.15, −0.21 % | 6 / 1 … 4 / 3 | 5 / 1, 5 / 1, 5 / 1, 6 / 0 |
+  | R&R 25 %, then pilot (equal time) | −0.24 % | 5 / 2 | 5 / 1 |
+
+  With the pilot pass at three ticks (the pilot then about 4 % over time on the
+  whole search) the splits were also measured: pilot 25 / 50 / 60 / 67 / 75 % then
+  R&R −0.26, −0.32, −0.21, −0.21, −0.38 %; R&R 25 / 50 / 75 % then pilot −0.37,
+  −0.25, −0.21 %; engine 5 or 6 better and 0 or 1 worse in every case. Pilot 75 %
+  then R&R over four streams −0.38, −0.36, −0.29, −0.35 %.
+  - **The gains do not stack.** Every combination is the pilot's layout on most
+    jobs, plus or minus what ruin and recreate does to one or two others, and which
+    those are depends on the split and the random stream in jumps (lifetrac −1.7 %
+    with pilot 50 % then R&R, +0.6 % with 75 %; case-skewed's −3.1 % comes late in
+    the pilot's walk and is lost whenever the pilot gets fewer than about 35
+    passes). Averaged over the random streams, every combination at equal time
+    does worse than the pilot alone (−0.19 % and −0.22 % against −0.35 %), since
+    what it gives ruin and recreate it takes from the pilot.
+  - Per job, the pilot alone at equal time: itopie −1.91 %, skylark-kit −1.45 %,
+    skylark-roof −1.24 %, case-skewed −3.07 % (shared cut line +1.5 %), voron0
+    −0.21 %, skylark-floor −0.10 % (engine tie), lifetrac +0.70 % (score 0.696 →
+    0.707, engine better), mearm −0.66 % (score 0.097 → 0.088, engine worse); the
+    other 15 unchanged.
+  - At 100 layouts nothing is left for any of them: pilot alone −0.12 %, engine
+    3 / 3; pilot 50 % then R&R +0.05 %, engine 2 / 3; controls −0.20, −0.03,
+    −0.05 % (engine 4 / 0, 2 / 0, 3 / 0). At 300: pilot alone −0.48 %, engine
+    6 / 0; pilot 50 % then R&R −0.46 %, engine 7 / 0; R&R alone −0.08 %, engine
+    5 / 0; controls −0.04, −0.09, +0.05 % (engine 2 / 1, 3 / 0, 1 / 0).
+  - Time, natively, best of three, the 16 multi-sheet jobs, on a quiet machine:
+    the whole 200-layout nest with the pilot alone −2.5 % against `main` (every job
+    within ±5 % but skylark-kit, −6 %), ruin and recreate alone −6.3 % (case-x3
+    +13 %, risha +18 %, skylark-kit −26 %), pilot 50 % then R&R −4.2 %, pilot 75 %
+    then R&R −3.2 %. So the final phase fits in the time of the layouts it replaces.
+  - Valid: `bench/check.ts` (overlap by area, closest edges, margins) passed on
+    every job for the pilot alone at equal time, pilot 50 % and 75 % then R&R, and
+    R&R 25 % then pilot.
+
+  Not adopted: the app does not run it. If anything is adopted, it is the pilot
+  alone (the switch's default order): about −0.35 % stock on multi-sheet jobs at
+  200 layouts and −0.5 % at 300, none at 100, one engine loser, no random part,
+  and the smaller piece of code. Ruin and recreate adds nothing the pilot does not
+  give at the same time. The crate side for the app is in place
+  (`FinalPhase`, run in chunks on one worker, the walk the same however it is
+  chunked; WASM `finalLayouts`, `beginFinal`, `runFinal`, `finalBest`); see
+  `refine.rs`. Branch `idea/final-phase`.
+
 ### Speed
 
 - **Searching on a coarser grid, finishing on the fine one**: the extra layouts on a
@@ -618,15 +859,15 @@ code follows it; those two are also listed at the end of the README.
 | Elkeran (2013). *A new approach for sheet nesting problem using guided cuckoo search and pairwise clustering.* EJOR 231. doi:10.1016/j.ejor.2013.06.020 | The clustering section and the results summary | Pairwise clustering was tested and not adopted (above). The rest is overlap minimisation again. No need to return to the clustering part. |
 | Dowsland, Dowsland, Bennell (1998). *Jostling for position: local improvement for irregular cutting patterns.* JORS 49. doi:10.1057/palgrave.jors.2600563 | Method and conclusions | Jostling was tested and not adopted (above). Done with. |
 | Bennell, Song (2010). *A beam search implementation for the irregular shape packing problem.* J. Heuristics 16. doi:10.1007/s10732-008-9095-x | The revised TOPOS section | Untested here. Its placement criteria (strip length, overlap of bounding rectangles, rectangle enclosure, each in an "incentive" and a "balance" form) are the place to start if dynamic choice of the next part is ever tried. |
+| Duin, Voß (1999). *The pilot method: a strategy for heuristic repetition with application to the Steiner problem in graphs.* Networks 34(3). doi:10.1002/(SICI)1097-0037(199910)34:3<181::AID-NET2>3.0.CO;2-Y | Abstract, introduction and the general formulation (read on `idea/pilot-lookahead`) | Tested as the look-ahead for big parts (above): a small, consistent gain on fixed sheets at 200 layouts and more, none at 100. Its ideas for cutting the cost (look ahead only for some decisions, filter candidates first) are what the test used. Nothing more needed from it. |
 | Kierkosz, Łuczak (2019). *A one-pass heuristic for nesting problems.* Oper. Res. Decis. 29(1). doi:10.5277/ord190103 | The algorithm and the fitting functions | Chooses the next part and position by how little feasible placement area for the remaining parts it destroys. Interesting as a scoring idea; costly on a grid (a full fit map per remaining part per candidate). Untested. |
 | Mundim, Andretta, de Queiroz (2017). *A biased random key genetic algorithm for open dimension nesting problems using no-fit raster.* Expert Syst. Appl. 81. doi:10.1016/j.eswa.2017.03.059 | Skimmed: outline and the heuristics' description | A genetic algorithm over the order with bottom-left on a raster, and a "bottom-left rectangle" rule for nests with two open dimensions (pick the point that keeps the enclosing rectangle smallest), which is what the fill passes do in Auto mode. Low priority. |
 | Egeblad, Nielsen, Odgaard (2007). *Fast neighborhood search for two- and three-dimensional nesting problems.* EJOR 183. doi:10.1016/j.ejor.2005.11.063 | Method outline, local search, guided local search, results | The simplest statement of overlap minimisation: shorten the strip, then repeatedly slide ONE part along x or along y to the position of least overlap with the others (overlap measured as area), with penalties on pairs that keep overlapping to escape local minima. 10 minutes per run in the paper. The move is the natural one for a pixel grid (overlap along a line is a count of shared cells per offset), so this is the paper to start from for a push-apart step. **Used** in push-apart (`squeeze.rs`): its move, and its line search as sums of trapezoids over runs of cells. Its penalty scheme as written did not escape the single-cell overlaps of a grid. |
 | Umetani, Yagiura, Imahori, Imamichi, Nonobe, Ibaraki (2009). *Solving the irregular strip packing problem via guided local search for overlap minimization.* Int. Trans. Oper. Res. 16. doi:10.1111/j.1475-3995.2009.00707.x | Outline of the whole algorithm | The outer loop the later papers reuse: if the layout is feasible shorten the strip by a rate and drop the protruding parts at random places, else lengthen it a little; resolve overlap in between. 1200 s per instance. Read with Egeblad. Tried in push-apart with its parameters (2 % / 0.5 %, weights raised by overlap over the largest): nothing gained on a grid; sparrow's schedule replaced it. |
 | Imamichi, Yagiura, Nagamochi (2009). *An iterated local search algorithm based on nonlinear programming for the irregular strip packing problem.* Discrete Optim. 6. doi:10.1016/j.disopt.2009.04.002 | The overlap-minimisation and separation sections | Swaps two parts, then moves ALL parts at once to reduce overlap, by a quasi-Newton method on penetration depths from no-fit polygons. Needs no-fit polygons and a continuous optimiser; far from this engine. Low priority. |
 | Gomes, Oliveira (2006). *Solving irregular strip packing problems by hybridising simulated annealing and linear programming.* EJOR 171(3). doi:10.1016/j.ejor.2004.09.008 | The hybrid algorithm section | Never accepts an overlapping layout: a move swaps two parts in the layout, then compaction and separation (linear programs over no-fit polygons) repair it, under simulated annealing. In spirit a ruin-and-recreate of two parts with a worse-result-now-and-then acceptance rule, which supports trying that here. 22 s to 173 minutes per run. The linear programs themselves need no-fit polygons. |
-| Schrimpf, Schneider, Stamm-Wilbrandt, Dueck (2000). *Record breaking optimization results using the ruin and recreate principle.* J. Comput. Phys. 159(2). doi:10.1006/jcph.1999.6413 | Given to the agent on `idea/ruin-and-recreate`; not read by the main session | See that branch's entry. |
-| Pisinger, Ropke (2007). *A general heuristic for vehicle routing problems.* Comput. Oper. Res. 34(8). doi:10.1016/j.cor.2005.09.012 | As above | Adaptive choice among several ways to ruin. See that branch's entry. |
-| Duin, Voß (1999). *The pilot method: a strategy for heuristic repetition with application to the Steiner problem in graphs.* Networks 34(3). doi:10.1002/(SICI)1097-0037(199910)34:3<181::AID-NET2>3.0.CO;2-Y | Given to the agent on `idea/pilot-lookahead`; not read by the main session | See that branch's entry. |
 | Liu, Fu, Zhou, Mao, Fu (2026). *MergeDJD: a fast constructive algorithm with piece merging for the two-dimensional irregular bin packing problem.* arXiv:2603.00484 | Not read | Found in the search, title only. Bin packing (fixed sheets) with piece merging, so possibly relevant to multi-sheet jobs; given how clustering fared, expectations are low. |
 | Andrade, Birgin, Morabito (2013). *Two-stage two-dimensional guillotine cutting stock problems with usable leftover.* | Not read | Found in the search. Rectangles and guillotine cuts; of interest only for how usable leftover is defined. |
+| Schrimpf, Schneider, Stamm-Wilbrandt, Dueck (2000). *Record breaking optimization results using the ruin and recreate principle.* J. Comput. Phys. 159(2). doi:10.1006/jcph.1999.6413 | Sections I to III (read on `idea/ruin-and-recreate`) | Tested as ruin and recreate on multi-sheet jobs (above): a small gain that depends on the random stream and adds little to the pilot's. Its point that large ruins suit problems with "discontinuous" objectives did not hold on strips here: greedy refilling of holes lost to new orders. |
+| Pisinger, Ropke (2007). *A general heuristic for vehicle routing problems.* Comput. Oper. Res. 34(8). doi:10.1016/j.cor.2005.09.012 | Skimmed on `idea/ruin-and-recreate`: the ALNS framework, removal heuristics and acceptance | Several ruin kinds were used, picked uniformly; the adaptive weights were not tried, since the kinds differed little in what they found. Little more to take from it for nesting. |
 | Abeysooriya, Bennell, Martinez-Sykora (2018). *Jostle heuristics for the 2D-irregular shapes bin packing problems with free rotation.* Int. J. Prod. Econ. | Not obtained | Jostling on several bins with hole filling. After the jostle result above, not worth fetching. |
