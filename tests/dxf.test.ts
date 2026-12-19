@@ -33,10 +33,10 @@ describe('dxf parser', () => {
     ])
     const { entities } = parseDxf(text)
     expect(entities).toHaveLength(1)
-    const pl = entities[0] as Extract<Entity, { type: 'POLYLINE' }>
-    expect(pl.closed).toBe(true)
-    expect(pl.verts).toHaveLength(4)
-    expect(pl.verts[1].bulge).toBe(1)
+    const polyline = entities[0] as Extract<Entity, { type: 'POLYLINE' }>
+    expect(polyline.closed).toBe(true)
+    expect(polyline.verts).toHaveLength(4)
+    expect(polyline.verts[1].bulge).toBe(1)
   })
 
   it('expands INSERT with rotation and scale', () => {
@@ -62,18 +62,18 @@ describe('dxf parser', () => {
   })
 
   it('keeps the fitted curve of a spline-fit POLYLINE and drops its control frame', () => {
-    const v = (x: number, y: number, flag: number) => ['0', 'VERTEX', '8', '0', '10', String(x), '20', String(y), '70', String(flag)]
+    const vertex = (x: number, y: number, flag: number) => ['0', 'VERTEX', '8', '0', '10', String(x), '20', String(y), '70', String(flag)]
     const text = dxfOf([
       '0', 'POLYLINE', '8', '0', '66', '1', '70', '5',
-      ...v(0, 0, 16), ...v(10, 0, 16), ...v(10, 10, 16), ...v(0, 10, 16),
-      ...v(1, 1, 8), ...v(5, 0.5, 8), ...v(9, 1, 8), ...v(9, 9, 8), ...v(1, 9, 8),
+      ...vertex(0, 0, 16), ...vertex(10, 0, 16), ...vertex(10, 10, 16), ...vertex(0, 10, 16),
+      ...vertex(1, 1, 8), ...vertex(5, 0.5, 8), ...vertex(9, 1, 8), ...vertex(9, 9, 8), ...vertex(1, 9, 8),
       '0', 'SEQEND',
     ])
     const { entities } = parseDxf(text)
     expect(entities).toHaveLength(1)
-    const pl = entities[0] as Extract<Entity, { type: 'POLYLINE' }>
-    expect(pl.closed).toBe(true)
-    expect(pl.verts.map((p) => [p.x, p.y])).toEqual([[1, 1], [5, 0.5], [9, 1], [9, 9], [1, 9]])
+    const polyline = entities[0] as Extract<Entity, { type: 'POLYLINE' }>
+    expect(polyline.closed).toBe(true)
+    expect(polyline.verts.map((p) => [p.x, p.y])).toEqual([[1, 1], [5, 0.5], [9, 1], [9, 9], [1, 9]])
   })
 
   it('applies a flipped extrusion only to entities stored in object coordinates', () => {
@@ -183,9 +183,9 @@ describe('dxf parser', () => {
     const { entities: back } = parseDxf(text)
     expect(back).toHaveLength(3)
     expect(back.map((e) => e.type).sort()).toEqual(['CIRCLE', 'LINE', 'POLYLINE'])
-    const pl = back.find((e) => e.type === 'POLYLINE') as Extract<Entity, { type: 'POLYLINE' }>
-    expect(pl.closed).toBe(true)
-    expect(pl.verts[1].bulge).toBeCloseTo(0.5)
+    const polyline = back.find((e) => e.type === 'POLYLINE') as Extract<Entity, { type: 'POLYLINE' }>
+    expect(polyline.closed).toBe(true)
+    expect(polyline.verts[1].bulge).toBeCloseTo(0.5)
   })
 
   it('merge option deduplicates coincident segments', () => {
@@ -205,8 +205,8 @@ describe('dxf parser', () => {
 
   it('merge option only drops arcs and circles that really coincide', () => {
     const deg = Math.PI / 180
-    const arc = (cx: number, r: number, a0: number, a1: number): Entity => ({
-      type: 'ARC', layer: 'a', center: { x: cx, y: 0 }, r, start: a0 * deg, end: a1 * deg,
+    const arc = (cx: number, radius: number, startDeg: number, endDeg: number): Entity => ({
+      type: 'ARC', layer: 'a', center: { x: cx, y: 0 }, r: radius, start: startDeg * deg, end: endDeg * deg,
     })
     const write = (entities: Entity[]) =>
       parseDxf(
@@ -221,7 +221,7 @@ describe('dxf parser', () => {
     // The same arc with float noise, its centre sitting on a tolerance-cell boundary: one kept.
     expect(write([arc(0.025, 100, 0, 10), arc(0.025 - 1e-12, 100, 360, 10 + 1e-9)])).toHaveLength(1)
     // Circles: same centre and radius merge, a different radius does not.
-    const circle = (r: number): Entity => ({ type: 'CIRCLE', layer: 'a', center: { x: 0.025, y: 0.075 }, r })
+    const circle = (radius: number): Entity => ({ type: 'CIRCLE', layer: 'a', center: { x: 0.025, y: 0.075 }, r: radius })
     expect(write([circle(5), circle(5 + 1e-12), circle(5.2)])).toHaveLength(2)
   })
 
@@ -234,7 +234,7 @@ describe('dxf parser', () => {
           curveTol: 0.05,
         })
       ).entities as Extract<Entity, { type: 'LINE' }>[]
-    const span = (l: Extract<Entity, { type: 'LINE' }>) => [l.a.y, l.b.y]
+    const span = (line: Extract<Entity, { type: 'LINE' }>) => [line.a.y, line.b.y]
 
     // A short edge lying on a longer, earlier one is dropped entirely.
     let back = write([
@@ -310,7 +310,7 @@ describe('dxf parser', () => {
     const table = lines.slice(tableStart, lines.indexOf('ENTITIES'))
     for (const name of ['panel_1', 'frame_1']) expect(table).toContain(name)
     // Colors assigned per layer.
-    expect(table.filter((l) => l === '62')).toHaveLength(2)
+    expect(table.filter((line) => line === '62')).toHaveLength(2)
   })
 
   it('applies placement transforms on export', () => {

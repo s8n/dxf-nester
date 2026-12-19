@@ -55,10 +55,10 @@ const baselineFile = join(BENCH_DIR, 'baseline.json')
 const baseline: Run = existsSync(baselineFile) ? (JSON.parse(readFileSync(baselineFile, 'utf8')) as Run) : {}
 
 const group = (job: Job): string => (job.format === 'esicup' ? 'academic' : job.source === 'local' ? 'fixtures' : 'real')
-const pad = (s: string, n: number): string => (s.length >= n ? s : s + ' '.repeat(n - s.length))
-const lead = (s: string, n: number): string => (s.length >= n ? s : ' '.repeat(n - s.length) + s)
-const fig = (v: number): string => (v >= 1000 ? v.toFixed(0) : v >= 100 ? v.toFixed(1) : v.toFixed(2))
-const signed = (v: number): string => `${v > 0 ? '+' : ''}${(v * 100).toFixed(1)}%`
+const pad = (text: string, width: number): string => (text.length >= width ? text : text + ' '.repeat(width - text.length))
+const lead = (text: string, width: number): string => (text.length >= width ? text : ' '.repeat(width - text.length) + text)
+const fig = (value: number): string => (value >= 1000 ? value.toFixed(0) : value >= 100 ? value.toFixed(1) : value.toFixed(2))
+const signed = (fraction: number): string => `${fraction > 0 ? '+' : ''}${(fraction * 100).toFixed(1)}%`
 
 const manifest = readManifest()
 const run: Run = {}
@@ -75,14 +75,14 @@ function runJob(job: Job): Outcome {
   let seconds = Infinity
   // One run first to warm up, unless this is a --parallel run, whose times
   // are rough anyway: there it would only double the wait.
-  let res = only1 == null ? nestJob(loaded, improve) : null
+  let result = only1 == null ? nestJob(loaded, improve) : null
   for (let i = 0; i < repeat; i++) {
-    const t0 = performance.now()
-    res = nestJob(loaded, improve)
-    seconds = Math.min(seconds, (performance.now() - t0) / 1000)
+    const start = performance.now()
+    result = nestJob(loaded, improve)
+    seconds = Math.min(seconds, (performance.now() - start) / 1000)
   }
-  const m = measure(loaded, res!)
-  return { row: { placed: m.placed, pieces: m.pieces, sheets: m.sheets, consumed: m.consumed, ideal: m.ideal, seconds }, m }
+  const measured = measure(loaded, result!)
+  return { row: { placed: measured.placed, pieces: measured.pieces, sheets: measured.sheets, consumed: measured.consumed, ideal: measured.ideal, seconds }, m: measured }
 }
 
 /** The same in a process of its own: this script again, with --job. */
@@ -91,17 +91,17 @@ function nestJobApart(job: Job): Promise<Outcome> {
     const pass = args.filter((a, i) => !['--parallel', '--only', '--out', '--save'].includes(a) && !['--parallel', '--only', '--out'].includes(args[i - 1]))
     const child = spawn(process.execPath, [...process.execArgv, process.argv[1], fileURLToPath(import.meta.url), '--', ...pass, '--job', job.id], { stdio: ['ignore', 'pipe', 'inherit'] })
     let out = ''
-    child.stdout.on('data', (d: Buffer) => (out += d.toString()))
+    child.stdout.on('data', (chunk: Buffer) => (out += chunk.toString()))
     child.on('error', reject)
     child.on('exit', (code) => {
-      const line = out.split('\n').find((l) => l.startsWith('{"row"'))
+      const line = out.split('\n').find((outputLine) => outputLine.startsWith('{"row"'))
       if (code === 0 && line) resolve(JSON.parse(line) as Outcome)
       else reject(new Error(`job ${job.id} failed (exit ${code})`))
     })
   })
 }
 
-function printJob(job: Job, { row, m }: Outcome): void {
+function printJob(job: Job, { row, m: measured }: Outcome): void {
   const seconds = row.seconds
   run[job.id] = row
 
@@ -109,27 +109,27 @@ function printJob(job: Job, { row, m }: Outcome): void {
   // A run that places fewer parts is worse whatever stock it used.
   const comparable = base && base.placed === row.placed
   const ratio = comparable ? row.consumed / base.consumed : null
-  const s = summary.get(group(job)) ?? { n: 0, logRatio: 0, better: 0, worse: 0, logWaste: 0, time: 0, baseTime: 0 }
-  s.n++
-  s.logWaste += Math.log(row.consumed / row.ideal)
-  s.time += seconds
-  s.baseTime += base?.seconds ?? seconds
+  const totals = summary.get(group(job)) ?? { n: 0, logRatio: 0, better: 0, worse: 0, logWaste: 0, time: 0, baseTime: 0 }
+  totals.n++
+  totals.logWaste += Math.log(row.consumed / row.ideal)
+  totals.time += seconds
+  totals.baseTime += base?.seconds ?? seconds
   if (ratio != null) {
-    s.logRatio += Math.log(ratio)
-    if (ratio < 1 - 1e-9) s.better++
-    if (ratio > 1 + 1e-9) s.worse++
+    totals.logRatio += Math.log(ratio)
+    if (ratio < 1 - 1e-9) totals.better++
+    if (ratio > 1 + 1e-9) totals.worse++
   } else if (base) {
-    if (row.placed > base.placed) s.better++
-    else s.worse++
+    if (row.placed > base.placed) totals.better++
+    else totals.worse++
   }
-  summary.set(group(job), s)
+  summary.set(group(job), totals)
 
   const vsBase = !base ? '' : !comparable ? `placed ${row.placed - base.placed > 0 ? '+' : ''}${row.placed - base.placed}` : Math.abs(ratio! - 1) < 1e-9 ? '=' : signed(ratio! - 1)
   // Density, as the literature reports it, next to the best published one.
   // (Strip jobs without one, the real jobs on a strip, show their density alone.)
-  const vsBest = m.mode !== 'sheets' ? `${(m.utilization * 100).toFixed(1)} / ${job.reference ? job.reference.best.toFixed(1) : '–'}` : ''
+  const vsBest = measured.mode !== 'sheets' ? `${(measured.utilization * 100).toFixed(1)} / ${job.reference ? job.reference.best.toFixed(1) : '–'}` : ''
   console.log(
-    `${pad(job.id, 26)}${lead(`${m.placed}/${m.pieces}`, 10)}${lead(m.mode !== 'sheets' ? '-' : String(m.sheets), 8)}${lead(fig(m.consumed), 11)}${lead(vsBase, 9)}${lead(fig(m.ideal), 10)}${lead(vsBest, 15)}${lead(seconds.toFixed(2) + 's', 8)}`
+    `${pad(job.id, 26)}${lead(`${measured.placed}/${measured.pieces}`, 10)}${lead(measured.mode !== 'sheets' ? '-' : String(measured.sheets), 8)}${lead(fig(measured.consumed), 11)}${lead(vsBase, 9)}${lead(fig(measured.ideal), 10)}${lead(vsBest, 15)}${lead(seconds.toFixed(2) + 's', 8)}`
   )
 }
 
@@ -143,7 +143,7 @@ if (only1 != null) {
 console.log(
   `${pad('job', 26)}${lead('placed', 10)}${lead('sheets', 8)}${lead('consumed', 11)}${lead('vs base', 9)}${lead('no waste', 10)}${lead('density/best', 15)}${lead('time', 8)}`
 )
-const wanted = manifest.jobs.filter((job) => !only.length || only.some((w) => job.id.includes(w)))
+const wanted = manifest.jobs.filter((job) => !only.length || only.some((word) => job.id.includes(word)))
 // Up to `parallel` jobs run at a time. With several, the longest go first (by
 // their time in the baseline), so that the run does not end on one long job
 // with the other cores idle; the rows are printed in the manifest's order.
@@ -182,11 +182,11 @@ for (let i = 0; i < wanted.length; i++) {
 }
 
 console.log('')
-for (const [name, s] of summary) {
-  const change = Object.keys(baseline).length ? `, stock vs baseline ${signed(Math.exp(s.logRatio / s.n) - 1)} (${s.better} better, ${s.worse} worse)` : ''
+for (const [name, totals] of summary) {
+  const change = Object.keys(baseline).length ? `, stock vs baseline ${signed(Math.exp(totals.logRatio / totals.n) - 1)} (${totals.better} better, ${totals.worse} worse)` : ''
   console.log(
-    `${pad(name, 10)} ${s.n} jobs: stock ${signed(Math.exp(s.logWaste / s.n) - 1)} above no-waste on average${change}, time ${s.time.toFixed(1)}s` +
-      (Object.keys(baseline).length ? ` (baseline ${s.baseTime.toFixed(1)}s)` : '')
+    `${pad(name, 10)} ${totals.n} jobs: stock ${signed(Math.exp(totals.logWaste / totals.n) - 1)} above no-waste on average${change}, time ${totals.time.toFixed(1)}s` +
+      (Object.keys(baseline).length ? ` (baseline ${totals.baseTime.toFixed(1)}s)` : '')
   )
 }
 const outFile = flag('--out')

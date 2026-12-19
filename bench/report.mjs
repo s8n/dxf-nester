@@ -12,107 +12,107 @@ const here = dirname(fileURLToPath(import.meta.url))
 const reports = JSON.parse(readFileSync(join(here, 'out', 'nests.json'), 'utf8'))
 const fragment = process.argv.includes('--fragment')
 
-const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-const pct = (v) => `${(v * 100).toFixed(1)} %`
-const num = (v) => (v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2))
-const secs = (v) => (v < 10 ? `${v.toFixed(1)} s` : `${v.toFixed(0)} s`)
+const esc = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const pct = (fraction) => `${(fraction * 100).toFixed(1)} %`
+const num = (value) => (value >= 100 ? value.toFixed(0) : value >= 10 ? value.toFixed(1) : value.toFixed(2))
+const secs = (seconds) => (seconds < 10 ? `${seconds.toFixed(1)} s` : `${seconds.toFixed(0)} s`)
 
 // Reports written before jobs without a sheet existed have no mode.
-const modeOf = (r) => r.mode ?? (r.length != null ? 'strip' : 'sheets')
+const modeOf = (report) => report.mode ?? (report.length != null ? 'strip' : 'sheets')
 // (A job's spacing-0 twin, "<id>-gap0", belongs with the job.)
-const variant = (r) => {
-  const id = r.id.replace(/-gap0$/, '')
+const variant = (report) => {
+  const id = report.id.replace(/-gap0$/, '')
   return id.endsWith('-strip') ? 'strip' : id.endsWith('-auto') ? 'auto' : ''
 }
 const groups = [
-  ['Real projects', 'Drawings from public open-hardware repositories, on stock sizes I picked for them.', (r) => !r.id.startsWith('esicup-') && r.source !== 'this repository' && !variant(r)],
-  ['Your fixtures', 'The two files already in the repository.', (r) => r.source === 'this repository' && !variant(r)],
-  ['Real projects on a strip', 'The same drawings on a strip as wide as the short side of their sheet, as short as possible. Drawn with the strip running left to right.', (r) => variant(r) === 'strip'],
-  ['Real projects with no sheet', 'The same drawings with no sheet given (the app\'s Auto setting): the nest is judged by the area of its bounding box, the dashed outline. Drawn with its length running left to right.', (r) => variant(r) === 'auto'],
-  ['Academic instances', 'ESICUP strip-packing benchmarks: a strip of fixed width, as short as possible. Drawn with the strip running left to right. <b>Best published</b> is the highest density reported for the instance, to compare with Material used: from Gardeyn, Vanden Berghe &amp; Wauters (2025, arXiv:2509.13329), whose solver sparrow ran 20 minutes per instance, and for one instance from the record solutions in sparrow\'s repository. Each job also gives the best figure from before sparrow and that of PackingSolver (Fontan 2023) under the same 20 minutes, as that paper reports them. They are long searches: a ceiling to measure against, where the nests here took seconds.', (r) => r.id.startsWith('esicup-')],
+  ['Real projects', 'Drawings from public open-hardware repositories, on stock sizes I picked for them.', (report) => !report.id.startsWith('esicup-') && report.source !== 'this repository' && !variant(report)],
+  ['Your fixtures', 'The two files already in the repository.', (report) => report.source === 'this repository' && !variant(report)],
+  ['Real projects on a strip', 'The same drawings on a strip as wide as the short side of their sheet, as short as possible. Drawn with the strip running left to right.', (report) => variant(report) === 'strip'],
+  ['Real projects with no sheet', 'The same drawings with no sheet given (the app\'s Auto setting): the nest is judged by the area of its bounding box, the dashed outline. Drawn with its length running left to right.', (report) => variant(report) === 'auto'],
+  ['Academic instances', 'ESICUP strip-packing benchmarks: a strip of fixed width, as short as possible. Drawn with the strip running left to right. <b>Best published</b> is the highest density reported for the instance, to compare with Material used: from Gardeyn, Vanden Berghe &amp; Wauters (2025, arXiv:2509.13329), whose solver sparrow ran 20 minutes per instance, and for one instance from the record solutions in sparrow\'s repository. Each job also gives the best figure from before sparrow and that of PackingSolver (Fontan 2023) under the same 20 minutes, as that paper reports them. They are long searches: a ceiling to measure against, where the nests here took seconds.', (report) => report.id.startsWith('esicup-')],
 ]
 
-const result = (r) => (r.box ? `${num(r.box[0])} × ${num(r.box[1])}` : r.length != null ? `length ${num(r.length)}` : `${r.sheets} sheet${r.sheets === 1 ? '' : 's'}`)
+const result = (report) => (report.box ? `${num(report.box[0])} × ${num(report.box[1])}` : report.length != null ? `length ${num(report.length)}` : `${report.sheets} sheet${report.sheets === 1 ? '' : 's'}`)
 // Stock consumed and the no-waste figure: in sheets, in strip length, or (no sheet) as an area.
-const amount = (r, v) => (modeOf(r) === 'auto' ? Math.round(v).toLocaleString('en-US') : modeOf(r) === 'strip' ? num(v) : `${v.toFixed(2)} sheets`)
+const amount = (report, value) => (modeOf(report) === 'auto' ? Math.round(value).toLocaleString('en-US') : modeOf(report) === 'strip' ? num(value) : `${value.toFixed(2)} sheets`)
 // The densities published for an academic instance, next to the nest's own
 // "material used" (the same measure: piece area over strip width times length).
-const published = (r) => {
-  const ref = r.reference
-  if (!ref) return ''
-  if (ref.from === 'exact') return '100 % (a perfect fit exists: the pieces are a cut-up rectangle)'
-  const out = [`${ref.best.toFixed(1)} % best published${ref.from === 'sparrow-records' ? ' (sparrow record solution)' : ' (sparrow, 20-minute runs)'}`]
-  if (ref.previousBest != null && ref.previousBest < ref.best) out.push(`${ref.previousBest.toFixed(1)} % before sparrow`)
-  if (ref.packingsolver != null) out.push(`${ref.packingsolver.toFixed(1)} % PackingSolver, 20 minutes`)
-  return out.join(' · ')
+const published = (report) => {
+  const reference = report.reference
+  if (!reference) return ''
+  if (reference.from === 'exact') return '100 % (a perfect fit exists: the pieces are a cut-up rectangle)'
+  const entries = [`${reference.best.toFixed(1)} % best published${reference.from === 'sparrow-records' ? ' (sparrow record solution)' : ' (sparrow, 20-minute runs)'}`]
+  if (reference.previousBest != null && reference.previousBest < reference.best) entries.push(`${reference.previousBest.toFixed(1)} % before sparrow`)
+  if (reference.packingsolver != null) entries.push(`${reference.packingsolver.toFixed(1)} % PackingSolver, 20 minutes`)
+  return entries.join(' · ')
 }
 // What tightening did to a job, where it ran.
-const tightening = (r) => {
-  if (!r.tightened) return ''
-  const gain = r.tightened.before > 0 ? 1 - r.consumed / r.tightened.before : 0
-  const work = `${r.tightened.moves.toLocaleString('en-US')} moves, ${secs(r.tightened.seconds)}`
-  return gain > 1e-9 ? `${(gain * 100).toFixed(1)} % less, from ${amount(r, r.tightened.before)} (${work})` : `no gain (${work})`
+const tightening = (report) => {
+  if (!report.tightened) return ''
+  const gain = report.tightened.before > 0 ? 1 - report.consumed / report.tightened.before : 0
+  const work = `${report.tightened.moves.toLocaleString('en-US')} moves, ${secs(report.tightened.seconds)}`
+  return gain > 1e-9 ? `${(gain * 100).toFixed(1)} % less, from ${amount(report, report.tightened.before)} (${work})` : `no gain (${work})`
 }
-const rotation = (r) => (r.rotationStep ? `${r.rotationStep}° steps` : 'no rotation')
+const rotation = (report) => (report.rotationStep ? `${report.rotationStep}° steps` : 'no rotation')
 
-const row = (r) => `<tr${r.placed < r.pieces ? ' class="short"' : ''}>
-<th scope="row"><a href="#${r.id}">${esc(r.title)}</a></th>
-<td>${esc(r.stock)}</td><td>${r.gap}</td><td>${r.placed} / ${r.pieces}</td>
-<td>${result(r)}</td><td>${amount(r, r.consumed)}</td><td>${amount(r, r.ideal)}</td><td>${pct(r.utilization)}</td>${r.id.startsWith('esicup-') ? `<td>${r.reference ? `${r.reference.best.toFixed(1)} %` : '–'}</td>` : ''}<td>${secs(r.seconds)}</td></tr>`
+const row = (report) => `<tr${report.placed < report.pieces ? ' class="short"' : ''}>
+<th scope="row"><a href="#${report.id}">${esc(report.title)}</a></th>
+<td>${esc(report.stock)}</td><td>${report.gap}</td><td>${report.placed} / ${report.pieces}</td>
+<td>${result(report)}</td><td>${amount(report, report.consumed)}</td><td>${amount(report, report.ideal)}</td><td>${pct(report.utilization)}</td>${report.id.startsWith('esicup-') ? `<td>${report.reference ? `${report.reference.best.toFixed(1)} %` : '–'}</td>` : ''}<td>${secs(report.seconds)}</td></tr>`
 
-const figure = (r) => `<figure id="${r.id}">
+const figure = (report) => `<figure id="${report.id}">
 <figcaption>
-<h3>${esc(r.title)}</h3>
-<p class="kind">${esc(r.kind)}</p>
+<h3>${esc(report.title)}</h3>
+<p class="kind">${esc(report.kind)}</p>
 <dl>
-<div><dt>Stock</dt><dd>${esc(r.stock)}</dd></div>
-<div><dt>Spacing</dt><dd>${r.gap}</dd></div>
-<div><dt>Rotation</dt><dd>${rotation(r)}</dd></div>
-<div><dt>Placed</dt><dd${r.placed < r.pieces ? ' class="bad"' : ''}>${r.placed} / ${r.pieces}</dd></div>
-<div><dt>Result</dt><dd>${result(r)}</dd></div>
-<div><dt>Stock consumed</dt><dd>${amount(r, r.consumed)}</dd></div>
-<div><dt>Parts alone</dt><dd>${amount(r, r.ideal)}</dd></div>
-<div><dt>Material used</dt><dd>${pct(r.utilization)}</dd></div>
-<div><dt>Time</dt><dd>${secs(r.seconds)}</dd></div>
-${r.tightened ? `<div><dt>Tightening</dt><dd>${tightening(r)}</dd></div>` : ''}
-${r.reference ? `<div><dt>Published for this instance</dt><dd>${published(r)}</dd></div>` : ''}
+<div><dt>Stock</dt><dd>${esc(report.stock)}</dd></div>
+<div><dt>Spacing</dt><dd>${report.gap}</dd></div>
+<div><dt>Rotation</dt><dd>${rotation(report)}</dd></div>
+<div><dt>Placed</dt><dd${report.placed < report.pieces ? ' class="bad"' : ''}>${report.placed} / ${report.pieces}</dd></div>
+<div><dt>Result</dt><dd>${result(report)}</dd></div>
+<div><dt>Stock consumed</dt><dd>${amount(report, report.consumed)}</dd></div>
+<div><dt>Parts alone</dt><dd>${amount(report, report.ideal)}</dd></div>
+<div><dt>Material used</dt><dd>${pct(report.utilization)}</dd></div>
+<div><dt>Time</dt><dd>${secs(report.seconds)}</dd></div>
+${report.tightened ? `<div><dt>Tightening</dt><dd>${tightening(report)}</dd></div>` : ''}
+${report.reference ? `<div><dt>Published for this instance</dt><dd>${published(report)}</dd></div>` : ''}
 </dl>
-${r.warnings.length ? `<p class="warn">${r.warnings.slice(0, 3).map(esc).join('<br>')}</p>` : ''}
+${report.warnings.length ? `<p class="warn">${report.warnings.slice(0, 3).map(esc).join('<br>')}</p>` : ''}
 </figcaption>
-<div class="nest${modeOf(r) !== 'sheets' ? ' strip' : ''}">${r.svg}</div>
-<p class="src">${esc(r.source.replace('https://github.com/', ''))} · ${esc(r.license)}</p>
+<div class="nest${modeOf(report) !== 'sheets' ? ' strip' : ''}">${report.svg}</div>
+<p class="src">${esc(report.source.replace('https://github.com/', ''))} · ${esc(report.license)}</p>
 </figure>`
 
 // With tightening: what it did, per kind of job it applies to.
 const tightenedLede = (() => {
-  const ran = reports.filter((r) => r.tightened)
+  const ran = reports.filter((report) => report.tightened)
   if (!ran.length) return ''
-  const part = (label, rs) => {
-    if (!rs.length) return ''
-    const mean = rs.reduce((s, r) => s + (1 - r.consumed / r.tightened.before), 0) / rs.length
-    const gained = rs.filter((r) => r.consumed < r.tightened.before - 1e-9).length
-    return `${label}: ${(mean * 100).toFixed(1)} % less on average, ${gained} of ${rs.length} jobs smaller`
+  const part = (label, matching) => {
+    if (!matching.length) return ''
+    const mean = matching.reduce((sum, report) => sum + (1 - report.consumed / report.tightened.before), 0) / matching.length
+    const gained = matching.filter((report) => report.consumed < report.tightened.before - 1e-9).length
+    return `${label}: ${(mean * 100).toFixed(1)} % less on average, ${gained} of ${matching.length} jobs smaller`
   }
   const parts = [
-    part('academic strips', ran.filter((r) => r.id.startsWith('esicup-'))),
-    part('real projects on a strip', ran.filter((r) => variant(r) === 'strip')),
-    part('real projects with no sheet', ran.filter((r) => variant(r) === 'auto')),
+    part('academic strips', ran.filter((report) => report.id.startsWith('esicup-'))),
+    part('real projects on a strip', ran.filter((report) => variant(report) === 'strip')),
+    part('real projects with no sheet', ran.filter((report) => variant(report) === 'auto')),
   ].filter(Boolean)
   return `<p class="lede"><b>Tightening.</b> Strips and nests without a sheet are shown after “Tighten the nest”, an optional setting that is off by default, at its default amount of work: parts are allowed to overlap in a shorter strip and are then pushed apart. Each such job says what it gained. In stock consumed, ${parts.join('; ')}. Fixed-size sheets are not affected.</p>`
 })()
 
 const sections = groups
   .map(([title, blurb, pick]) => {
-    const rs = reports.filter(pick)
-    if (!rs.length) return ''
+    const matching = reports.filter(pick)
+    if (!matching.length) return ''
     return `<section>
 <h2>${title}</h2>
 <p class="blurb">${blurb}</p>
 <div class="scroll"><table>
-<thead><tr><th scope="col">Job</th><th scope="col">Stock</th><th scope="col">Spacing</th><th scope="col">Placed</th><th scope="col">Result</th><th scope="col">Stock consumed</th><th scope="col">Parts alone</th><th scope="col">Material used</th>${rs.some((r) => r.id.startsWith('esicup-')) ? '<th scope="col">Best published</th>' : ''}<th scope="col">Time</th></tr></thead>
-<tbody>${rs.map(row).join('')}</tbody>
+<thead><tr><th scope="col">Job</th><th scope="col">Stock</th><th scope="col">Spacing</th><th scope="col">Placed</th><th scope="col">Result</th><th scope="col">Stock consumed</th><th scope="col">Parts alone</th><th scope="col">Material used</th>${matching.some((report) => report.id.startsWith('esicup-')) ? '<th scope="col">Best published</th>' : ''}<th scope="col">Time</th></tr></thead>
+<tbody>${matching.map(row).join('')}</tbody>
 </table></div>
-${rs.map(figure).join('\n')}
+${matching.map(figure).join('\n')}
 </section>`
   })
   .join('\n')
@@ -184,13 +184,13 @@ dd { margin: 0; font: 500 0.88rem/1.4 var(--mono); font-variant-numeric: tabular
 <div class="wrap">
 <header>
 <h1>Benchmark nests</h1>
-<p class="lede">How the nester lays out each benchmark job today: ${reports[0]?.improve ? `the first nest plus ${reports[0].improve} extra layouts, the app's default` : 'the first nest, with no extra layouts tried'}. ${reports.length} jobs, ${reports.reduce((s, r) => s + r.pieces, 0)} pieces in total. Dashed outlines are sheets; every part type has its own colour.</p>
+<p class="lede">How the nester lays out each benchmark job today: ${reports[0]?.improve ? `the first nest plus ${reports[0].improve} extra layouts, the app's default` : 'the first nest, with no extra layouts tried'}. ${reports.length} jobs, ${reports.reduce((sum, report) => sum + report.pieces, 0)} pieces in total. Dashed outlines are sheets; every part type has its own colour.</p>
 ${tightenedLede}
 <p class="lede"><b>Stock consumed</b> is the absolute measure: for sheets, the sheets used minus the leftover worth keeping (free rectangles of at least 3 % of a sheet, narrow ones counted in part or not at all, the drop from a frame's window included), so one small part on a ninth sheet costs a fraction, not a whole sheet. For a strip it is the used length, and with no sheet the area of the nest's bounding box. <b>Parts alone</b> is the same unit with no waste at all, the floor no nest can beat.</p>
 </header>
 ${sections}
 </div>`
 
-const out = join(here, 'out', fragment ? 'nests.fragment.html' : 'nests.html')
-writeFileSync(out, fragment ? page : `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${page.replace('<div class="wrap">', '</head><body><div class="wrap">')}</body></html>`)
-console.log(`wrote ${out}`)
+const outFile = join(here, 'out', fragment ? 'nests.fragment.html' : 'nests.html')
+writeFileSync(outFile, fragment ? page : `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${page.replace('<div class="wrap">', '</head><body><div class="wrap">')}</body></html>`)
+console.log(`wrote ${outFile}`)

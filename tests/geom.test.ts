@@ -3,25 +3,25 @@ import { pointInPolygon, polygonArea, sampleArc, sampleBulge } from '../src/geom
 
 describe('geom', () => {
   it('computes signed polygon area', () => {
-    const sq = [
+    const square = [
       { x: 0, y: 0 },
       { x: 10, y: 0 },
       { x: 10, y: 10 },
       { x: 0, y: 10 },
     ]
-    expect(polygonArea(sq)).toBeCloseTo(100)
-    expect(polygonArea([...sq].reverse())).toBeCloseTo(-100)
+    expect(polygonArea(square)).toBeCloseTo(100)
+    expect(polygonArea([...square].reverse())).toBeCloseTo(-100)
   })
 
   it('point in polygon (even-odd)', () => {
-    const sq = [
+    const square = [
       { x: 0, y: 0 },
       { x: 10, y: 0 },
       { x: 10, y: 10 },
       { x: 0, y: 10 },
     ]
-    expect(pointInPolygon({ x: 5, y: 5 }, sq)).toBe(true)
-    expect(pointInPolygon({ x: 15, y: 5 }, sq)).toBe(false)
+    expect(pointInPolygon({ x: 5, y: 5 }, square)).toBe(true)
+    expect(pointInPolygon({ x: 15, y: 5 }, square)).toBe(false)
   })
 
   it('samples full circles', () => {
@@ -39,7 +39,7 @@ describe('geom', () => {
     // All points on the circle of radius 5 around (5, 0).
     for (const p of pts) expect(Math.hypot(p.x - 5, p.y)).toBeCloseTo(5, 6)
     // The arc apex must be at (5, -5): a positive bulge sweeps CCW, i.e. below a +x chord.
-    const lowest = pts.reduce((m, p) => (p.y < m.y ? p : m))
+    const lowest = pts.reduce((lowestSoFar, p) => (p.y < lowestSoFar.y ? p : lowestSoFar))
     expect(lowest.y).toBeCloseTo(-5, 1)
     expect(lowest.x).toBeCloseTo(5, 0)
   })

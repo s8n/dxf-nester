@@ -98,25 +98,25 @@ export function loadJob(job: Job): LoadedJob {
   let sheet = job.sheet
 
   if (job.format === 'esicup') {
-    const inst = parseEsicup(readFileSync(jobFile(job, job.files[0]), 'utf8'))
-    parts = inst.pieces.map((p, i) => {
-      names.set(i + 1, p.id)
-      return toNestPart(i + 1, p.ring, p.quantity)
+    const instance = parseEsicup(readFileSync(jobFile(job, job.files[0]), 'utf8'))
+    parts = instance.pieces.map((piece, i) => {
+      names.set(i + 1, piece.id)
+      return toNestPart(i + 1, piece.ring, piece.quantity)
     })
-    rotationStep = job.rotationStep ?? inst.rotationStep
-    sheet = job.sheet ?? { width: inst.stripWidth }
+    rotationStep = job.rotationStep ?? instance.rotationStep
+    sheet = job.sheet ?? { width: instance.stripWidth }
   } else {
     resetPartIds()
     parts = []
     for (const file of job.files) {
-      const { entities, warnings: w } = parseDxf(readFileSync(jobFile(job, file), 'utf8'))
-      for (const text of w) warnings.push(`${file}: ${text}`)
+      const { entities, warnings: fileWarnings } = parseDxf(readFileSync(jobFile(job, file), 'utf8'))
+      for (const text of fileWarnings) warnings.push(`${file}: ${text}`)
       const label = file.split('/').pop()!.replace(/\.dxf$/i, '')
       const built = buildParts(label, entities as Entity[], { mode: job.grouping ?? 'auto', joinTol: 0.01, curveTol: 0.05 })
-      for (const p of built) {
-        if (job.closedOnly && p.rings.length === 0) continue
-        names.set(p.id, p.name)
-        parts.push({ id: p.id, rings: p.rings, opens: p.opens, width: p.width, height: p.height, area: p.area, count: job.copies ?? 1 })
+      for (const part of built) {
+        if (job.closedOnly && part.rings.length === 0) continue
+        names.set(part.id, part.name)
+        parts.push({ id: part.id, rings: part.rings, opens: part.opens, width: part.width, height: part.height, area: part.area, count: job.copies ?? 1 })
       }
     }
   }
@@ -172,21 +172,21 @@ export interface EsicupInstance {
  */
 export function parseEsicup(xml: string): EsicupInstance {
   const polygons = new Map<string, Pt[]>()
-  for (const m of xml.matchAll(/<polygon id="([^"]+)"[^>]*>([\s\S]*?)<\/polygon>/g)) {
+  for (const polygonMatch of xml.matchAll(/<polygon id="([^"]+)"[^>]*>([\s\S]*?)<\/polygon>/g)) {
     const ring: Pt[] = []
-    for (const seg of m[2].matchAll(/<segment\b([^>]*)\/>/g)) {
-      const attr = (name: string): number => parseFloat(new RegExp(`\\b${name}="([^"]*)"`).exec(seg[1])![1])
+    for (const segment of polygonMatch[2].matchAll(/<segment\b([^>]*)\/>/g)) {
+      const attr = (name: string): number => parseFloat(new RegExp(`\\b${name}="([^"]*)"`).exec(segment[1])![1])
       ring.push({ x: attr('x0'), y: attr('y0') })
     }
-    polygons.set(m[1], ring)
+    polygons.set(polygonMatch[1], ring)
   }
   const section = (tag: string): string => new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(xml)?.[1] ?? ''
   const pieceList = (body: string) =>
-    [...body.matchAll(/<piece id="([^"]+)" quantity="(\d+)">([\s\S]*?)<\/piece>/g)].map((m) => ({
-      id: m[1],
-      quantity: parseInt(m[2], 10),
-      angles: [...m[3].matchAll(/<enumeration angle="([^"]+)"/g)].map((a) => parseFloat(a[1])),
-      polygon: /idPolygon="([^"]+)"/.exec(m[3])![1],
+    [...body.matchAll(/<piece id="([^"]+)" quantity="(\d+)">([\s\S]*?)<\/piece>/g)].map((pieceMatch) => ({
+      id: pieceMatch[1],
+      quantity: parseInt(pieceMatch[2], 10),
+      angles: [...pieceMatch[3].matchAll(/<enumeration angle="([^"]+)"/g)].map((angleMatch) => parseFloat(angleMatch[1])),
+      polygon: /idPolygon="([^"]+)"/.exec(pieceMatch[3])![1],
     }))
 
   const board = polygons.get(pieceList(section('boards'))[0].polygon)!
@@ -226,41 +226,41 @@ export interface Measured {
   utilization: number
 }
 
-export function measure(loaded: LoadedJob, res: NestResult): Measured {
+export function measure(loaded: LoadedJob, result: NestResult): Measured {
   const areaOf = new Map(loaded.parts.map((p) => [p.id, p.area]))
-  const placedArea = res.placements.reduce((s, pl) => s + areaOf.get(pl.partId)!, 0)
+  const placedArea = result.placements.reduce((sum, placement) => sum + areaOf.get(placement.partId)!, 0)
   const auto = loaded.opts.sheetWidth == null
-  const strip = !auto && res.sheetH == null
-  const length = strip ? Math.max(0, ...res.sheets.map((s) => s.usedH)) : null
-  const box: [number, number] | null = auto ? [res.sheets[0]?.usedW ?? 0, res.sheets[0]?.usedH ?? 0] : null
+  const strip = !auto && result.sheetH == null
+  const length = strip ? Math.max(0, ...result.sheets.map((sheet) => sheet.usedH)) : null
+  const box: [number, number] | null = auto ? [result.sheets[0]?.usedW ?? 0, result.sheets[0]?.usedH ?? 0] : null
   // Fixed sheets: the sheets used, minus the leftover worth keeping, as the
   // nester measures it (the jobs leave the leftover rules at their defaults).
-  const sheetArea = res.sheetW * (res.sheetH ?? 1)
-  const kept = strip || auto ? 0 : res.leftover.worth / sheetArea
+  const sheetArea = result.sheetW * (result.sheetH ?? 1)
+  const kept = strip || auto ? 0 : result.leftover.worth / sheetArea
   return {
-    pieces: loaded.parts.reduce((s, p) => s + p.count, 0),
-    placed: res.placements.length,
-    sheets: res.sheets.length,
+    pieces: loaded.parts.reduce((sum, p) => sum + p.count, 0),
+    placed: result.placements.length,
+    sheets: result.sheets.length,
     mode: auto ? 'auto' : strip ? 'strip' : 'sheets',
     box,
     length,
-    consumed: box ? box[0] * box[1] : strip ? length! : res.sheets.length - kept,
-    ideal: box ? placedArea : strip ? placedArea / res.sheetW : placedArea / (res.sheetW * res.sheetH!),
+    consumed: box ? box[0] * box[1] : strip ? length! : result.sheets.length - kept,
+    ideal: box ? placedArea : strip ? placedArea / result.sheetW : placedArea / (result.sheetW * result.sheetH!),
     // For a strip the nester's own figure is against its bounding box; the
     // benchmark convention is parts over (strip width x used length).
-    utilization: box ? placedArea / Math.max(box[0] * box[1], 1e-9) : strip ? placedArea / (res.sheetW * length!) : res.utilization,
+    utilization: box ? placedArea / Math.max(box[0] * box[1], 1e-9) : strip ? placedArea / (result.sheetW * length!) : result.utilization,
   }
 }
 
 /** The part turned by a pseudo-random angle that depends only on the seed and its id. */
 function skewed(part: NestPart, seed: number): NestPart {
   // Small integer hash -> an angle between 5 and 85 degrees, clear of the axes.
-  let h = (seed * 2654435761 + part.id * 40503) >>> 0
-  h = ((h ^ (h >>> 15)) * 2246822519) >>> 0
-  const angle = ((5 + ((h >>> 8) % 8000) / 100) * Math.PI) / 180
-  const c = Math.cos(angle)
-  const s = Math.sin(angle)
-  const turn = (pts: Pt[]): Pt[] => pts.map((p) => ({ x: p.x * c - p.y * s, y: p.x * s + p.y * c }))
+  let hash = (seed * 2654435761 + part.id * 40503) >>> 0
+  hash = ((hash ^ (hash >>> 15)) * 2246822519) >>> 0
+  const angle = ((5 + ((hash >>> 8) % 8000) / 100) * Math.PI) / 180
+  const cos = Math.cos(angle)
+  const sin = Math.sin(angle)
+  const turn = (pts: Pt[]): Pt[] => pts.map((p) => ({ x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos }))
   const rings = part.rings.map(turn)
   const opens = part.opens.map(turn)
   const all = [...rings, ...opens].flat()

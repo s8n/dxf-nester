@@ -38,18 +38,18 @@ function rectPart(id: number, w: number, h: number, count = 1): NestPart {
 }
 
 /** Axis-aligned bbox of a placed rectangle part. */
-function placedBBox(part: NestPart, pl: Placement): { minX: number; minY: number; maxX: number; maxY: number } {
-  const cos = Math.cos(pl.theta)
-  const sin = Math.sin(pl.theta)
+function placedBBox(part: NestPart, placement: Placement): { minX: number; minY: number; maxX: number; maxY: number } {
+  const cos = Math.cos(placement.theta)
+  const sin = Math.sin(placement.theta)
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
   let maxY = -Infinity
   for (const ring of part.rings) {
     for (const p of ring) {
-      const x0 = pl.mirror ? -p.x : p.x
-      const x = x0 * cos - p.y * sin + pl.tx
-      const y = x0 * sin + p.y * cos + pl.ty
+      const mirroredX = placement.mirror ? -p.x : p.x
+      const x = mirroredX * cos - p.y * sin + placement.tx
+      const y = mirroredX * sin + p.y * cos + placement.ty
       minX = Math.min(minX, x)
       minY = Math.min(minY, y)
       maxX = Math.max(maxX, x)
@@ -72,16 +72,16 @@ const baseOpts = {
 describe('nest', () => {
   it('places all instances without overlap and respects spacing', () => {
     const parts = [rectPart(1, 20, 10, 4), rectPart(2, 15, 15, 2)]
-    const res = nest(parts, { ...baseOpts, sheetWidth: 50 })
-    expect(res.failures).toHaveLength(0)
-    expect(res.placements).toHaveLength(6)
+    const result = nest(parts, { ...baseOpts, sheetWidth: 50 })
+    expect(result.failures).toHaveLength(0)
+    expect(result.placements).toHaveLength(6)
     const byId = new Map(parts.map((p) => [p.id, p]))
-    const boxes = res.placements.map((pl) => placedBBox(byId.get(pl.partId)!, pl))
+    const boxes = result.placements.map((placement) => placedBBox(byId.get(placement.partId)!, placement))
     // Every part inside the sheet.
-    for (const b of boxes) {
-      expect(b.minX).toBeGreaterThanOrEqual(-0.6)
-      expect(b.maxX).toBeLessThanOrEqual(50.6)
-      expect(b.minY).toBeGreaterThanOrEqual(-0.6)
+    for (const box of boxes) {
+      expect(box.minX).toBeGreaterThanOrEqual(-0.6)
+      expect(box.maxX).toBeLessThanOrEqual(50.6)
+      expect(box.minY).toBeGreaterThanOrEqual(-0.6)
     }
     // Pairwise: rectangles must be separated by at least gap minus raster slack.
     const slack = 2 * 0.5 + 1e-6 // 2 pixels of resolution
@@ -98,9 +98,9 @@ describe('nest', () => {
 
   it('gap 0 allows touching but not overlapping', () => {
     const parts = [rectPart(1, 10, 10, 4)]
-    const res = nest(parts, { ...baseOpts, gap: 0, sheetWidth: 21, resolution: 0.25 })
-    expect(res.placements).toHaveLength(4)
-    const boxes = res.placements.map((pl) => placedBBox(parts[0], pl))
+    const result = nest(parts, { ...baseOpts, gap: 0, sheetWidth: 21, resolution: 0.25 })
+    expect(result.placements).toHaveLength(4)
+    const boxes = result.placements.map((placement) => placedBBox(parts[0], placement))
     for (let i = 0; i < boxes.length; i++) {
       for (let j = i + 1; j < boxes.length; j++) {
         const a = boxes[i]
@@ -115,11 +115,11 @@ describe('nest', () => {
 
   it('rotates long parts to fit a narrow sheet', () => {
     const parts = [rectPart(1, 40, 5)]
-    const res = nest(parts, { ...baseOpts, sheetWidth: 12 })
-    expect(res.failures).toHaveLength(0)
-    expect(res.placements).toHaveLength(1)
-    const b = placedBBox(parts[0], res.placements[0])
-    expect(b.maxX - b.minX).toBeLessThan(12.1)
+    const result = nest(parts, { ...baseOpts, sheetWidth: 12 })
+    expect(result.failures).toHaveLength(0)
+    expect(result.placements).toHaveLength(1)
+    const box = placedBBox(parts[0], result.placements[0])
+    expect(box.maxX - box.minX).toBeLessThan(12.1)
   })
 
   it('small part nests inside a big part hole', () => {
@@ -147,17 +147,17 @@ describe('nest', () => {
       count: 1,
     }
     const small = rectPart(2, 20, 20)
-    const res = nest([ring, small], { ...baseOpts, resolution: 0.25, sheetWidth: 41 })
-    expect(res.placements).toHaveLength(2)
-    const smallPl = res.placements.find((p) => p.partId === 2)!
-    const b = placedBBox(small, smallPl)
+    const result = nest([ring, small], { ...baseOpts, resolution: 0.25, sheetWidth: 41 })
+    expect(result.placements).toHaveLength(2)
+    const smallPlacement = result.placements.find((p) => p.partId === 2)!
+    const smallBox = placedBBox(small, smallPlacement)
     // Inside the hole region of the ring placed at origin.
-    const ringPl = res.placements.find((p) => p.partId === 1)!
-    const rb = placedBBox(ring, ringPl)
-    expect(b.minX).toBeGreaterThan(rb.minX + 4)
-    expect(b.maxX).toBeLessThan(rb.maxX - 4)
-    expect(b.minY).toBeGreaterThan(rb.minY + 4)
-    expect(b.maxY).toBeLessThan(rb.maxY - 4)
+    const ringPlacement = result.placements.find((p) => p.partId === 1)!
+    const ringBox = placedBBox(ring, ringPlacement)
+    expect(smallBox.minX).toBeGreaterThan(ringBox.minX + 4)
+    expect(smallBox.maxX).toBeLessThan(ringBox.maxX - 4)
+    expect(smallBox.minY).toBeGreaterThan(ringBox.minY + 4)
+    expect(smallBox.maxY).toBeLessThan(ringBox.maxY - 4)
   })
 
   it('nests parts inside the pocket of a C-shaped part', () => {
@@ -185,34 +185,34 @@ describe('nest', () => {
       count: 1,
     }
     const bar = rectPart(2, 36, 80, 2)
-    const res = nest([channel, bar], { ...baseOpts, resolution: 0.25, sheetWidth: 120 })
-    expect(res.failures).toHaveLength(0)
-    expect(res.placements).toHaveLength(3)
+    const result = nest([channel, bar], { ...baseOpts, resolution: 0.25, sheetWidth: 120 })
+    expect(result.failures).toHaveLength(0)
+    expect(result.placements).toHaveLength(3)
     // Bars stand inside the pocket -> the whole nest stays below y=100. Without
     // in-part nesting the channel has to sit above the bars (y >= 136).
-    expect(res.sheets[0].usedH).toBeLessThan(100)
-    const chPl = res.placements.find((p) => p.partId === 1)!
-    const chBox = placedBBox(channel, chPl)
-    for (const pl of res.placements.filter((p) => p.partId === 2)) {
-      const b = placedBBox(bar, pl)
+    expect(result.sheets[0].usedH).toBeLessThan(100)
+    const channelPlacement = result.placements.find((p) => p.partId === 1)!
+    const channelBox = placedBBox(channel, channelPlacement)
+    for (const placement of result.placements.filter((p) => p.partId === 2)) {
+      const barBox = placedBBox(bar, placement)
       // Each bar overlaps the channel's bbox substantially: it is inside the pocket.
-      const ovX = Math.min(b.maxX, chBox.maxX) - Math.max(b.minX, chBox.minX)
-      const ovY = Math.min(b.maxY, chBox.maxY) - Math.max(b.minY, chBox.minY)
-      expect(ovX).toBeGreaterThan(30)
-      expect(ovY).toBeGreaterThan(30)
+      const overlapX = Math.min(barBox.maxX, channelBox.maxX) - Math.max(barBox.minX, channelBox.minX)
+      const overlapY = Math.min(barBox.maxY, channelBox.maxY) - Math.max(barBox.minY, channelBox.minY)
+      expect(overlapX).toBeGreaterThan(30)
+      expect(overlapY).toBeGreaterThan(30)
     }
   })
 
   it('splits across multiple sheets when a workpiece size is set', () => {
     const parts = [rectPart(1, 30, 30, 5)]
-    const res = nest(parts, { ...baseOpts, sheetWidth: 40, sheetHeight: 40, gap: 2 })
-    expect(res.failures).toHaveLength(0)
-    expect(res.placements).toHaveLength(5)
-    expect(res.sheets.length).toBe(5) // only one 30x30 fits a 40x40 sheet
-    for (const pl of res.placements) {
-      const b = placedBBox(parts[0], pl)
-      expect(b.maxX).toBeLessThanOrEqual(40.6)
-      expect(b.maxY).toBeLessThanOrEqual(40.6)
+    const result = nest(parts, { ...baseOpts, sheetWidth: 40, sheetHeight: 40, gap: 2 })
+    expect(result.failures).toHaveLength(0)
+    expect(result.placements).toHaveLength(5)
+    expect(result.sheets.length).toBe(5) // only one 30x30 fits a 40x40 sheet
+    for (const placement of result.placements) {
+      const box = placedBBox(parts[0], placement)
+      expect(box.maxX).toBeLessThanOrEqual(40.6)
+      expect(box.maxY).toBeLessThanOrEqual(40.6)
     }
   })
 
@@ -223,12 +223,12 @@ describe('nest', () => {
     // ~100x70 per sheet, so the balanced pass must win the used-area tiebreak
     // at equal sheet count.
     const parts = [rectPart(1, 70, 70, 2), rectPart(2, 30, 30, 4)]
-    const res = nest(parts, { ...baseOpts, gap: 0, resolution: 0.25, sheetWidth: 102, sheetHeight: 102 })
-    expect(res.failures).toHaveLength(0)
-    expect(res.placements).toHaveLength(6)
-    expect(res.sheets.length).toBe(2)
-    for (const si of [0, 1]) {
-      const onSheet = res.placements.filter((p) => p.sheet === si)
+    const result = nest(parts, { ...baseOpts, gap: 0, resolution: 0.25, sheetWidth: 102, sheetHeight: 102 })
+    expect(result.failures).toHaveLength(0)
+    expect(result.placements).toHaveLength(6)
+    expect(result.sheets.length).toBe(2)
+    for (const sheetIndex of [0, 1]) {
+      const onSheet = result.placements.filter((p) => p.sheet === sheetIndex)
       expect(onSheet.filter((p) => p.partId === 1)).toHaveLength(1)
       expect(onSheet.filter((p) => p.partId === 2)).toHaveLength(2)
     }
@@ -279,7 +279,7 @@ describe('nest', () => {
     const planning = createNestContext(parts, opts)!
     let best = planStage1(planning)
       .map((spec) => runPassSpec(planning, spec))
-      .reduce((b, pass) => (betterPass(pass, b) ? pass : b))
+      .reduce((bestSoFar, pass) => (betterPass(pass, bestSoFar) ? pass : bestSoFar))
     for (let round = 0; round < maxBalanceRounds(); round++) {
       const sheets = best.sheets.length
       for (const spec of planBalanced(planning, best)) {
@@ -326,11 +326,11 @@ describe('nest', () => {
     }
     const insert = rectPart(2, 55, 46)
     const opts = { ...baseOpts, gap: 0, resolution: 1, sheetWidth: 102, sheetHeight: 102, rotationStep: 0 }
-    const res = nest([frame, insert], opts)
-    expect(res.sheets).toHaveLength(1)
-    const b = placedBBox(insert, res.placements.find((pl) => pl.partId === 2)!)
-    expect(b.minY).toBeGreaterThanOrEqual(23)
-    expect(b.maxY).toBeLessThanOrEqual(73)
+    const result = nest([frame, insert], opts)
+    expect(result.sheets).toHaveLength(1)
+    const box = placedBBox(insert, result.placements.find((placement) => placement.partId === 2)!)
+    expect(box.minY).toBeGreaterThanOrEqual(23)
+    expect(box.maxY).toBeLessThanOrEqual(73)
   })
 
   // ...and rows between the last coarse row and the height limit were skipped,
@@ -346,35 +346,35 @@ describe('nest', () => {
       count: 1,
     }
     const opts = { ...baseOpts, gap: 0, resolution: 1, sheetWidth: 102, sheetHeight: 100, rotationStep: 0 }
-    const res = nest([lShape, rectPart(2, 50, 40)], opts)
-    expect(res.failures).toHaveLength(0)
-    expect(res.sheets).toHaveLength(1)
+    const result = nest([lShape, rectPart(2, 50, 40)], opts)
+    expect(result.failures).toHaveLength(0)
+    expect(result.sheets).toHaveLength(1)
   })
 
   it('never rounds the pixel gap below the requested gap', () => {
     // At 1 unit/px a 1.4 gap used to round to 1 px; with this part width the
     // real clearance then came out at 1.01.
     const part = rectPart(1, 9.99, 10, 2)
-    const res = nest([part], { ...baseOpts, gap: 1.4, resolution: 1, sheetWidth: 25, rotationStep: 0 })
-    expect(res.placements).toHaveLength(2)
-    const [a, b] = res.placements.map((pl) => placedBBox(part, pl))
-    const sep = Math.max(b.minX - a.maxX, a.minX - b.maxX, b.minY - a.maxY, a.minY - b.maxY)
-    expect(sep).toBeGreaterThanOrEqual(1.4)
+    const result = nest([part], { ...baseOpts, gap: 1.4, resolution: 1, sheetWidth: 25, rotationStep: 0 })
+    expect(result.placements).toHaveLength(2)
+    const [a, b] = result.placements.map((placement) => placedBBox(part, placement))
+    const separation = Math.max(b.minX - a.maxX, a.minX - b.maxX, b.minY - a.maxY, a.minY - b.maxY)
+    expect(separation).toBeGreaterThanOrEqual(1.4)
   })
 
   it('reports parts too big for the workpiece', () => {
     const parts = [rectPart(1, 100, 100)]
-    const res = nest(parts, { ...baseOpts, sheetWidth: 50, sheetHeight: 50 })
-    expect(res.failures).toEqual([1])
-    expect(res.placements).toHaveLength(0)
+    const result = nest(parts, { ...baseOpts, sheetWidth: 50, sheetHeight: 50 })
+    expect(result.failures).toEqual([1])
+    expect(result.placements).toHaveLength(0)
   })
 
   it('respects the margin', () => {
     const parts = [rectPart(1, 10, 10)]
-    const res = nest(parts, { ...baseOpts, sheetWidth: 30, margin: 5 })
-    const b = placedBBox(parts[0], res.placements[0])
-    expect(b.minX).toBeGreaterThanOrEqual(5 - 0.6)
-    expect(b.minY).toBeGreaterThanOrEqual(5 - 0.6)
+    const result = nest(parts, { ...baseOpts, sheetWidth: 30, margin: 5 })
+    const box = placedBBox(parts[0], result.placements[0])
+    expect(box.minX).toBeGreaterThanOrEqual(5 - 0.6)
+    expect(box.minY).toBeGreaterThanOrEqual(5 - 0.6)
   })
 
   it('compacts zero-gap nests so neighbours touch exactly', () => {
@@ -386,17 +386,17 @@ describe('nest', () => {
     const rawXs = [...new Set(gridPass(ctx, spec).map((p) => p.tx))].sort((a, b) => a - b)
     expect(rawXs[1] - rawXs[0]).toBeGreaterThan(37.3 + 0.1) // the grid gap being fixed
 
-    const res = finalizeNest(ctx, runPassSpec(ctx, spec))
-    const boxes = res.placements.map((pl) => placedBBox(parts[0], pl))
+    const result = finalizeNest(ctx, runPassSpec(ctx, spec))
+    const boxes = result.placements.map((placement) => placedBBox(parts[0], placement))
     // A 4 x 3 block: every part sits exactly on a multiple of its own size.
-    for (const b of boxes) {
-      expect(b.minX / 37.3).toBeCloseTo(Math.round(b.minX / 37.3), 9)
-      expect(b.minY / 21.7).toBeCloseTo(Math.round(b.minY / 21.7), 9)
+    for (const box of boxes) {
+      expect(box.minX / 37.3).toBeCloseTo(Math.round(box.minX / 37.3), 9)
+      expect(box.minY / 21.7).toBeCloseTo(Math.round(box.minY / 21.7), 9)
     }
-    expect(new Set(boxes.map((b) => `${Math.round(b.minX / 37.3)},${Math.round(b.minY / 21.7)}`)).size).toBe(12)
-    expect(res.sheets[0].usedW).toBeCloseTo(4 * 37.3, 9)
-    expect(res.sheets[0].usedH).toBeCloseTo(3 * 21.7, 9)
-    expect(res.utilization).toBeCloseTo((12 * 37.3 * 21.7) / (160 * 3 * 21.7), 9)
+    expect(new Set(boxes.map((box) => `${Math.round(box.minX / 37.3)},${Math.round(box.minY / 21.7)}`)).size).toBe(12)
+    expect(result.sheets[0].usedW).toBeCloseTo(4 * 37.3, 9)
+    expect(result.sheets[0].usedH).toBeCloseTo(3 * 21.7, 9)
+    expect(result.utilization).toBeCloseTo((12 * 37.3 * 21.7) / (160 * 3 * 21.7), 9)
   })
 
   it('compaction keeps the margin, slides along walls and seats parts in holes', () => {
@@ -415,8 +415,8 @@ describe('nest', () => {
       count: 1,
     }
     const parts = [frame, rectPart(2, 30.3, 20.3, 1), rectPart(3, 40.3, 60.3, 1)]
-    const res = nest(parts, { ...baseOpts, gap: 0, margin: 5, resolution: 0.5, sheetWidth: 135, rotationStep: 0 })
-    const box = (id: number) => placedBBox(parts[id - 1], res.placements.find((p) => p.partId === id)!)
+    const result = nest(parts, { ...baseOpts, gap: 0, margin: 5, resolution: 0.5, sheetWidth: 135, rotationStep: 0 })
+    const box = (id: number) => placedBBox(parts[id - 1], result.placements.find((p) => p.partId === id)!)
     expect(box(1).minX).toBeCloseTo(5, 9)
     expect(box(1).minY).toBeCloseTo(5, 9)
     // The block sits in the window's bottom-left corner, touching both walls.
@@ -462,16 +462,16 @@ describe('nest', () => {
     const rawXs = [...new Set(gridPass(ctx, spec).map((p) => p.tx))].sort((a, b) => a - b)
     expect(rawXs[1] - rawXs[0]).toBeGreaterThan(37.3 + 1.3 + 0.1) // grid slack on top of the gap
 
-    const res = finalizeNest(ctx, runPassSpec(ctx, spec))
-    const boxes = res.placements.map((pl) => placedBBox(parts[0], pl))
+    const result = finalizeNest(ctx, runPassSpec(ctx, spec))
+    const boxes = result.placements.map((placement) => placedBBox(parts[0], placement))
     // A 4 x 3 block on an exact (size + gap) pitch.
-    for (const b of boxes) {
-      expect(b.minX / 38.6).toBeCloseTo(Math.round(b.minX / 38.6), 6)
-      expect(b.minY / 23).toBeCloseTo(Math.round(b.minY / 23), 6)
+    for (const box of boxes) {
+      expect(box.minX / 38.6).toBeCloseTo(Math.round(box.minX / 38.6), 6)
+      expect(box.minY / 23).toBeCloseTo(Math.round(box.minY / 23), 6)
     }
-    expect(new Set(boxes.map((b) => `${Math.round(b.minX / 38.6)},${Math.round(b.minY / 23)}`)).size).toBe(12)
-    expect(res.sheets[0].usedW).toBeCloseTo(4 * 37.3 + 3 * 1.3, 6)
-    expect(res.sheets[0].usedH).toBeCloseTo(3 * 21.7 + 2 * 1.3, 6)
+    expect(new Set(boxes.map((box) => `${Math.round(box.minX / 38.6)},${Math.round(box.minY / 23)}`)).size).toBe(12)
+    expect(result.sheets[0].usedW).toBeCloseTo(4 * 37.3 + 3 * 1.3, 6)
+    expect(result.sheets[0].usedH).toBeCloseTo(3 * 21.7 + 2 * 1.3, 6)
   })
 
   it('keeps the gap around corners, measured as true distance', () => {
@@ -502,18 +502,18 @@ describe('nest', () => {
     const tile = (w: number, h: number, count: number, gap: number, sheetW = 1200, sheetH = 600) =>
       nest([rectPart(1, w, h, count)], { ...baseOpts, gap, resolution: null, sheetWidth: sheetW, sheetHeight: sheetH, rotationStep: 0 })
     // Four 300-wide parts across 1200, six rows of 100 in 600: one full sheet.
-    let res = tile(300, 100, 24, 0)
-    expect(res.sheets).toHaveLength(1)
-    expect(res.placements).toHaveLength(24)
-    expect(res.utilization).toBeCloseTo(1, 9)
+    let result = tile(300, 100, 24, 0)
+    expect(result.sheets).toHaveLength(1)
+    expect(result.placements).toHaveLength(24)
+    expect(result.utilization).toBeCloseTo(1, 9)
     // With a 5 gap, 4 x 295 + 3 x 5 = 1200 still fits four across.
-    res = tile(295, 100, 8, 5)
-    expect(res.placements.filter((pl) => pl.ty === 0)).toHaveLength(4)
+    result = tile(295, 100, 8, 5)
+    expect(result.placements.filter((placement) => placement.ty === 0)).toHaveLength(4)
     // A part the size of the sheet fits it, also when the sheet is not a whole number of pixels high.
     for (const sheetH of [600, 650.3]) {
-      res = tile(1200, sheetH, 1, 0, 1200, sheetH)
-      expect(res.failures).toHaveLength(0)
-      expect(res.placements[0]).toMatchObject({ tx: 0, ty: 0 })
+      result = tile(1200, sheetH, 1, 0, 1200, sheetH)
+      expect(result.failures).toHaveLength(0)
+      expect(result.placements[0]).toMatchObject({ tx: 0, ty: 0 })
     }
     // ...but not one that is larger by a hair.
     expect(tile(1200.01, 100, 1, 0).failures).toHaveLength(1)
@@ -524,20 +524,20 @@ describe('nest', () => {
     const parts = [rectPart(1, 300, 100, 3)]
     const ctx = createNestContext(parts, { ...baseOpts, gap: 0, resolution: 0.001, sheetWidth: 1200, sheetHeight: 2400 })!
     expect(ctx.res).toBeCloseTo(2400 / 8000, 12)
-    const res = nest(parts, { ...baseOpts, gap: 0, resolution: 0.001, sheetWidth: 1200, sheetHeight: 2400 })
-    expect(res.placements).toHaveLength(3)
-    expect(res.resolution).toBeCloseTo(0.3, 12)
+    const result = nest(parts, { ...baseOpts, gap: 0, resolution: 0.001, sheetWidth: 1200, sheetHeight: 2400 })
+    expect(result.placements).toHaveLength(3)
+    expect(result.resolution).toBeCloseTo(0.3, 12)
     // A sensible request is left alone.
     expect(createNestContext(parts, { ...baseOpts, resolution: 0.5, sheetWidth: 1200, sheetHeight: 600 })!.res).toBe(0.5)
   })
 
   it('survives a part with a NaN coordinate', () => {
     const bad: NestPart = { id: 2, rings: [[{ x: 0, y: 0 }, { x: NaN, y: 0 }, { x: 10, y: 10 }]], opens: [], width: 10, height: 10, area: 50, count: 1 }
-    const res = nest([rectPart(1, 20, 10, 2), bad], { ...baseOpts, sheetWidth: 100 })
-    expect(res.placements.filter((p) => p.partId === 1)).toHaveLength(2)
+    const result = nest([rectPart(1, 20, 10, 2), bad], { ...baseOpts, sheetWidth: 100 })
+    expect(result.placements.filter((p) => p.partId === 1)).toHaveLength(2)
     // The broken part is left out and reported.
-    expect(res.placements).toHaveLength(2)
-    expect(res.failures).toEqual([2])
+    expect(result.placements).toHaveLength(2)
+    expect(result.failures).toEqual([2])
   })
 
   it('scans each distinct orientation of a symmetric part only once', () => {
@@ -561,9 +561,9 @@ describe('nest', () => {
     // Every rectangle is still placed, in the first orientation of its kind.
     const rects = pass.placements.filter((p) => p.partId === 1)
     expect(rects).toHaveLength(4)
-    for (const p of rects) {
-      expect(p.mirror).toBe(false)
-      expect([0, Math.PI / 2]).toContain(p.theta)
+    for (const rect of rects) {
+      expect(rect.mirror).toBe(false)
+      expect([0, Math.PI / 2]).toContain(rect.theta)
     }
   })
 
@@ -580,17 +580,17 @@ describe('nest', () => {
     ]
     for (const [w, h, gap, sheetWidth, sheetHeight, resolution, perSheet] of cases) {
       const parts = [rectPart(1, w, h, perSheet + 3)]
-      const res = nest(parts, { ...baseOpts, gap, resolution, sheetWidth, sheetHeight, rotationStep: 0 })
+      const result = nest(parts, { ...baseOpts, gap, resolution, sheetWidth, sheetHeight, rotationStep: 0 })
       const label = `${w} x ${h}, gap ${gap}`
-      expect(res.failures, label).toHaveLength(0)
-      expect(res.sheets.map((s) => s.placed), label).toEqual([perSheet, 3])
+      expect(result.failures, label).toHaveLength(0)
+      expect(result.sheets.map((sheet) => sheet.placed), label).toEqual([perSheet, 3])
       // ...and every part is really on its sheet, the gap apart from its neighbours.
-      const boxes = res.placements.filter((pl) => pl.sheet === 0).map((pl) => placedBBox(parts[0], pl))
-      for (const b of boxes) {
-        expect(b.maxX, label).toBeLessThanOrEqual(sheetWidth + 1e-6)
-        expect(b.maxY, label).toBeLessThanOrEqual(sheetHeight + 1e-6)
-        expect(b.minX / (w + gap), label).toBeCloseTo(Math.round(b.minX / (w + gap)), 6)
-        expect(b.minY / (h + gap), label).toBeCloseTo(Math.round(b.minY / (h + gap)), 6)
+      const boxes = result.placements.filter((placement) => placement.sheet === 0).map((placement) => placedBBox(parts[0], placement))
+      for (const box of boxes) {
+        expect(box.maxX, label).toBeLessThanOrEqual(sheetWidth + 1e-6)
+        expect(box.maxY, label).toBeLessThanOrEqual(sheetHeight + 1e-6)
+        expect(box.minX / (w + gap), label).toBeCloseTo(Math.round(box.minX / (w + gap)), 6)
+        expect(box.minY / (h + gap), label).toBeCloseTo(Math.round(box.minY / (h + gap)), 6)
       }
     }
   })
@@ -599,15 +599,15 @@ describe('nest', () => {
     // A 300 x 100 bar drawn at 30 degrees. Its bounding box as drawn is about
     // 310 x 237, and no quarter turn of that fits a 320 x 120 sheet; turned
     // back by 30 degrees it does.
-    const c = Math.cos(Math.PI / 6)
-    const s = Math.sin(Math.PI / 6)
-    const ring = [[0, 0], [300, 0], [300, 100], [0, 100]].map(([x, y]) => ({ x: x * c - y * s + 50, y: x * s + y * c }))
-    const bar: NestPart = { id: 1, rings: [ring], opens: [], width: 300 * c + 100 * s, height: 300 * s + 100 * c, area: 30000, count: 1 }
+    const cos = Math.cos(Math.PI / 6)
+    const sin = Math.sin(Math.PI / 6)
+    const ring = [[0, 0], [300, 0], [300, 100], [0, 100]].map(([x, y]) => ({ x: x * cos - y * sin + 50, y: x * sin + y * cos }))
+    const bar: NestPart = { id: 1, rings: [ring], opens: [], width: 300 * cos + 100 * sin, height: 300 * sin + 100 * cos, area: 30000, count: 1 }
     const opts = { ...baseOpts, gap: 0, resolution: null, sheetWidth: 320, sheetHeight: 120 }
 
-    const res = nest([bar], opts)
-    expect(res.failures).toHaveLength(0)
-    const box = placedBBox(bar, res.placements[0])
+    const result = nest([bar], opts)
+    expect(result.failures).toHaveLength(0)
+    const box = placedBBox(bar, result.placements[0])
     expect(box.maxX - box.minX).toBeCloseTo(300, 6)
     expect(box.maxY - box.minY).toBeCloseTo(100, 6)
 
@@ -640,10 +640,10 @@ describe('nest', () => {
       }
     }
     // Not all the same order, and both kinds of pass are there.
-    expect(new Set(specs.map((s) => s.order.join())).size).toBeGreaterThan(12)
-    expect(specs.some((s) => s.settle)).toBe(true)
-    expect(specs.some((s) => s.assign)).toBe(true)
-    expect(specs.some((s) => !s.assign)).toBe(true)
+    expect(new Set(specs.map((spec) => spec.order.join())).size).toBeGreaterThan(12)
+    expect(specs.some((spec) => spec.settle)).toBe(true)
+    expect(specs.some((spec) => spec.assign)).toBe(true)
+    expect(specs.some((spec) => !spec.assign)).toBe(true)
     // Spec k is the same however the range is cut up.
     expect(planImprove(ctx, best, 10, 5)).toEqual(specs.slice(10, 15))
   })
@@ -677,13 +677,13 @@ describe('nest', () => {
     ]
     const frame: NestPart = { id: 1, rings, opens: [], width: 200, height: 120, area: 200 * 120 - 160 * 80, count: 1 }
     const opts = { ...baseOpts, gap: 2, resolution: 0.5, sheetWidth: 300, sheetHeight: 150, rotationStep: 0 }
-    const res = nest([frame, rectPart(2, 30, 30, 4)], opts)
-    expect(res.failures).toHaveLength(0)
-    expect(res.sheets).toHaveLength(1)
-    expect(res.sheets[0].usedW).toBeLessThanOrEqual(200.5)
-    expect(res.sheets[0].usedH).toBeLessThanOrEqual(120.5)
+    const result = nest([frame, rectPart(2, 30, 30, 4)], opts)
+    expect(result.failures).toHaveLength(0)
+    expect(result.sheets).toHaveLength(1)
+    expect(result.sheets[0].usedW).toBeLessThanOrEqual(200.5)
+    expect(result.sheets[0].usedH).toBeLessThanOrEqual(120.5)
     // What is left is the strip right of the frame, in one piece.
-    const strip = res.leftover.pieces.reduce((p, q) => (q.w * q.h > p.w * p.h ? q : p))
+    const strip = result.leftover.pieces.reduce((largest, piece) => (piece.w * piece.h > largest.w * largest.h ? piece : largest))
     expect(strip.w).toBeGreaterThanOrEqual(97)
     expect(strip.h).toBeGreaterThanOrEqual(149)
   })
@@ -703,7 +703,7 @@ describe('nest', () => {
       { partId: 2, sheet: 0, theta: 0, mirror: false, tx: 244, ty: 60 },
     ]
     const sheets = [{ usedW: 256, usedH: 120, placed: 2 }]
-    const scoreOf = (pls: Placement[]): number => layoutLeftover(ctx, pls, sheets).score
+    const scoreOf = (layout: Placement[]): number => layoutLeftover(ctx, layout, sheets).score
     const pass: PassResult = {
       placements,
       sheets,

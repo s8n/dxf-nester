@@ -28,7 +28,7 @@ describe('fancase fixture', () => {
       area: p.area,
       count: p.count,
     }))
-    const res = nest(nestParts, {
+    const result = nest(nestParts, {
       gap: 2,
       margin: 0,
       resolution: null,
@@ -38,15 +38,15 @@ describe('fancase fixture', () => {
       mirror: false,
     })
 
-    expect(res.failures).toHaveLength(0)
-    expect(res.placements).toHaveLength(8)
-    expect(res.sheets).toHaveLength(2)
+    expect(result.failures).toHaveLength(0)
+    expect(result.placements).toHaveLength(8)
+    expect(result.sheets).toHaveLength(2)
 
     // Each sheet pairs two half-frames (the wide, mostly-empty parts) with two
     // panels nested inside them.
     const byId = new Map(nestParts.map((p) => [p.id, p]))
-    for (let si = 0; si < res.sheets.length; si++) {
-      const onSheet = res.placements.filter((pl) => pl.sheet === si).map((pl) => byId.get(pl.partId)!)
+    for (let sheetIndex = 0; sheetIndex < result.sheets.length; sheetIndex++) {
+      const onSheet = result.placements.filter((placement) => placement.sheet === sheetIndex).map((placement) => byId.get(placement.partId)!)
       const frames = onSheet.filter((p) => p.width > p.height)
       const panels = onSheet.filter((p) => p.width < p.height)
       expect(frames).toHaveLength(2)

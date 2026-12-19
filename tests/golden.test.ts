@@ -32,21 +32,21 @@ function partsOf(dxf: string, count: number): NestPart[] {
 
 /** FNV-1a over a string, as 8 hex digits. */
 function hash(text: string): string {
-  let h = 0x811c9dc5
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193)
-  return (h >>> 0).toString(16).padStart(8, '0')
+  let state = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) state = Math.imul(state ^ text.charCodeAt(i), 0x01000193)
+  return (state >>> 0).toString(16).padStart(8, '0')
 }
 
 /** What is recorded of a nest: the figures a person can read, and a hash of every placement to the last digit. */
-function record(res: NestResult): Record<string, unknown> {
+function record(result: NestResult): Record<string, unknown> {
   return {
-    placed: res.placements.length,
-    sheets: res.sheets.map((s) => `${s.usedW} x ${s.usedH}, ${s.placed} parts`),
-    failures: res.failures,
-    utilization: res.utilization,
-    leftoverScore: res.leftover.score,
-    sharedCut: res.sharedCut,
-    placements: hash(JSON.stringify(res.placements.map((p) => [p.partId, p.sheet, p.theta, p.mirror, p.tx, p.ty]))),
+    placed: result.placements.length,
+    sheets: result.sheets.map((sheet) => `${sheet.usedW} x ${sheet.usedH}, ${sheet.placed} parts`),
+    failures: result.failures,
+    utilization: result.utilization,
+    leftoverScore: result.leftover.score,
+    sharedCut: result.sharedCut,
+    placements: hash(JSON.stringify(result.placements.map((placement) => [placement.partId, placement.sheet, placement.theta, placement.mirror, placement.tx, placement.ty]))),
   }
 }
 

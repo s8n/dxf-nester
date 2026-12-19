@@ -13,7 +13,7 @@ import type { Pt } from '../src/geom'
 // another, past the margin, or up/right.
 
 let seed = 1
-const rnd = (): number => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296
+const random = (): number => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296
 
 function part(id: number, rings: Pt[][], opens: Pt[][], count: number): NestPart {
   const all = [...rings, ...opens].flat()
@@ -23,7 +23,7 @@ function part(id: number, rings: Pt[][], opens: Pt[][], count: number): NestPart
     p.x -= minX
     p.y -= minY
   }
-  const area = rings.reduce((s, r, i) => s + (i === 0 ? 1 : -1) * Math.abs(polygonArea(r)), 0)
+  const area = rings.reduce((sum, ring, i) => sum + (i === 0 ? 1 : -1) * Math.abs(polygonArea(ring)), 0)
   return {
     id,
     rings,
@@ -35,27 +35,27 @@ function part(id: number, rings: Pt[][], opens: Pt[][], count: number): NestPart
   }
 }
 
-const rect = (w: number, h: number, o = 0): Pt[] => [
-  { x: o, y: o },
-  { x: w + o, y: o },
-  { x: w + o, y: h + o },
-  { x: o, y: h + o },
+const rect = (w: number, h: number, offset = 0): Pt[] => [
+  { x: offset, y: offset },
+  { x: w + offset, y: offset },
+  { x: w + offset, y: h + offset },
+  { x: offset, y: h + offset },
 ]
 
 function randomParts(): NestPart[] {
   const parts: NestPart[] = []
-  const n = 3 + Math.floor(rnd() * 5)
+  const n = 3 + Math.floor(random() * 5)
   for (let i = 0; i < n; i++) {
-    const kind = Math.floor(rnd() * 7)
-    const stretch = rnd() < 0.5 ? 1 : 1 + rnd() * 0.3 // half the parts miss the pixel grid
-    const w = (10 + Math.floor(rnd() * 80)) * stretch
-    const h = (10 + Math.floor(rnd() * 60)) * stretch
-    const count = 1 + Math.floor(rnd() * 6)
+    const kind = Math.floor(random() * 7)
+    const stretch = random() < 0.5 ? 1 : 1 + random() * 0.3 // half the parts miss the pixel grid
+    const w = (10 + Math.floor(random() * 80)) * stretch
+    const h = (10 + Math.floor(random() * 60)) * stretch
+    const count = 1 + Math.floor(random() * 6)
     if (kind === 0) parts.push(part(i, [rect(w, h)], [], count))
-    else if (kind === 1) parts.push(part(i, [[{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w * rnd(), y: h }]], [], count))
+    else if (kind === 1) parts.push(part(i, [[{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w * random(), y: h }]], [], count))
     else if (kind === 2) {
-      const l = [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h / 3 }, { x: w / 3, y: h / 3 }, { x: w / 3, y: h }, { x: 0, y: h }]
-      parts.push(part(i, [l], [], count))
+      const lShape = [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h / 3 }, { x: w / 3, y: h / 3 }, { x: w / 3, y: h }, { x: 0, y: h }]
+      parts.push(part(i, [lShape], [], count))
     } else if (kind === 3) {
       const round = Array.from({ length: 48 }, (_, k) => ({
         x: (w / 2) * Math.cos((k / 48) * 2 * Math.PI),
@@ -69,51 +69,51 @@ function randomParts(): NestPart[] {
   return parts
 }
 
-type Seg = [Pt, Pt]
+type Segment = [Pt, Pt]
 interface Placed {
   rings: Pt[][]
   pts: Pt[]
-  segs: Seg[]
+  segments: Segment[]
 }
 
-function placed(p: NestPart, pl: Placement): Placed {
-  const c = Math.cos(pl.theta)
-  const s = Math.sin(pl.theta)
-  const f = (q: Pt): Pt => {
-    const x = pl.mirror ? -q.x : q.x
-    return { x: x * c - q.y * s + pl.tx, y: x * s + q.y * c + pl.ty }
+function placed(part: NestPart, placement: Placement): Placed {
+  const cos = Math.cos(placement.theta)
+  const sin = Math.sin(placement.theta)
+  const transform = (point: Pt): Pt => {
+    const x = placement.mirror ? -point.x : point.x
+    return { x: x * cos - point.y * sin + placement.tx, y: x * sin + point.y * cos + placement.ty }
   }
-  const rings = p.rings.map((r) => r.map(f))
-  const opens = p.opens.map((r) => r.map(f))
-  const segs: Seg[] = []
-  for (const r of rings) r.forEach((a, i) => segs.push([a, r[(i + 1) % r.length]]))
-  for (const o of opens) for (let i = 0; i + 1 < o.length; i++) segs.push([o[i], o[i + 1]])
-  return { rings, pts: [...rings, ...opens].flat(), segs }
+  const rings = part.rings.map((ring) => ring.map(transform))
+  const opens = part.opens.map((open) => open.map(transform))
+  const segments: Segment[] = []
+  for (const ring of rings) ring.forEach((point, i) => segments.push([point, ring[(i + 1) % ring.length]]))
+  for (const open of opens) for (let i = 0; i + 1 < open.length; i++) segments.push([open[i], open[i + 1]])
+  return { rings, pts: [...rings, ...opens].flat(), segments }
 }
 
 const TOL = 1e-6
 
 /** Bounding boxes clearly separated: the pair can neither overlap nor touch. */
 function apart(a: Placed, b: Placed): boolean {
-  const box = (s: Placed) => {
-    const xs = s.pts.map((p) => p.x)
-    const ys = s.pts.map((p) => p.y)
+  const box = (shape: Placed) => {
+    const xs = shape.pts.map((p) => p.x)
+    const ys = shape.pts.map((p) => p.y)
     return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]
   }
-  const p = box(a)
-  const q = box(b)
-  return p[0] > q[2] + TOL || q[0] > p[2] + TOL || p[1] > q[3] + TOL || q[1] > p[3] + TOL
+  const boxA = box(a)
+  const boxB = box(b)
+  return boxA[0] > boxB[2] + TOL || boxB[0] > boxA[2] + TOL || boxA[1] > boxB[3] + TOL || boxB[1] > boxA[3] + TOL
 }
 
-function crosses([a, b]: Seg, [c, d]: Seg): boolean {
+function crosses([a, b]: Segment, [c, d]: Segment): boolean {
   const side = (p: Pt, q: Pt, r: Pt) => ((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)) / (Math.hypot(q.x - p.x, q.y - p.y) || 1)
   const opposite = (u: number, v: number) => (u > TOL && v < -TOL) || (u < -TOL && v > TOL)
   return opposite(side(a, b, c), side(a, b, d)) && opposite(side(c, d, a), side(c, d, b))
 }
 
-function distance(p: Pt, segs: Seg[]): number {
+function distance(p: Pt, segments: Segment[]): number {
   let best = Infinity
-  for (const [a, b] of segs) {
+  for (const [a, b] of segments) {
     const dx = b.x - a.x
     const dy = b.y - a.y
     const len2 = dx * dx + dy * dy
@@ -125,9 +125,9 @@ function distance(p: Pt, segs: Seg[]): number {
 
 function inMaterial(p: Pt, rings: Pt[][]): boolean {
   let inside = false
-  for (const r of rings) {
-    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-      if (r[i].y > p.y !== r[j].y > p.y && p.x < ((r[j].x - r[i].x) * (p.y - r[i].y)) / (r[j].y - r[i].y) + r[i].x) inside = !inside
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      if (ring[i].y > p.y !== ring[j].y > p.y && p.x < ((ring[j].x - ring[i].x) * (p.y - ring[i].y)) / (ring[j].y - ring[i].y) + ring[i].x) inside = !inside
     }
   }
   return inside
@@ -136,7 +136,7 @@ function inMaterial(p: Pt, rings: Pt[][]): boolean {
 /** Pairs of parts that overlap (outlines cross, or a vertex sits inside the other's material) and pairs that touch. */
 function audit(parts: NestPart[], placements: Placement[]): { overlaps: number; touching: number } {
   const byId = new Map(parts.map((p) => [p.id, p]))
-  const shapes = placements.map((pl) => placed(byId.get(pl.partId)!, pl))
+  const shapes = placements.map((placement) => placed(byId.get(placement.partId)!, placement))
   let overlaps = 0
   let touching = 0
   for (let i = 0; i < shapes.length; i++) {
@@ -145,12 +145,12 @@ function audit(parts: NestPart[], placements: Placement[]): { overlaps: number; 
       const a = shapes[i]
       const b = shapes[j]
       if (apart(a, b)) continue
-      let overlap = a.segs.some((s) => b.segs.some((t) => crosses(s, t)))
+      let overlap = a.segments.some((edge) => b.segments.some((other) => crosses(edge, other)))
       let touch = false
       for (const [from, to] of [[a, b], [b, a]]) {
         for (const p of from.pts) {
-          const d = distance(p, to.segs)
-          if (d < TOL) touch = true
+          const separation = distance(p, to.segments)
+          if (separation < TOL) touch = true
           else if (inMaterial(p, to.rings)) overlap = true
         }
       }
@@ -164,10 +164,10 @@ function audit(parts: NestPart[], placements: Placement[]): { overlaps: number; 
 /** Smallest distance between any two parts on the same sheet, and how many pairs sit within `near` of `gap`. */
 function clearance(parts: NestPart[], placements: Placement[], gap: number, near: number): { min: number; atGap: number } {
   const byId = new Map(parts.map((p) => [p.id, p]))
-  const shapes = placements.map((pl) => placed(byId.get(pl.partId)!, pl))
-  const boxes = shapes.map((s) => {
-    const xs = s.pts.map((p) => p.x)
-    const ys = s.pts.map((p) => p.y)
+  const shapes = placements.map((placement) => placed(byId.get(placement.partId)!, placement))
+  const boxes = shapes.map((shape) => {
+    const xs = shape.pts.map((p) => p.x)
+    const ys = shape.pts.map((p) => p.y)
     return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]
   })
   let min = Infinity
@@ -175,16 +175,16 @@ function clearance(parts: NestPart[], placements: Placement[], gap: number, near
   for (let i = 0; i < shapes.length; i++) {
     for (let j = i + 1; j < shapes.length; j++) {
       if (placements[i].sheet !== placements[j].sheet) continue
-      const p = boxes[i]
-      const q = boxes[j]
+      const boxA = boxes[i]
+      const boxB = boxes[j]
       const reach = gap + 1
-      if (p[0] > q[2] + reach || q[0] > p[2] + reach || p[1] > q[3] + reach || q[1] > p[3] + reach) continue
+      if (boxA[0] > boxB[2] + reach || boxB[0] > boxA[2] + reach || boxA[1] > boxB[3] + reach || boxB[1] > boxA[3] + reach) continue
       // Outlines that do not cross are closest at a vertex of one of them.
-      let d = Infinity
-      for (const pt of shapes[i].pts) d = Math.min(d, distance(pt, shapes[j].segs))
-      for (const pt of shapes[j].pts) d = Math.min(d, distance(pt, shapes[i].segs))
-      min = Math.min(min, d)
-      if (Math.abs(d - gap) < near) atGap++
+      let closest = Infinity
+      for (const pt of shapes[i].pts) closest = Math.min(closest, distance(pt, shapes[j].segments))
+      for (const pt of shapes[j].pts) closest = Math.min(closest, distance(pt, shapes[i].segments))
+      min = Math.min(min, closest)
+      if (Math.abs(closest - gap) < near) atGap++
     }
   }
   return { min, atGap }
@@ -222,8 +222,8 @@ describe('compaction', () => {
       touchingAfter += after.touching
 
       let drift = -Infinity
-      pass.placements.forEach((pl, i) => {
-        drift = Math.max(drift, pl.tx - raw[i].tx, pl.ty - raw[i].ty)
+      pass.placements.forEach((placement, i) => {
+        drift = Math.max(drift, placement.tx - raw[i].tx, placement.ty - raw[i].ty)
       })
       expect(drift, `trial ${trial}: moved up or right`).toBeLessThanOrEqual(0)
 
@@ -233,8 +233,8 @@ describe('compaction', () => {
         let low = Infinity
         let right = -Infinity
         let top = -Infinity
-        for (const pl of placements) {
-          for (const p of placed(byId.get(pl.partId)!, pl).pts) {
+        for (const placement of placements) {
+          for (const p of placed(byId.get(placement.partId)!, placement).pts) {
             low = Math.min(low, p.x, p.y)
             right = Math.max(right, p.x)
             top = Math.max(top, p.y)
@@ -286,8 +286,8 @@ describe('compaction', () => {
       pairs += pass.placements.length
 
       let drift = -Infinity
-      pass.placements.forEach((pl, i) => {
-        drift = Math.max(drift, pl.tx - raw[i].tx, pl.ty - raw[i].ty)
+      pass.placements.forEach((placement, i) => {
+        drift = Math.max(drift, placement.tx - raw[i].tx, placement.ty - raw[i].ty)
       })
       expect(drift, `trial ${trial}: moved up or right`).toBeLessThanOrEqual(0)
     }
@@ -346,17 +346,17 @@ describe('compaction', () => {
     const { entities } = parseDxf(caseDxf)
     resetPartIds()
     const parts = buildParts('case', entities, { mode: 'auto', joinTol: 0.01, curveTol: 0.05 })
-    const turned = (deg: (id: number) => number): NestPart[] =>
+    const turned = (degreesOf: (id: number) => number): NestPart[] =>
       parts.map((p) => {
-        const a = (deg(p.id) * Math.PI) / 180
-        const turn = (r: { x: number; y: number }[]) => r.map((q) => ({ x: q.x * Math.cos(a) - q.y * Math.sin(a), y: q.x * Math.sin(a) + q.y * Math.cos(a) }))
+        const angle = (degreesOf(p.id) * Math.PI) / 180
+        const turn = (ring: { x: number; y: number }[]) => ring.map((q) => ({ x: q.x * Math.cos(angle) - q.y * Math.sin(angle), y: q.x * Math.sin(angle) + q.y * Math.cos(angle) }))
         const rings = p.rings.map(turn)
         const xs = rings.flat().map((q) => q.x)
         const ys = rings.flat().map((q) => q.y)
         return { id: p.id, rings, opens: p.opens.map(turn), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys), area: p.area, count: p.count }
       })
     const opts = { gap: 0, margin: 10, resolution: null, sheetWidth: 1200, sheetHeight: 600, rotationStep: 90, mirror: false }
-    for (const [name, deg] of [
+    for (const [name, degreesOf] of [
       ['as drawn', () => 0],
       ['a quarter turn', () => 90],
       ['a half turn', () => 180],
@@ -364,9 +364,9 @@ describe('compaction', () => {
       ['the frames a quarter turn', (id: number) => (id >= 5 ? 90 : 0)],
       ['each by its own angle', (id: number) => 20 + id * 7.3],
     ] as const) {
-      const res = nest(turned(deg), opts)
-      expect(res.failures, name).toHaveLength(0)
-      expect(res.sheets, name).toHaveLength(1)
+      const result = nest(turned(degreesOf), opts)
+      expect(result.failures, name).toHaveLength(0)
+      expect(result.sheets, name).toHaveLength(1)
     }
   })
 
@@ -385,7 +385,7 @@ describe('compaction', () => {
       area: p.area,
       count: p.count,
     }))
-    const res = nest(nestParts, {
+    const result = nest(nestParts, {
       gap: 0,
       margin: 10,
       resolution: null,
@@ -394,15 +394,15 @@ describe('compaction', () => {
       rotationStep: 90,
       mirror: false,
     })
-    expect(res.failures).toHaveLength(0)
-    expect(res.placements).toHaveLength(8)
-    expect(res.sheets).toHaveLength(1)
+    expect(result.failures).toHaveLength(0)
+    expect(result.placements).toHaveLength(8)
+    expect(result.sheets).toHaveLength(1)
 
     // Bounding boxes, sorted into reading order: the left group, then the right.
     const byId = new Map(nestParts.map((p) => [p.id, p]))
-    const boxes = res.placements
-      .map((pl) => {
-        const pts = placed(byId.get(pl.partId)!, pl).pts
+    const boxes = result.placements
+      .map((placement) => {
+        const pts = placed(byId.get(placement.partId)!, placement).pts
         const xs = pts.map((p) => p.x)
         const ys = pts.map((p) => p.y)
         return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }
@@ -418,17 +418,17 @@ describe('compaction', () => {
     ]
     // The right-hand group is the same layout exactly one frame width over.
     for (const dx of [0, 512]) {
-      for (const e of expected) {
-        const b = boxes.shift()!
-        expect(b.x).toBeCloseTo(e.x + dx, 6)
-        expect(b.y).toBeCloseTo(e.y, 6)
-        expect(b.w).toBeCloseTo(e.w, 6)
-        expect(b.h).toBeCloseTo(e.h, 6)
+      for (const expectedBox of expected) {
+        const box = boxes.shift()!
+        expect(box.x).toBeCloseTo(expectedBox.x + dx, 6)
+        expect(box.y).toBeCloseTo(expectedBox.y, 6)
+        expect(box.w).toBeCloseTo(expectedBox.w, 6)
+        expect(box.h).toBeCloseTo(expectedBox.h, 6)
       }
     }
-    expect(res.sheets[0].usedW).toBeCloseTo(10 + 1024 + 10, 6)
-    expect(res.sheets[0].usedH).toBeCloseTo(10 + 569 + 10, 6)
-    expect(audit(nestParts, res.placements).overlaps).toBe(0)
+    expect(result.sheets[0].usedW).toBeCloseTo(10 + 1024 + 10, 6)
+    expect(result.sheets[0].usedH).toBeCloseTo(10 + 569 + 10, 6)
+    expect(audit(nestParts, result.placements).overlaps).toBe(0)
   }, 120_000)
 
   // One set of the case fixture fills one sheet as two groups of two
@@ -450,7 +450,7 @@ describe('compaction', () => {
         area: p.area,
         count: sets,
       }))
-      const res = nest(nestParts, {
+      const result = nest(nestParts, {
         gap: 0,
         margin: 10,
         resolution: null,
@@ -459,13 +459,13 @@ describe('compaction', () => {
         rotationStep: 90,
         mirror: false,
       })
-      expect(res.failures, `${sets} sets`).toHaveLength(0)
-      expect(res.sheets.map((s) => s.placed), `${sets} sets`).toEqual(new Array(sets).fill(8))
+      expect(result.failures, `${sets} sets`).toHaveLength(0)
+      expect(result.sheets.map((sheet) => sheet.placed), `${sets} sets`).toEqual(new Array(sets).fill(8))
       // Every sheet holds two complete groups: four half-frames and four panels.
       const byId = new Map(nestParts.map((p) => [p.id, p]))
-      for (let si = 0; si < sets; si++) {
-        const onSheet = res.placements.filter((pl) => pl.sheet === si).map((pl) => byId.get(pl.partId)!)
-        expect(onSheet.filter((p) => p.width > p.height), `${sets} sets, sheet ${si + 1}`).toHaveLength(4)
+      for (let sheetIndex = 0; sheetIndex < sets; sheetIndex++) {
+        const onSheet = result.placements.filter((placement) => placement.sheet === sheetIndex).map((placement) => byId.get(placement.partId)!)
+        expect(onSheet.filter((p) => p.width > p.height), `${sets} sets, sheet ${sheetIndex + 1}`).toHaveLength(4)
       }
     }
   }, 240_000)

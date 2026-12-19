@@ -22,7 +22,7 @@ const manifest = JSON.parse(readFileSync(join(here, 'manifest.json'), 'utf8'))
 
 const args = process.argv.slice(2)
 const force = args.includes('--force')
-const wanted = args.filter((a) => !a.startsWith('--'))
+const wanted = args.filter((arg) => !arg.startsWith('--'))
 for (const name of wanted) {
   if (!manifest.sources[name]) {
     console.error(`unknown source "${name}". Known: ${Object.keys(manifest.sources).join(', ')}`)
@@ -30,8 +30,8 @@ for (const name of wanted) {
   }
 }
 
-const git = (cwd, ...cmd) =>
-  execFileSync('git', cmd, {
+const git = (cwd, ...gitArgs) =>
+  execFileSync('git', gitArgs, {
     cwd,
     stdio: ['ignore', 'pipe', 'pipe'],
     // Without this a repository that uses Git LFS aborts the checkout when the

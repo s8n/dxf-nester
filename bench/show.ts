@@ -59,92 +59,92 @@ export interface JobReport {
   svg: string
 }
 
-function draw(loaded: LoadedJob, res: NestResult): string {
+function draw(loaded: LoadedJob, result: NestResult): string {
   const byId = new Map(loaded.parts.map((p) => [p.id, p]))
-  const strip = res.sheetH == null
+  const strip = result.sheetH == null
   // Fixed sheets side by side; a strip is turned to run left to right. Without
   // a sheet the outline drawn is the nest's bounding box.
-  const sheetW = loaded.opts.sheetWidth == null ? Math.max(res.sheets[0]?.usedW ?? 0, 1e-9) : res.sheetW
-  const sheetH = res.sheetH ?? Math.max(...res.sheets.map((s) => s.usedH), 1e-9)
+  const sheetW = loaded.opts.sheetWidth == null ? Math.max(result.sheets[0]?.usedW ?? 0, 1e-9) : result.sheetW
+  const sheetH = result.sheetH ?? Math.max(...result.sheets.map((sheet) => sheet.usedH), 1e-9)
   const viewW = strip ? sheetH : sheetW
   const viewH = strip ? sheetW : sheetH
   // Sheets in rows of up to three, so a many-sheet job stays readable.
-  const cols = strip ? 1 : Math.min(res.sheets.length, 3)
+  const cols = strip ? 1 : Math.min(result.sheets.length, 3)
   const pitchX = viewW * 1.04
   const pitchY = viewH * 1.08
   const at = (sheet: number): [number, number] => [(sheet % cols) * pitchX, Math.floor(sheet / cols) * pitchY]
   const digits = Math.max(0, 3 - Math.floor(Math.log10(Math.max(viewW, viewH))))
-  const n = (v: number): string => v.toFixed(digits)
+  const num = (value: number): string => value.toFixed(digits)
   const out: string[] = []
-  res.sheets.forEach((_, i) => {
+  result.sheets.forEach((_, i) => {
     const [x, y] = at(i)
-    out.push(`<rect class="sheet" x="${n(x)}" y="${n(y)}" width="${n(viewW)}" height="${n(viewH)}"/>`)
+    out.push(`<rect class="sheet" x="${num(x)}" y="${num(y)}" width="${num(viewW)}" height="${num(viewH)}"/>`)
   })
-  for (const pl of res.placements) {
-    const part = byId.get(pl.partId) as NestPart
-    const c = Math.cos(pl.theta)
-    const s = Math.sin(pl.theta)
-    const [ox, oy] = at(pl.sheet)
+  for (const placement of result.placements) {
+    const part = byId.get(placement.partId) as NestPart
+    const cos = Math.cos(placement.theta)
+    const sin = Math.sin(placement.theta)
+    const [originX, originY] = at(placement.sheet)
     const path = (pts: { x: number; y: number }[], close: boolean): string => {
-      const d = pts
+      const pathData = pts
         .map((p, k) => {
-          const lx = pl.mirror ? -p.x : p.x
-          const x = lx * c - p.y * s + pl.tx
-          const y = lx * s + p.y * c + pl.ty
+          const mirroredX = placement.mirror ? -p.x : p.x
+          const x = mirroredX * cos - p.y * sin + placement.tx
+          const y = mirroredX * sin + p.y * cos + placement.ty
           // y up; a strip is drawn with its length along x.
-          return `${k ? 'L' : 'M'}${n(strip ? ox + y : ox + x)} ${n(strip ? x : oy + viewH - y)}`
+          return `${k ? 'L' : 'M'}${num(strip ? originX + y : originX + x)} ${num(strip ? x : originY + viewH - y)}`
         })
         .join('')
-      return close ? d + 'Z' : d
+      return close ? pathData + 'Z' : pathData
     }
-    const hue = (pl.partId * 137.508) % 360
+    const hue = (placement.partId * 137.508) % 360
     if (part.rings.length) {
-      out.push(`<path class="part" style="--h:${hue.toFixed(0)}" d="${part.rings.map((r) => path(r, true)).join('')}"/>`)
+      out.push(`<path class="part" style="--h:${hue.toFixed(0)}" d="${part.rings.map((ring) => path(ring, true)).join('')}"/>`)
     }
     if (part.opens.length) {
-      out.push(`<path class="open" style="--h:${hue.toFixed(0)}" d="${part.opens.map((r) => path(r, false)).join('')}"/>`)
+      out.push(`<path class="open" style="--h:${hue.toFixed(0)}" d="${part.opens.map((open) => path(open, false)).join('')}"/>`)
     }
   }
-  const rows = Math.ceil(res.sheets.length / cols)
+  const rows = Math.ceil(result.sheets.length / cols)
   const totalW = (cols - 1) * pitchX + viewW
   const totalH = (rows - 1) * pitchY + viewH
-  return `<svg viewBox="0 0 ${n(totalW)} ${n(totalH)}" preserveAspectRatio="xMidYMid meet">${out.join('')}</svg>`
+  return `<svg viewBox="0 0 ${num(totalW)} ${num(totalH)}" preserveAspectRatio="xMidYMid meet">${out.join('')}</svg>`
 }
 
 const manifest = readManifest()
 const args = process.argv.slice(2)
 // --improve N: extra "keep improving" layouts per job (default: the app's 200; 0 = first nest only).
-const at = args.indexOf('--improve')
-const improve = at >= 0 ? Math.max(0, parseInt(args[at + 1] ?? '', 10) || 0) : 200
+const improveAt = args.indexOf('--improve')
+const improve = improveAt >= 0 ? Math.max(0, parseInt(args[improveAt + 1] ?? '', 10) || 0) : 200
 const tighten = args.includes('--tighten')
 // --parallel N: up to N jobs at a time, each in a process of its own (this script again, with --job).
 const flagValue = (name: string): string | null => (args.indexOf(name) >= 0 ? (args[args.indexOf(name) + 1] ?? '') : null)
 const parallel = Math.max(1, parseInt(flagValue('--parallel') ?? '1', 10) || 1)
 const only1 = flagValue('--job')
 const valued = ['--improve', '--parallel', '--job']
-const words = args.filter((w, i) => !w.startsWith('--') && !valued.includes(args[i - 1]))
+const words = args.filter((arg, i) => !arg.startsWith('--') && !valued.includes(args[i - 1]))
 
 /** Nest one job and describe the result; also the line printed for it. */
 function reportJob(job: Job): { report: JobReport; line: string } {
   const loaded = loadJob(job)
-  const pieces = loaded.parts.reduce((s, p) => s + p.count, 0)
-  const t0 = performance.now()
-  let res = nestJob(loaded, improve)
-  const seconds = (performance.now() - t0) / 1000
+  const pieces = loaded.parts.reduce((sum, p) => sum + p.count, 0)
+  const start = performance.now()
+  let result = nestJob(loaded, improve)
+  const seconds = (performance.now() - start) / 1000
   // Tightening, as the app's "always" runs it: the default amount of work.
   let tightened: JobReport['tightened'] = null
-  if (tighten && res.sheetH == null && res.failures.length === 0 && res.placements.length >= 2) {
-    const before = measure(loaded, res).consumed
+  if (tighten && result.sheetH == null && result.failures.length === 0 && result.placements.length >= 2) {
+    const before = measure(loaded, result).consumed
     const ctx = createNestContext(loaded.parts, loaded.opts)!
-    const moves = tightenMoves(ctx, res)
-    const t1 = performance.now()
-    beginTighten(ctx, res, moves)
+    const moves = tightenMoves(ctx, result)
+    const tightenStart = performance.now()
+    beginTighten(ctx, result, moves)
     const done = runPhase(ctx, moves).done
-    res = phaseBest(ctx)
+    result = phaseBest(ctx)
     endPhase(ctx)
-    tightened = { moves: done, seconds: (performance.now() - t1) / 1000, before }
+    tightened = { moves: done, seconds: (performance.now() - tightenStart) / 1000, before }
   }
-  const { mode, box, length, consumed, ideal, utilization } = measure(loaded, res)
+  const { mode, box, length, consumed, ideal, utilization } = measure(loaded, result)
   const strip = mode === 'strip'
   const report: JobReport = {
     id: job.id,
@@ -152,7 +152,7 @@ function reportJob(job: Job): { report: JobReport; line: string } {
     kind: job.kind,
     source: manifest.sources[job.source].repo ?? 'this repository',
     license: manifest.sources[job.source].license,
-    stock: mode === 'auto' ? 'no sheet' : strip ? `strip ${res.sheetW} wide` : `${res.sheetW} × ${res.sheetH}`,
+    stock: mode === 'auto' ? 'no sheet' : strip ? `strip ${result.sheetW} wide` : `${result.sheetW} × ${result.sheetH}`,
     mode,
     box,
     tightened,
@@ -160,8 +160,8 @@ function reportJob(job: Job): { report: JobReport; line: string } {
     rotationStep: loaded.opts.rotationStep,
     partTypes: loaded.parts.length,
     pieces,
-    placed: res.placements.length,
-    sheets: res.sheets.length,
+    placed: result.placements.length,
+    sheets: result.sheets.length,
     utilization,
     length,
     consumed,
@@ -169,7 +169,7 @@ function reportJob(job: Job): { report: JobReport; line: string } {
     seconds,
     reference: job.reference ?? null,
     warnings: loaded.warnings,
-    svg: draw(loaded, res),
+    svg: draw(loaded, result),
   }
   const line =
     `${job.id}: ${report.placed}/${pieces} placed, ` +
@@ -190,10 +190,10 @@ function reportJobApart(job: Job): Promise<{ report: JobReport; line: string }> 
     const pass = ['--improve', String(improve), ...(tighten ? ['--tighten'] : []), '--job', job.id]
     const child = spawn(process.execPath, [...process.execArgv, process.argv[1], fileURLToPath(import.meta.url), '--', ...pass], { stdio: ['ignore', 'pipe', 'inherit'] })
     const out: Buffer[] = []
-    child.stdout.on('data', (d: Buffer) => out.push(d))
+    child.stdout.on('data', (chunk: Buffer) => out.push(chunk))
     child.on('error', reject)
     child.on('exit', (code) => {
-      const found = Buffer.concat(out).toString().split('\n').find((l) => l.startsWith('{"report"'))
+      const found = Buffer.concat(out).toString().split('\n').find((outputLine) => outputLine.startsWith('{"report"'))
       if (code === 0 && found) resolve(JSON.parse(found) as { report: JobReport; line: string })
       else reject(new Error(`job ${job.id} failed (exit ${code})`))
     })
@@ -209,7 +209,7 @@ if (only1 != null) {
 
 const wanted: Job[] = []
 for (const job of manifest.jobs) {
-  if (words.length && !words.some((w) => job.id.includes(w))) continue
+  if (words.length && !words.some((word) => job.id.includes(word))) continue
   if (!jobAvailable(job)) {
     console.log(`${job.id}: files missing, skipped (run: node bench/fetch.mjs)`)
     continue
@@ -221,14 +221,14 @@ const reports: JobReport[] = new Array(wanted.length)
 let next = 0
 const worker = async (): Promise<void> => {
   while (next < wanted.length) {
-    const k = next++
-    const { report, line } = parallel > 1 ? await reportJobApart(wanted[k]) : reportJob(wanted[k])
-    reports[k] = report
+    const index = next++
+    const { report, line } = parallel > 1 ? await reportJobApart(wanted[index]) : reportJob(wanted[index])
+    reports[index] = report
     console.log(line)
   }
 }
 await Promise.all(Array.from({ length: parallel }, worker))
 const outDir = join(BENCH_DIR, 'out')
 mkdirSync(outDir, { recursive: true })
-writeFileSync(join(outDir, 'nests.json'), JSON.stringify(reports.map((r) => ({ ...r, improve, tighten }))))
+writeFileSync(join(outDir, 'nests.json'), JSON.stringify(reports.map((report) => ({ ...report, improve, tighten }))))
 console.log(`\nwrote ${join(outDir, 'nests.json')}`)
