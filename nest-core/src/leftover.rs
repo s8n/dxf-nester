@@ -30,41 +30,41 @@ pub fn stock_leftover(parts: &[Vec<Vec<Pt>>], stock_w: f64, stock_h: f64, min_sh
         return Vec::new();
     }
     let cell = stock_w.max(stock_h) / GRID;
-    let gw = js_round(stock_w / cell).max(1.0) as usize;
-    let gh = js_round(stock_h / cell).max(1.0) as usize;
-    let cx = stock_w / gw as f64;
-    let cy = stock_h / gh as f64;
-    let mut occ = vec![false; gw * gh];
+    let grid_w = js_round(stock_w / cell).max(1.0) as usize;
+    let grid_h = js_round(stock_h / cell).max(1.0) as usize;
+    let cell_w = stock_w / grid_w as f64;
+    let cell_h = stock_h / grid_h as f64;
+    let mut occ = vec![false; grid_w * grid_h];
     for part in parts {
         let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
         for ring in part {
             for p in ring {
-                x0 = x0.min(p.x / cx);
-                y0 = y0.min(p.y / cy);
-                x1 = x1.max(p.x / cx);
-                y1 = y1.max(p.y / cy);
+                x0 = x0.min(p.x / cell_w);
+                y0 = y0.min(p.y / cell_h);
+                x1 = x1.max(p.x / cell_w);
+                y1 = y1.max(p.y / cell_h);
             }
         }
         if !(x1 >= x0) {
             continue;
         }
-        let ox = (x0 + 1e-9).floor();
-        let oy = (y0 + 1e-9).floor();
-        let w = ((x1 - 1e-9).ceil() - ox).max(1.0) as usize;
-        let h = ((y1 - 1e-9).ceil() - oy).max(1.0) as usize;
+        let origin_x = (x0 + 1e-9).floor();
+        let origin_y = (y0 + 1e-9).floor();
+        let w = ((x1 - 1e-9).ceil() - origin_x).max(1.0) as usize;
+        let h = ((y1 - 1e-9).ceil() - origin_y).max(1.0) as usize;
         let local: Vec<Vec<Pt>> =
-            part.iter().map(|ring| ring.iter().map(|p| Pt { x: p.x / cx - ox, y: p.y / cy - oy }).collect()).collect();
+            part.iter().map(|ring| ring.iter().map(|p| Pt { x: p.x / cell_w - origin_x, y: p.y / cell_h - origin_y }).collect()).collect();
         let grid = rasterize(&local, &[], 1.0, w, h);
-        let (ox, oy) = (ox as i64, oy as i64);
+        let (origin_x, origin_y) = (origin_x as i64, origin_y as i64);
         for y in 0..h {
-            let gy = oy + y as i64;
-            if gy < 0 || gy >= gh as i64 {
+            let grid_y = origin_y + y as i64;
+            if grid_y < 0 || grid_y >= grid_h as i64 {
                 continue;
             }
             for x in 0..w {
-                let gx = ox + x as i64;
-                if gx >= 0 && gx < gw as i64 && grid.get(x as i64, y as i64) != 0 {
-                    occ[gy as usize * gw + gx as usize] = true;
+                let grid_x = origin_x + x as i64;
+                if grid_x >= 0 && grid_x < grid_w as i64 && grid.get(x as i64, y as i64) != 0 {
+                    occ[grid_y as usize * grid_w + grid_x as usize] = true;
                 }
             }
         }
@@ -81,42 +81,42 @@ pub fn stock_leftover(parts: &[Vec<Vec<Pt>>], stock_w: f64, stock_h: f64, min_sh
         }
     };
     let mut pieces: Vec<Piece> = Vec::new();
-    let mut heights = vec![0i32; gw];
-    let mut stack_x = vec![0i32; gw + 1];
-    let mut stack_h = vec![0i32; gw + 1];
+    let mut heights = vec![0i32; grid_w];
+    let mut stack_x = vec![0i32; grid_w + 1];
+    let mut stack_h = vec![0i32; grid_w + 1];
     while pieces.len() < MAX_PIECES {
         // The free rectangle worth most (area times weight): the histogram
         // method, which visits every maximal rectangle.
         heights.iter_mut().for_each(|v| *v = 0);
         let mut best = 0.0f64;
-        let (mut bx, mut by, mut bw, mut bh) = (0i32, 0i32, 0i32, 0i32);
-        for y in 0..gh {
+        let (mut best_x, mut best_y, mut best_w, mut best_h) = (0i32, 0i32, 0i32, 0i32);
+        for y in 0..grid_h {
             let mut top = 0usize;
-            for x in 0..=gw {
-                let hgt = if x < gw {
-                    heights[x] = if occ[y * gw + x] { 0 } else { heights[x] + 1 };
+            for x in 0..=grid_w {
+                let height = if x < grid_w {
+                    heights[x] = if occ[y * grid_w + x] { 0 } else { heights[x] + 1 };
                     heights[x]
                 } else {
                     0
                 };
                 let mut start = x as i32;
-                while top > 0 && stack_h[top - 1] >= hgt {
+                while top > 0 && stack_h[top - 1] >= height {
                     top -= 1;
-                    let rh = stack_h[top];
-                    let rw = x as i32 - stack_x[top];
+                    let rect_h = stack_h[top];
+                    let rect_w = x as i32 - stack_x[top];
                     start = stack_x[top];
-                    let cells = (rw * rh) as f64;
-                    let worth = if cells * cx * cy >= min_area - 1e-9 { cells * weight_of(rw as f64 * cx, rh as f64 * cy) } else { 0.0 };
+                    let cells = (rect_w * rect_h) as f64;
+                    let worth = if cells * cell_w * cell_h >= min_area - 1e-9 { cells * weight_of(rect_w as f64 * cell_w, rect_h as f64 * cell_h) } else { 0.0 };
                     if worth > best {
                         best = worth;
-                        bx = start;
-                        by = y as i32 - rh + 1;
-                        bw = rw;
-                        bh = rh;
+                        best_x = start;
+                        best_y = y as i32 - rect_h + 1;
+                        best_w = rect_w;
+                        best_h = rect_h;
                     }
                 }
                 stack_x[top] = start;
-                stack_h[top] = hgt;
+                stack_h[top] = height;
                 top += 1;
             }
         }
@@ -124,15 +124,15 @@ pub fn stock_leftover(parts: &[Vec<Vec<Pt>>], stock_w: f64, stock_h: f64, min_sh
             break;
         }
         pieces.push(Piece {
-            x: bx as f64 * cx,
-            y: by as f64 * cy,
-            w: bw as f64 * cx,
-            h: bh as f64 * cy,
-            weight: weight_of(bw as f64 * cx, bh as f64 * cy),
+            x: best_x as f64 * cell_w,
+            y: best_y as f64 * cell_h,
+            w: best_w as f64 * cell_w,
+            h: best_h as f64 * cell_h,
+            weight: weight_of(best_w as f64 * cell_w, best_h as f64 * cell_h),
         });
-        for y in by..by + bh {
-            for x in bx..bx + bw {
-                occ[y as usize * gw + x as usize] = true;
+        for y in best_y..best_y + best_h {
+            for x in best_x..best_x + best_w {
+                occ[y as usize * grid_w + x as usize] = true;
             }
         }
     }

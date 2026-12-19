@@ -95,16 +95,16 @@ fn piece_score(w: f64, h: f64, weight: f64, stock_w: f64, stock_h: f64, exponent
     }
 }
 
-fn placed_rings(part: &NestPart, pl: &Placement) -> Vec<Vec<GPt>> {
-    let cos = crate::trig::cos(pl.theta);
-    let sin = crate::trig::sin(pl.theta);
+fn placed_rings(part: &NestPart, placement: &Placement) -> Vec<Vec<GPt>> {
+    let cos = crate::trig::cos(placement.theta);
+    let sin = crate::trig::sin(placement.theta);
     part.rings
         .iter()
         .map(|ring| {
             ring.iter()
                 .map(|p| {
-                    let x = if pl.mirror { -p.x } else { p.x };
-                    GPt { x: x * cos - p.y * sin + pl.tx, y: x * sin + p.y * cos + pl.ty }
+                    let x = if placement.mirror { -p.x } else { p.x };
+                    GPt { x: x * cos - p.y * sin + placement.tx, y: x * sin + p.y * cos + placement.ty }
                 })
                 .collect()
         })
@@ -113,8 +113,8 @@ fn placed_rings(part: &NestPart, pl: &Placement) -> Vec<Vec<GPt>> {
 
 fn part_by_id(ctx: &NestContext) -> HashMap<i32, usize> {
     let mut map = HashMap::new();
-    for &pi in &ctx.instances {
-        map.entry(ctx.parts[pi].id).or_insert(pi);
+    for &part_index in &ctx.instances {
+        map.entry(ctx.parts[part_index].id).or_insert(part_index);
     }
     map
 }
@@ -122,19 +122,19 @@ fn part_by_id(ctx: &NestContext) -> HashMap<i32, usize> {
 /// The leftover pieces of one sheet holding `placements`.
 fn sheet_pieces(ctx: &NestContext, by_id: &HashMap<i32, usize>, placements: &[&Placement], w: f64, h: f64, rules: &Rules) -> Vec<LeftoverPiece> {
     let rings: Vec<Vec<Vec<GPt>>> =
-        placements.iter().filter_map(|pl| by_id.get(&pl.part_id).map(|&pi| placed_rings(&ctx.parts[pi], pl))).collect();
+        placements.iter().filter_map(|pl| by_id.get(&pl.part_id).map(|&part_index| placed_rings(&ctx.parts[part_index], pl))).collect();
     stock_leftover(&rings, w, h, rules.min_share, rules.min_width)
         .into_iter()
-        .map(|p| LeftoverPiece { sheet: 0, x: p.x, y: p.y, w: p.w, h: p.h, weight: p.weight })
+        .map(|piece| LeftoverPiece { sheet: 0, x: piece.x, y: piece.y, w: piece.w, h: piece.h, weight: piece.weight })
         .collect()
 }
 
 /// Each sheet's stock rectangle, for the leftover measure: the sheet, the used
 /// length of a strip, or (no sheet at all) the nest's bounding box.
-fn stock_rect(ctx: &NestContext, s: &SheetInfo) -> (f64, f64) {
+fn stock_rect(ctx: &NestContext, sheet: &SheetInfo) -> (f64, f64) {
     match ctx.sheet_h {
         Some(h) => (ctx.sheet_w, h),
-        None => (if ctx.opts.sheet_width.is_some() { ctx.sheet_w } else { s.used_w }, s.used_h),
+        None => (if ctx.opts.sheet_width.is_some() { ctx.sheet_w } else { sheet.used_w }, sheet.used_h),
     }
 }
 
@@ -143,11 +143,11 @@ pub(crate) fn measure_layout(ctx: &NestContext, placements: &[Placement], sheets
     let by_id = part_by_id(ctx);
     let rules = leftover_rules(&ctx.opts);
     let mut out = Leftover::default();
-    for (si, sheet) in sheets.iter().enumerate() {
+    for (sheet_index, sheet) in sheets.iter().enumerate() {
         let (w, h) = stock_rect(ctx, sheet);
-        let on: Vec<&Placement> = placements.iter().filter(|pl| pl.sheet == si && by_id.contains_key(&pl.part_id)).collect();
-        for mut piece in sheet_pieces(ctx, &by_id, &on, w, h, &rules) {
-            piece.sheet = si;
+        let on_sheet: Vec<&Placement> = placements.iter().filter(|pl| pl.sheet == sheet_index && by_id.contains_key(&pl.part_id)).collect();
+        for mut piece in sheet_pieces(ctx, &by_id, &on_sheet, w, h, &rules) {
+            piece.sheet = sheet_index;
             out.area += piece.w * piece.h;
             out.worth += piece.w * piece.h * piece.weight;
             out.score += piece_score(piece.w, piece.h, piece.weight, w, h, rules.exponent);
@@ -168,10 +168,10 @@ pub(crate) fn measure_layout(ctx: &NestContext, placements: &[Placement], sheets
 /// short chords curves are made of (they hardly ever coincide, and there are many).
 fn shared_cut_length(ctx: &NestContext, by_id: &HashMap<i32, usize>, placements: &[Placement], tol: f64, min_edge: f64) -> f64 {
     struct Seg {
-        ax: f64,
-        ay: f64,
-        ux: f64,
-        uy: f64,
+        x: f64,
+        y: f64,
+        dir_x: f64,
+        dir_y: f64,
         len: f64,
     }
     struct Item {
@@ -183,10 +183,10 @@ fn shared_cut_length(ctx: &NestContext, by_id: &HashMap<i32, usize>, placements:
         segs: Vec<Seg>,
     }
     let mut items: Vec<Item> = Vec::new();
-    for pl in placements {
-        let Some(&pi) = by_id.get(&pl.part_id) else { continue };
-        let mut item = Item { sheet: pl.sheet, x0: f64::INFINITY, y0: f64::INFINITY, x1: f64::NEG_INFINITY, y1: f64::NEG_INFINITY, segs: Vec::new() };
-        for ring in placed_rings(&ctx.parts[pi], pl) {
+    for placement in placements {
+        let Some(&part_index) = by_id.get(&placement.part_id) else { continue };
+        let mut item = Item { sheet: placement.sheet, x0: f64::INFINITY, y0: f64::INFINITY, x1: f64::NEG_INFINITY, y1: f64::NEG_INFINITY, segs: Vec::new() };
+        for ring in placed_rings(&ctx.parts[part_index], placement) {
             let n = ring.len();
             if n == 0 {
                 continue;
@@ -201,7 +201,7 @@ fn shared_cut_length(ctx: &NestContext, by_id: &HashMap<i32, usize>, placements:
                 item.y1 = item.y1.max(a.y);
                 let len = js_hypot(b.x - a.x, b.y - a.y);
                 if len >= min_edge {
-                    item.segs.push(Seg { ax: a.x, ay: a.y, ux: (b.x - a.x) / len, uy: (b.y - a.y) / len, len });
+                    item.segs.push(Seg { x: a.x, y: a.y, dir_x: (b.x - a.x) / len, dir_y: (b.y - a.y) / len, len });
                 }
                 j = i;
             }
@@ -210,7 +210,7 @@ fn shared_cut_length(ctx: &NestContext, by_id: &HashMap<i32, usize>, placements:
             items.push(item);
         }
     }
-    items.sort_by(|p, q| p.sheet.cmp(&q.sheet).then(p.x0.partial_cmp(&q.x0).unwrap_or(std::cmp::Ordering::Equal)));
+    items.sort_by(|a, b| a.sheet.cmp(&b.sheet).then(a.x0.partial_cmp(&b.x0).unwrap_or(std::cmp::Ordering::Equal)));
     let mut total = 0.0;
     for i in 0..items.len() {
         let a = &items[i];
@@ -221,24 +221,24 @@ fn shared_cut_length(ctx: &NestContext, by_id: &HashMap<i32, usize>, placements:
             if b.y0 > a.y1 + tol || b.y1 < a.y0 - tol {
                 continue;
             }
-            for s in &a.segs {
-                for t in &b.segs {
-                    // Parallel (either direction), and t's start on s's line.
-                    let cross = s.ux * t.uy - s.uy * t.ux;
-                    if cross.abs() * s.len.min(t.len) > tol {
+            for seg_a in &a.segs {
+                for seg_b in &b.segs {
+                    // Parallel (either direction), and seg_b's start on seg_a's line.
+                    let cross = seg_a.dir_x * seg_b.dir_y - seg_a.dir_y * seg_b.dir_x;
+                    if cross.abs() * seg_a.len.min(seg_b.len) > tol {
                         continue;
                     }
-                    let dx = t.ax - s.ax;
-                    let dy = t.ay - s.ay;
-                    if (dx * s.uy - dy * s.ux).abs() > tol {
+                    let dx = seg_b.x - seg_a.x;
+                    let dy = seg_b.y - seg_a.y;
+                    if (dx * seg_a.dir_y - dy * seg_a.dir_x).abs() > tol {
                         continue;
                     }
-                    // Overlap of the two along s.
-                    let p0 = dx * s.ux + dy * s.uy;
-                    let p1 = p0 + (s.ux * t.ux + s.uy * t.uy) * t.len;
-                    let over = s.len.min(p0.max(p1)) - p0.min(p1).max(0.0);
-                    if over > tol {
-                        total += over;
+                    // Overlap of the two along seg_a.
+                    let start = dx * seg_a.dir_x + dy * seg_a.dir_y;
+                    let end = start + (seg_a.dir_x * seg_b.dir_x + seg_a.dir_y * seg_b.dir_y) * seg_b.len;
+                    let overlap = seg_a.len.min(start.max(end)) - start.min(end).max(0.0);
+                    if overlap > tol {
+                        total += overlap;
                     }
                 }
             }
@@ -250,10 +250,10 @@ fn shared_cut_length(ctx: &NestContext, by_id: &HashMap<i32, usize>, placements:
 /// Stock consumed: whole sheets when the size is fixed, else the used extent.
 fn sheet_stock_area(ctx: &NestContext, sheets: &[SheetInfo]) -> f64 {
     let mut area = 0.0;
-    for s in sheets {
+    for sheet in sheets {
         area += match ctx.sheet_h {
             Some(h) => ctx.sheet_w * h,
-            None => (if ctx.opts.sheet_width.is_some() { ctx.sheet_w } else { s.used_w }) * s.used_h,
+            None => (if ctx.opts.sheet_width.is_some() { ctx.sheet_w } else { sheet.used_w }) * sheet.used_h,
         };
     }
     area
@@ -265,18 +265,18 @@ fn sheet_stock_area(ctx: &NestContext, sheets: &[SheetInfo]) -> f64 {
 /// away from what is already placed; otherwise the whole pass is compacted the
 /// same way once at the end. Either way the result holds exact positions.
 pub fn run_pass<F: FnMut(usize, usize)>(ctx: &mut NestContext, spec: &PassSpec, mut on_progress: F) -> PassResult {
-    let (margin, res, scale) = (ctx.margin, ctx.res, ctx.scale);
+    let (margin, resolution, scale) = (ctx.margin, ctx.res, ctx.scale);
     let settle = spec.settle.unwrap_or(false);
     let fill = spec.fill.unwrap_or(false);
     let stack = spec.stack.unwrap_or(false);
-    let pool = spec.assign.as_ref().map_or(0, |a| a.iter().map(|&si| si + 1).max().unwrap_or(0));
+    let pool = spec.assign.as_ref().map_or(0, |assign| assign.iter().map(|&sheet| sheet + 1).max().unwrap_or(0));
     ctx.begin_pass(spec.policy, pool, if fill { if stack { 2 } else { 1 } } else { 0 });
     ctx.level = spec.level.unwrap_or(false);
 
     // Exact geometry of everything placed so far.
     let mut size = 0.0;
-    for &pi in &ctx.instances {
-        size += (ctx.parts[pi].width + ctx.parts[pi].height) / 2.0;
+    for &part_index in &ctx.instances {
+        size += (ctx.parts[part_index].width + ctx.parts[part_index].height) / 2.0;
     }
     let extent = ctx.sheet_w.max(ctx.sheet_h.unwrap_or((4.0 * ctx.total_area) / ctx.inner_w_u)).max(1.0);
     let gap = ctx.opts.gap.max(0.0);
@@ -288,98 +288,98 @@ pub fn run_pass<F: FnMut(usize, usize)>(ctx: &mut NestContext, spec: &PassSpec, 
     let mut failures: Vec<i32> = Vec::new();
     let mut placed_area = 0.0;
     let total = spec.order.len();
-    let at = |fit: &Fit| Placement {
+    let placement_at = |fit: &Fit| Placement {
         part_id: fit.part_id,
         sheet: fit.sheet,
         theta: fit.theta,
         mirror: fit.mirror,
-        tx: margin + fit.x as f64 * res - fit.off_x,
-        ty: margin + fit.y as f64 * res - fit.off_y,
+        tx: margin + fit.x as f64 * resolution - fit.off_x,
+        ty: margin + fit.y as f64 * resolution - fit.off_y,
     };
 
-    for (oi, &ii) in spec.order.iter().enumerate() {
-        let pi = ctx.instances[ii];
-        let target = spec.assign.as_ref().map(|a| a[oi]);
-        let mut fit = ctx.place(ii, target, settle);
-        let mut pl = fit.as_ref().map(&at);
-        let mut item = if settle { pl.as_ref().and_then(|pl| layout.add(pl, &ctx.parts[pi])) } else { None };
-        if let (Some(f), Some(it)) = (fit, item) {
-            layout.settle(it, false);
+    for (order_index, &instance) in spec.order.iter().enumerate() {
+        let part_index = ctx.instances[instance];
+        let target = spec.assign.as_ref().map(|assign| assign[order_index]);
+        let mut fit = ctx.place(instance, target, settle);
+        let mut placement = fit.as_ref().map(&placement_at);
+        let mut item = if settle { placement.as_ref().and_then(|placement| layout.add(placement, &ctx.parts[part_index])) } else { None };
+        if let (Some(found), Some(handle)) = (fit, item) {
+            layout.settle(handle, false);
             // The search may have reached past the sheet's far edges. If
             // settling did not bring the part back inside, take the best
             // position that is inside to begin with.
-            let (tx, ty) = layout.position(it);
-            let far_x = tx + f.off_x + f.w_u - margin;
-            let far_y = ty + f.off_y + f.h_u - margin;
-            if far_x > ctx.inner_w_u + layout.eps || ctx.inner_h_u.is_some_and(|ih| far_y > ih + layout.eps) {
-                layout.remove(it);
-                fit = ctx.place(ii, target, false);
-                pl = fit.as_ref().map(&at);
-                item = pl.as_ref().and_then(|pl| layout.add(pl, &ctx.parts[pi]));
-                if let Some(it) = item {
-                    layout.settle(it, false);
+            let (tx, ty) = layout.position(handle);
+            let far_x = tx + found.off_x + found.w_u - margin;
+            let far_y = ty + found.off_y + found.h_u - margin;
+            if far_x > ctx.inner_w_u + layout.eps || ctx.inner_h_u.is_some_and(|inner_h| far_y > inner_h + layout.eps) {
+                layout.remove(handle);
+                fit = ctx.place(instance, target, false);
+                placement = fit.as_ref().map(&placement_at);
+                item = placement.as_ref().and_then(|placement| layout.add(placement, &ctx.parts[part_index]));
+                if let Some(handle) = item {
+                    layout.settle(handle, false);
                 }
             }
         }
-        let (Some(fit), Some(mut pl)) = (fit, pl) else {
-            let id = ctx.parts[pi].id;
+        let (Some(fit), Some(mut placement)) = (fit, placement) else {
+            let id = ctx.parts[part_index].id;
             if !failures.contains(&id) {
                 failures.push(id);
             }
-            on_progress(oi + 1, total);
+            on_progress(order_index + 1, total);
             continue;
         };
         let (mut x, mut y, mut span_x, mut span_y) = (fit.x, fit.y, false, false);
-        if let Some(it) = item {
-            let (tx, ty) = layout.position(it);
-            pl.tx = tx;
-            pl.ty = ty;
+        if let Some(handle) = item {
+            let (tx, ty) = layout.position(handle);
+            placement.tx = tx;
+            placement.ty = ty;
             // Back to pixels. The part only ever moves down and left from a
             // whole pixel, so the pixels it now reaches into lie within the fit.
-            let px = snap_px((pl.tx + fit.off_x - margin) * scale).max(0.0);
-            let py = snap_px((pl.ty + fit.off_y - margin) * scale).max(0.0);
-            x = fit.x.min(px.floor() as usize);
-            y = fit.y.min(py.floor() as usize);
-            span_x = x < fit.x && px > x as f64;
-            span_y = y < fit.y && py > y as f64;
+            let pixel_x = snap_px((placement.tx + fit.off_x - margin) * scale).max(0.0);
+            let pixel_y = snap_px((placement.ty + fit.off_y - margin) * scale).max(0.0);
+            x = fit.x.min(pixel_x.floor() as usize);
+            y = fit.y.min(pixel_y.floor() as usize);
+            span_x = x < fit.x && pixel_x > x as f64;
+            span_y = y < fit.y && pixel_y > y as f64;
         }
         ctx.stamp(fit.sheet, fit.mask, x, y, span_x, span_y);
-        placements.push(pl);
+        placements.push(placement);
         fits.push(fit);
-        placed_area += ctx.parts[pi].area;
-        on_progress(oi + 1, total);
+        placed_area += ctx.parts[part_index].area;
+        on_progress(order_index + 1, total);
     }
 
     if !settle && !placements.is_empty() {
         let compact = compact_placements(&ctx.parts, &placements, margin, gap);
-        for (pl, c) in placements.iter_mut().zip(compact.placements.iter()) {
-            pl.tx = c.tx;
-            pl.ty = c.ty;
+        for (placement, compacted) in placements.iter_mut().zip(compact.placements.iter()) {
+            placement.tx = compacted.tx;
+            placement.ty = compacted.ty;
         }
     }
     let mut used: Vec<(f64, f64, u32)> = Vec::new();
-    for (pl, f) in placements.iter().zip(fits.iter()) {
-        while used.len() <= pl.sheet {
+    for (placement, fit) in placements.iter().zip(fits.iter()) {
+        while used.len() <= placement.sheet {
             used.push((0.0, 0.0, 0));
         }
-        let u = &mut used[pl.sheet];
-        u.0 = u.0.max(pl.tx + f.off_x + f.w_u);
-        u.1 = u.1.max(pl.ty + f.off_y + f.h_u);
-        u.2 += 1;
+        let extent = &mut used[placement.sheet];
+        extent.0 = extent.0.max(placement.tx + fit.off_x + fit.w_u);
+        extent.1 = extent.1.max(placement.ty + fit.off_y + fit.h_u);
+        extent.2 += 1;
     }
 
     // Drop sheets that ended up empty (possible with `assign`) and renumber.
     let mut remap: HashMap<usize, usize> = HashMap::new();
     let mut sheet_infos: Vec<SheetInfo> = Vec::new();
-    for (i, u) in used.iter().enumerate() {
-        if u.2 == 0 {
+    for (i, extent) in used.iter().enumerate() {
+        if extent.2 == 0 {
             continue;
         }
         remap.insert(i, sheet_infos.len());
-        sheet_infos.push(SheetInfo { used_w: u.0 + margin, used_h: u.1 + margin, placed: u.2 });
+        sheet_infos.push(SheetInfo { used_w: extent.0 + margin, used_h: extent.1 + margin, placed: extent.2 });
     }
-    for pl in placements.iter_mut() {
-        pl.sheet = remap[&pl.sheet];
+    for placement in placements.iter_mut() {
+        placement.sheet = remap[&placement.sheet];
     }
 
     // PassResult::span_area, on a coarse grid over the sheet.
@@ -390,29 +390,29 @@ pub fn run_pass<F: FnMut(usize, usize)>(ctx: &mut NestContext, spec: &PassSpec, 
         let mut lo = vec![0.0f64; 2 * SPAN_STEPS];
         let mut hi = vec![0.0f64; 2 * SPAN_STEPS];
         let cell = |v: f64, step: f64| -> usize { ((v / step).floor().max(0.0) as usize).min(SPAN_STEPS - 1) };
-        for si in 0..sheet_infos.len() {
+        for sheet_index in 0..sheet_infos.len() {
             lo.iter_mut().for_each(|v| *v = f64::INFINITY);
             hi.iter_mut().for_each(|v| *v = f64::NEG_INFINITY);
-            for (pl, f) in placements.iter().zip(fits.iter()) {
-                if pl.sheet != si {
+            for (placement, fit) in placements.iter().zip(fits.iter()) {
+                if placement.sheet != sheet_index {
                     continue;
                 }
-                let x0 = pl.tx + f.off_x - margin;
-                let y0 = pl.ty + f.off_y - margin;
-                let x1 = x0 + f.w_u;
-                let y1 = y0 + f.h_u;
-                let (r0, r1) = (cell(y0 + 1e-9, step_y), cell(y1 - 1e-9, step_y));
-                if r1 >= r0 {
-                    for r in r0..=r1 {
-                        lo[r] = lo[r].min(x0);
-                        hi[r] = hi[r].max(x1);
+                let x0 = placement.tx + fit.off_x - margin;
+                let y0 = placement.ty + fit.off_y - margin;
+                let x1 = x0 + fit.w_u;
+                let y1 = y0 + fit.h_u;
+                let (row0, row1) = (cell(y0 + 1e-9, step_y), cell(y1 - 1e-9, step_y));
+                if row1 >= row0 {
+                    for row in row0..=row1 {
+                        lo[row] = lo[row].min(x0);
+                        hi[row] = hi[row].max(x1);
                     }
                 }
-                let (c0, c1) = (cell(x0 + 1e-9, step_x), cell(x1 - 1e-9, step_x));
-                if c1 >= c0 {
-                    for c in c0..=c1 {
-                        lo[SPAN_STEPS + c] = lo[SPAN_STEPS + c].min(y0);
-                        hi[SPAN_STEPS + c] = hi[SPAN_STEPS + c].max(y1);
+                let (col0, col1) = (cell(x0 + 1e-9, step_x), cell(x1 - 1e-9, step_x));
+                if col1 >= col0 {
+                    for col in col0..=col1 {
+                        lo[SPAN_STEPS + col] = lo[SPAN_STEPS + col].min(y0);
+                        hi[SPAN_STEPS + col] = hi[SPAN_STEPS + col].max(y1);
                     }
                 }
             }
@@ -426,8 +426,8 @@ pub fn run_pass<F: FnMut(usize, usize)>(ctx: &mut NestContext, spec: &PassSpec, 
 
     let stock_area = sheet_stock_area(ctx, &sheet_infos);
     let mut used_area = 0.0;
-    for s in &sheet_infos {
-        used_area += s.used_w * s.used_h;
+    for sheet in &sheet_infos {
+        used_area += sheet.used_w * sheet.used_h;
     }
     let (leftover, shared) = measure_layout(ctx, &placements, &sheet_infos);
     let side = ctx.sheet_w.min(ctx.sheet_h.unwrap_or(ctx.sheet_w));
@@ -457,8 +457,8 @@ pub fn grid_pass(ctx: &mut NestContext, spec: &PassSpec) -> Vec<Placement> {
     ctx.begin_pass(spec.policy, 0, 0);
     ctx.level = spec.level.unwrap_or(false);
     let mut out = Vec::new();
-    for &ii in &spec.order {
-        let Some(fit) = ctx.place(ii, None, false) else { continue };
+    for &instance in &spec.order {
+        let Some(fit) = ctx.place(instance, None, false) else { continue };
         ctx.stamp(fit.sheet, fit.mask, fit.x, fit.y, false, false);
         out.push(Placement {
             part_id: fit.part_id,
@@ -500,7 +500,7 @@ pub fn better_pass(a: &PassResult, b: &PassResult) -> bool {
     }
     let shared = if (a.shared_cut - b.shared_cut).abs() > 0.01 * a.shared_cut.max(b.shared_cut).max(1.0) { a.shared_cut - b.shared_cut } else { 0.0 };
     let leftover = if (a.leftover_score - b.leftover_score).abs() > 0.002 { a.leftover_score - b.leftover_score } else { 0.0 };
-    let d = if a.shared_first {
+    let preference = if a.shared_first {
         // Shared cut line and leftover weighed against each other: a stock
         // short side of shared line counts as `shared_worth` of leftover
         // score. Then, as close as makes no difference, the more shared line.
@@ -517,8 +517,8 @@ pub fn better_pass(a: &PassResult, b: &PassResult) -> bool {
     } else {
         shared
     };
-    if d != 0.0 {
-        return d > 0.0;
+    if preference != 0.0 {
+        return preference > 0.0;
     }
     if (a.span_area - b.span_area).abs() > 1e-6 {
         return a.span_area < b.span_area;
@@ -535,12 +535,12 @@ fn spec(order: Vec<usize>, policy: Policy, settle: bool, fill: bool, stack: bool
 /// fill preferences.
 pub fn plan_stage1(ctx: &NestContext) -> Vec<PassSpec> {
     let base = &ctx.orders[0];
-    let mut specs: Vec<PassSpec> = ctx.orders.iter().map(|o| spec(o.clone(), Policy::Contact, false, false, false)).collect();
+    let mut specs: Vec<PassSpec> = ctx.orders.iter().map(|order| spec(order.clone(), Policy::Contact, false, false, false)).collect();
     // The orders that lead with mostly-empty parts again, with ties between
     // orientations decided by the part's weight (PassSpec.level): whether
     // anything fits inside a frame depends on which way it opens.
-    for o in ctx.orders.iter().skip(1) {
-        specs.push(PassSpec { level: Some(true), ..spec(o.clone(), Policy::Contact, false, false, false) });
+    for order in ctx.orders.iter().skip(1) {
+        specs.push(PassSpec { level: Some(true), ..spec(order.clone(), Policy::Contact, false, false, false) });
     }
     specs.push(spec(base.clone(), Policy::Bl, false, false, false));
     specs.push(spec(base.clone(), Policy::Contact, true, false, false));
@@ -557,15 +557,15 @@ fn deal_across(ctx: &NestContext, order: &[usize], pool: usize) -> Vec<usize> {
     let mut load = vec![0.0f64; pool];
     order
         .iter()
-        .map(|&idx| {
-            let mut si = 0;
+        .map(|&instance| {
+            let mut lightest = 0;
             for i in 1..pool {
-                if load[i] < load[si] {
-                    si = i;
+                if load[i] < load[lightest] {
+                    lightest = i;
                 }
             }
-            load[si] += ctx.parts[ctx.instances[idx]].area;
-            si
+            load[lightest] += ctx.parts[ctx.instances[instance]].area;
+            lightest
         })
         .collect()
 }
@@ -623,54 +623,54 @@ impl Seeded {
 pub fn plan_improve(ctx: &NestContext, best: &PassResult, start: usize, count: usize, from: Option<&PassSpec>) -> Vec<PassSpec> {
     let base = &ctx.orders[0];
     let pool = if ctx.sheet_h.is_some() && best.failures.is_empty() { best.sheets.len() } else { 1 };
-    let id_of = |idx: usize| ctx.parts[ctx.instances[idx]].id;
+    let id_of = |instance: usize| ctx.parts[ctx.instances[instance]].id;
     let mut specs = Vec::new();
     for k in start..start + count {
-        let mut rnd = Seeded::new(k);
+        let mut random = Seeded::new(k);
         if let Some(from) = from.filter(|f| f.order.len() > 1) {
             let n = from.order.len();
             let mut order = from.order.clone();
-            let insert = rnd.next() < 0.5;
-            let moves = 1 + (rnd.next() * rnd.next() * 3.0).floor() as usize;
+            let insert = random.next() < 0.5;
+            let moves = 1 + (random.next() * random.next() * 3.0).floor() as usize;
             for _ in 0..moves {
                 // Trading places with a copy of the same part changes nothing:
                 // look for two different ones (a few tries; all may be alike).
                 for _ in 0..16 {
-                    let i = (n - 1).min((rnd.next() * n as f64).floor() as usize);
-                    let j = (n - 1).min((rnd.next() * n as f64).floor() as usize);
+                    let i = (n - 1).min((random.next() * n as f64).floor() as usize);
+                    let j = (n - 1).min((random.next() * n as f64).floor() as usize);
                     if i == j || id_of(order[i]) == id_of(order[j]) {
                         continue;
                     }
                     if insert {
-                        let v = order.remove(i);
-                        order.insert(j.min(order.len()), v);
+                        let taken = order.remove(i);
+                        order.insert(j.min(order.len()), taken);
                     } else {
                         order.swap(i, j);
                     }
                     break;
                 }
             }
-            let assign = from.assign.as_ref().map(|a| {
-                let dealt = a.iter().map(|&si| si + 1).max().unwrap_or(0);
+            let assign = from.assign.as_ref().map(|assign| {
+                let dealt = assign.iter().map(|&sheet| sheet + 1).max().unwrap_or(0);
                 deal_across(ctx, &order, dealt.min(pool))
             });
             specs.push(PassSpec { order, assign, ..from.clone() });
             continue;
         }
         let spread = 0.3 + (1.4 * (k % 16) as f64) / 15.0;
-        let key: Vec<f64> = base.iter().map(|&i| ctx.parts[ctx.instances[i]].area * ((rnd.next() - 0.5) * spread).exp()).collect();
-        let mut idx: Vec<usize> = (0..base.len()).collect();
-        idx.sort_by(|&a, &b| key[b].partial_cmp(&key[a]).unwrap_or(std::cmp::Ordering::Equal).then(a.cmp(&b)));
-        let order: Vec<usize> = idx.into_iter().map(|n| base[n]).collect();
-        let mut s = spec(order, if k % 2 == 1 { Policy::Contact } else { Policy::Bl }, (k >> 1) % 2 == 1, (k >> 2) % 2 == 1, (k >> 2) % 4 == 3);
+        let key: Vec<f64> = base.iter().map(|&instance| ctx.parts[ctx.instances[instance]].area * ((random.next() - 0.5) * spread).exp()).collect();
+        let mut ranked: Vec<usize> = (0..base.len()).collect();
+        ranked.sort_by(|&a, &b| key[b].partial_cmp(&key[a]).unwrap_or(std::cmp::Ordering::Equal).then(a.cmp(&b)));
+        let order: Vec<usize> = ranked.into_iter().map(|position| base[position]).collect();
+        let mut next_spec = spec(order, if k % 2 == 1 { Policy::Contact } else { Policy::Bl }, (k >> 1) % 2 == 1, (k >> 2) % 2 == 1, (k >> 2) % 4 == 3);
         if pool > 1 && k % 3 != 0 {
-            s.assign = Some(deal_across(ctx, &s.order, pool));
+            next_spec.assign = Some(deal_across(ctx, &next_spec.order, pool));
         }
         // Where parts can go inside others, half of the orders decide ties by weight.
         if ctx.orders.len() > 1 && (k >> 4) % 2 == 1 {
-            s.level = Some(true);
+            next_spec.level = Some(true);
         }
-        specs.push(s);
+        specs.push(next_spec);
     }
     specs
 }
@@ -695,16 +695,16 @@ pub fn tidy_small_parts(ctx: &mut NestContext, pass: &PassResult) -> Option<Pass
     if !pass.failures.is_empty() || pass.placements.len() < 2 {
         return None;
     }
-    let (margin, res, scale, sheet_w) = (ctx.margin, ctx.res, ctx.scale, ctx.sheet_w);
+    let (margin, resolution, scale, sheet_w) = (ctx.margin, ctx.res, ctx.scale, ctx.sheet_w);
     let rules = leftover_rules(&ctx.opts);
     let sheet_count = pass.sheets.len();
     let small = rules.min_share * sheet_w * sheet_h;
     let by_id = part_by_id(ctx);
     let mut instance_of: HashMap<i32, usize> = HashMap::new();
-    for (i, &pi) in ctx.instances.iter().enumerate() {
-        instance_of.entry(ctx.parts[pi].id).or_insert(i);
+    for (instance, &part_index) in ctx.instances.iter().enumerate() {
+        instance_of.entry(ctx.parts[part_index].id).or_insert(instance);
     }
-    let area_of = |ctx: &NestContext, pl: &Placement| ctx.parts[by_id[&pl.part_id]].area;
+    let area_of = |ctx: &NestContext, placement: &Placement| ctx.parts[by_id[&placement.part_id]].area;
     let mut placements = pass.placements.clone();
     let mut candidates: Vec<usize> = (0..placements.len()).filter(|&i| area_of(ctx, &placements[i]) < small).collect();
     if candidates.is_empty() {
@@ -716,52 +716,52 @@ pub fn tidy_small_parts(ctx: &mut NestContext, pass: &PassResult) -> Option<Pass
 
     // The layout back on the grid.
     ctx.begin_pass(Policy::Bl, sheet_count, 0);
-    for pl in &placements {
-        let (mask, off_x, off_y, _, _) = ctx.mask_of(instance_of[&pl.part_id], pl.theta, pl.mirror)?;
-        let px = snap_px((pl.tx + off_x - margin) * scale).max(0.0);
-        let py = snap_px((pl.ty + off_y - margin) * scale).max(0.0);
-        ctx.stamp(pl.sheet, mask, px.floor() as usize, py.floor() as usize, px > px.floor(), py > py.floor());
+    for placement in &placements {
+        let (mask, off_x, off_y, _, _) = ctx.mask_of(instance_of[&placement.part_id], placement.theta, placement.mirror)?;
+        let pixel_x = snap_px((placement.tx + off_x - margin) * scale).max(0.0);
+        let pixel_y = snap_px((placement.ty + off_y - margin) * scale).max(0.0);
+        ctx.stamp(placement.sheet, mask, pixel_x.floor() as usize, pixel_y.floor() as usize, pixel_x > pixel_x.floor(), pixel_y > pixel_y.floor());
     }
     let pieces_of = |ctx: &NestContext, list: &[&Placement]| sheet_pieces(ctx, &by_id, list, sheet_w, sheet_h, &rules);
     let score_of = |pieces: &[LeftoverPiece]| -> f64 {
         let mut sum = 0.0;
-        for p in pieces {
-            sum += piece_score(p.w, p.h, p.weight, sheet_w, sheet_h, rules.exponent);
+        for piece in pieces {
+            sum += piece_score(piece.w, piece.h, piece.weight, sheet_w, sheet_h, rules.exponent);
         }
         sum
     };
     // Offcuts are off limits: mark them as taken (the margin is no part of the grid).
     let keep_out = |ctx: &mut NestContext, sheet: usize, pieces: &[LeftoverPiece]| {
-        for p in pieces {
-            let x0 = snap_px((p.x - margin) * scale).floor().max(0.0) as usize;
-            let y0 = snap_px((p.y - margin) * scale).floor().max(0.0) as usize;
-            let x1 = snap_px((p.x + p.w - margin) * scale).ceil().max(0.0) as usize;
-            let y1 = snap_px((p.y + p.h - margin) * scale).ceil().max(0.0) as usize;
+        for piece in pieces {
+            let x0 = snap_px((piece.x - margin) * scale).floor().max(0.0) as usize;
+            let y0 = snap_px((piece.y - margin) * scale).floor().max(0.0) as usize;
+            let x1 = snap_px((piece.x + piece.w - margin) * scale).ceil().max(0.0) as usize;
+            let y1 = snap_px((piece.y + piece.h - margin) * scale).ceil().max(0.0) as usize;
             ctx.block(sheet, x0, y0, x1, y1);
         }
     };
-    fn on<'a>(placements: &'a [Placement], sheet: usize, without: Option<usize>) -> Vec<&'a Placement> {
-        placements.iter().enumerate().filter(|(i, pl)| pl.sheet == sheet && Some(*i) != without).map(|(_, pl)| pl).collect()
+    fn on_sheet<'a>(placements: &'a [Placement], sheet: usize, without: Option<usize>) -> Vec<&'a Placement> {
+        placements.iter().enumerate().filter(|(i, placement)| placement.sheet == sheet && Some(*i) != without).map(|(_, placement)| placement).collect()
     }
     let mut score: Vec<f64> = Vec::new();
-    for s in 0..sheet_count {
-        let pieces = pieces_of(ctx, &on(&placements, s, None));
+    for sheet in 0..sheet_count {
+        let pieces = pieces_of(ctx, &on_sheet(&placements, sheet, None));
         score.push(score_of(&pieces));
-        keep_out(ctx, s, &pieces);
+        keep_out(ctx, sheet, &pieces);
     }
-    let placed_at = |fit: &Fit, s: usize| Placement {
+    let placed_at = |fit: &Fit, sheet: usize| Placement {
         part_id: fit.part_id,
-        sheet: s,
+        sheet,
         theta: fit.theta,
         mirror: fit.mirror,
-        tx: margin + fit.x as f64 * res - fit.off_x,
-        ty: margin + fit.y as f64 * res - fit.off_y,
+        tx: margin + fit.x as f64 * resolution - fit.off_x,
+        ty: margin + fit.y as f64 * resolution - fit.off_y,
     };
 
     let mut moved = 0;
-    for &i in &candidates {
-        let from = placements[i].sheet;
-        let pieces_without = pieces_of(ctx, &on(&placements, from, Some(i)));
+    for &candidate in &candidates {
+        let from = placements[candidate].sheet;
+        let pieces_without = pieces_of(ctx, &on_sheet(&placements, from, Some(candidate)));
         let score_without = score_of(&pieces_without);
         // Putting a part on a sheet never adds leftover there, so a move gains
         // at most what taking the part away frees: where that is nothing, it stays.
@@ -769,33 +769,33 @@ pub fn tidy_small_parts(ctx: &mut NestContext, pass: &PassResult) -> Option<Pass
             continue;
         }
         let mut best: Option<(Fit, Placement, f64, Vec<LeftoverPiece>)> = None;
-        for s in 0..sheet_count {
-            let Some(fit) = ctx.place(instance_of[&placements[i].part_id], Some(s), false) else { continue };
-            if fit.sheet != s {
+        for sheet in 0..sheet_count {
+            let Some(fit) = ctx.place(instance_of[&placements[candidate].part_id], Some(sheet), false) else { continue };
+            if fit.sheet != sheet {
                 continue;
             }
-            let pl = placed_at(&fit, s);
-            let mut list = on(&placements, s, if s == from { Some(i) } else { None });
-            list.push(&pl);
+            let placement = placed_at(&fit, sheet);
+            let mut list = on_sheet(&placements, sheet, if sheet == from { Some(candidate) } else { None });
+            list.push(&placement);
             let pieces = pieces_of(ctx, &list);
-            let gain = if s == from { score_of(&pieces) - score[from] } else { score_without + score_of(&pieces) - score[from] - score[s] };
+            let gain = if sheet == from { score_of(&pieces) - score[from] } else { score_without + score_of(&pieces) - score[from] - score[sheet] };
             if best.as_ref().map_or(true, |b| gain > b.2) {
-                best = Some((fit, pl, gain, pieces));
+                best = Some((fit, placement, gain, pieces));
             }
         }
-        let Some((fit, pl, gain, pieces)) = best else { continue };
+        let Some((fit, placement, gain, pieces)) = best else { continue };
         if gain <= MIN_GAIN {
             continue;
         }
-        ctx.stamp(pl.sheet, fit.mask, fit.x, fit.y, false, false);
+        ctx.stamp(placement.sheet, fit.mask, fit.x, fit.y, false, false);
         // What the move freed is an offcut now, and off limits like the others.
-        if pl.sheet != from {
+        if placement.sheet != from {
             score[from] = score_without;
             keep_out(ctx, from, &pieces_without);
         }
-        score[pl.sheet] = score_of(&pieces);
-        keep_out(ctx, pl.sheet, &pieces);
-        placements[i] = pl;
+        score[placement.sheet] = score_of(&pieces);
+        keep_out(ctx, placement.sheet, &pieces);
+        placements[candidate] = placement;
         moved += 1;
     }
 
@@ -804,9 +804,9 @@ pub fn tidy_small_parts(ctx: &mut NestContext, pass: &PassResult) -> Option<Pass
     // between two others pays off.
     let result = |ctx: &NestContext, placements: &[Placement]| -> PassResult {
         let mut remap: HashMap<usize, usize> = HashMap::new();
-        for s in 0..sheet_count {
-            if placements.iter().any(|pl| pl.sheet == s) {
-                remap.insert(s, remap.len());
+        for sheet in 0..sheet_count {
+            if placements.iter().any(|pl| pl.sheet == sheet) {
+                remap.insert(sheet, remap.len());
             }
         }
         let renumbered: Vec<Placement> = placements.iter().map(|pl| Placement { sheet: remap[&pl.sheet], ..pl.clone() }).collect();
@@ -815,15 +815,15 @@ pub fn tidy_small_parts(ctx: &mut NestContext, pass: &PassResult) -> Option<Pass
             .extents
             .iter()
             .enumerate()
-            .map(|(s, e)| SheetInfo {
-                used_w: e.0 + margin,
-                used_h: e.1 + margin,
-                placed: compact.placements.iter().filter(|pl| pl.sheet == s).count() as u32,
+            .map(|(sheet, extent)| SheetInfo {
+                used_w: extent.0 + margin,
+                used_h: extent.1 + margin,
+                placed: compact.placements.iter().filter(|pl| pl.sheet == sheet).count() as u32,
             })
             .collect();
         let mut used_area = 0.0;
-        for s in &sheets {
-            used_area += s.used_w * s.used_h;
+        for sheet in &sheets {
+            used_area += sheet.used_w * sheet.used_h;
         }
         let (leftover, shared) = measure_layout(ctx, &compact.placements, &sheets);
         PassResult {
@@ -848,15 +848,15 @@ pub fn tidy_small_parts(ctx: &mut NestContext, pass: &PassResult) -> Option<Pass
     // there is a spot for it outside the offcuts. That costs no leftover
     // there, and what it leaves behind can close up or join an offcut.
     let mut gathered = 0;
-    for &i in &candidates {
-        let from = placements[i].sheet;
-        for s in 0..from {
-            let Some(fit) = ctx.place(instance_of[&placements[i].part_id], Some(s), false) else { continue };
-            if fit.sheet != s {
+    for &candidate in &candidates {
+        let from = placements[candidate].sheet;
+        for sheet in 0..from {
+            let Some(fit) = ctx.place(instance_of[&placements[candidate].part_id], Some(sheet), false) else { continue };
+            if fit.sheet != sheet {
                 continue;
             }
-            ctx.stamp(s, fit.mask, fit.x, fit.y, false, false);
-            placements[i] = placed_at(&fit, s);
+            ctx.stamp(sheet, fit.mask, fit.x, fit.y, false, false);
+            placements[candidate] = placed_at(&fit, sheet);
             gathered += 1;
             break;
         }
@@ -885,7 +885,7 @@ pub fn finalize(ctx: &mut NestContext, best: &PassResult) -> NestResult {
         sheets = sheets
             .iter()
             .enumerate()
-            .map(|(i, s)| SheetInfo { used_w: compact.extents[i].0 + ctx.margin, used_h: compact.extents[i].1 + ctx.margin, placed: s.placed })
+            .map(|(i, sheet)| SheetInfo { used_w: compact.extents[i].0 + ctx.margin, used_h: compact.extents[i].1 + ctx.margin, placed: sheet.placed })
             .collect();
         stock_area = sheet_stock_area(ctx, &sheets);
     }
@@ -927,15 +927,15 @@ pub fn nest<F: FnMut(usize, usize)>(parts: Vec<NestPart>, opts: NestOptions, imp
 
 /// nest() on a context that is already built.
 pub fn nest_in<F: FnMut(usize, usize)>(ctx: &mut NestContext, improve: usize, on_progress: &mut F) -> NestResult {
-    let n = ctx.instances.len();
+    let instance_count = ctx.instances.len();
     let stage1 = plan_stage1(ctx);
-    let mut total = n * stage1.len();
+    let mut total = instance_count * stage1.len();
     let mut done = 0usize;
     let mut best: Option<(PassResult, PassSpec)> = None;
     let mut run = |ctx: &mut NestContext, spec: PassSpec, best: &mut Option<(PassResult, PassSpec)>, total: usize, done: &mut usize| {
-        let pass = run_pass(ctx, &spec, |d, _| on_progress(*done + d, total));
-        *done += n;
-        if best.as_ref().map_or(true, |(b, _)| better_pass(&pass, b)) {
+        let pass = run_pass(ctx, &spec, |placed, _| on_progress(*done + placed, total));
+        *done += instance_count;
+        if best.as_ref().map_or(true, |(best_pass, _)| better_pass(&pass, best_pass)) {
             *best = Some((pass, spec));
         }
     };
@@ -943,13 +943,13 @@ pub fn nest_in<F: FnMut(usize, usize)>(ctx: &mut NestContext, improve: usize, on
         run(ctx, spec, &mut best, total, &mut done);
     }
     for _ in 0..MAX_BALANCE_ROUNDS {
-        let sheets = best.as_ref().map_or(0, |(b, _)| b.sheets.len());
+        let sheets = best.as_ref().map_or(0, |(best_pass, _)| best_pass.sheets.len());
         let stage2 = plan_balanced(ctx, &best.as_ref().expect("a first pass").0);
-        total += n * stage2.len();
+        total += instance_count * stage2.len();
         for spec in stage2 {
             run(ctx, spec, &mut best, total, &mut done);
         }
-        if best.as_ref().map_or(0, |(b, _)| b.sheets.len()) >= sheets {
+        if best.as_ref().map_or(0, |(best_pass, _)| best_pass.sheets.len()) >= sheets {
             break;
         }
     }
@@ -957,9 +957,9 @@ pub fn nest_in<F: FnMut(usize, usize)>(ctx: &mut NestContext, improve: usize, on
     while tried < improve {
         // In batches, so that later specs deal across the best sheet count so far.
         let size = (improve - tried).min(8);
-        let (b, from) = best.as_ref().expect("a first pass");
-        let batch = plan_improve(ctx, b, tried, size, if improve_from(tried, improve) { Some(from) } else { None });
-        total += n * batch.len();
+        let (best_pass, from) = best.as_ref().expect("a first pass");
+        let batch = plan_improve(ctx, best_pass, tried, size, if improve_from(tried, improve) { Some(from) } else { None });
+        total += instance_count * batch.len();
         for spec in batch {
             run(ctx, spec, &mut best, total, &mut done);
         }

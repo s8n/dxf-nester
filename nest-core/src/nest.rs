@@ -20,8 +20,8 @@ pub struct Pt {
 
 /// A coordinate from JSON, where a broken one (NaN, infinite) arrives as
 /// null: JSON has no way to write those, and the nester has to survive them.
-fn number_or_nan<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
-    Ok(Option::<f64>::deserialize(d)?.unwrap_or(f64::NAN))
+fn number_or_nan<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+    Ok(Option::<f64>::deserialize(deserializer)?.unwrap_or(f64::NAN))
 }
 
 #[derive(Deserialize, Clone)]
@@ -50,18 +50,18 @@ impl NestPart {
             max_x = max_x.max(p.x);
             max_y = max_y.max(p.y);
         }
-        let shoelace = |r: &[Pt]| -> f64 {
-            let mut s = 0.0;
-            for i in 0..r.len() {
-                let (a, b) = (r[i], r[(i + 1) % r.len()]);
-                s += a.x * b.y - b.x * a.y;
+        let shoelace = |ring: &[Pt]| -> f64 {
+            let mut sum = 0.0;
+            for i in 0..ring.len() {
+                let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+                sum += a.x * b.y - b.x * a.y;
             }
-            (s / 2.0).abs()
+            (sum / 2.0).abs()
         };
-        let inside = |p: Pt, r: &[Pt]| -> bool {
+        let inside = |p: Pt, ring: &[Pt]| -> bool {
             let mut hit = false;
-            for i in 0..r.len() {
-                let (a, b) = (r[i], r[(i + r.len() - 1) % r.len()]);
+            for i in 0..ring.len() {
+                let (a, b) = (ring[i], ring[(i + ring.len() - 1) % ring.len()]);
                 if ((a.y > p.y) != (b.y > p.y)) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x {
                     hit = !hit;
                 }
@@ -234,7 +234,7 @@ pub(crate) struct Mask {
     mirror: bool,
     dilated: Option<BitGrid>,
     /// find_fit() row band height and the matching band_mask() of `grid`.
-    st: usize,
+    band_rows: usize,
     band: BitGrid,
     /// Mask dilated by gap+1 px: the "contact zone" stamped into Sheet.occ_c.
     dilated_c: Option<BitGrid>,
@@ -262,11 +262,11 @@ const PROBES: usize = 8;
 /// cells: (row, start column, length); the first such row, (0, 0, 0) if none.
 fn key_run(grid: &BitGrid, w: usize, h: usize) -> (usize, usize, usize) {
     let (mut row, mut run) = (0usize, 0usize);
-    for r in 0..h {
-        let l = longest_run(grid, r, 0, w, true);
-        if l > run {
-            run = l;
-            row = r;
+    for y in 0..h {
+        let len = longest_run(grid, y, 0, w, true);
+        if len > run {
+            run = len;
+            row = y;
         }
     }
     let col = if run > 0 { next_room(grid, row, 0, run, true).unwrap_or(0) } else { 0 };
@@ -309,34 +309,34 @@ pub(crate) struct Sheet {
 /// a w x h box at (x, y). A spot in a frame's window adds nothing; the slack
 /// beside a staggered frame does, and is better left joined to the offcut.
 fn span_growth(sheet: &Sheet, x: usize, y: usize, w: usize, h: usize) -> i64 {
-    let one = |lo: &[usize], hi: &[usize], i: usize, a: usize, len: usize| -> i64 {
+    let line_growth = |lo: &[usize], hi: &[usize], i: usize, start: usize, len: usize| -> i64 {
         let cur_hi = hi.get(i).copied().unwrap_or(0);
         if cur_hi == 0 {
             len as i64
         } else {
             let cur_lo = lo[i];
-            (cur_hi.max(a + len) - cur_lo.min(a)) as i64 - (cur_hi - cur_lo) as i64
+            (cur_hi.max(start + len) - cur_lo.min(start)) as i64 - (cur_hi - cur_lo) as i64
         }
     };
     let mut sum = 0i64;
-    for r in y..y + h {
-        sum += one(&sheet.row_lo, &sheet.row_hi, r, x, w);
+    for row in y..y + h {
+        sum += line_growth(&sheet.row_lo, &sheet.row_hi, row, x, w);
     }
-    for c in x..x + w {
-        sum += one(&sheet.col_lo, &sheet.col_hi, c, y, h);
+    for col in x..x + w {
+        sum += line_growth(&sheet.col_lo, &sheet.col_hi, col, y, h);
     }
     sum
 }
 
 /// Record a stamped box in the per-row / per-column extents.
-fn span_stamp(lo: &mut Vec<usize>, hi: &mut Vec<usize>, from: usize, to: usize, a: usize, b: usize) {
+fn span_stamp(lo: &mut Vec<usize>, hi: &mut Vec<usize>, from: usize, to: usize, start: usize, end: usize) {
     if hi.len() < to {
         hi.resize(to, 0);
         lo.resize(to, 0);
     }
     for i in from..to {
-        lo[i] = if hi[i] == 0 { a } else { lo[i].min(a) };
-        hi[i] = hi[i].max(b);
+        lo[i] = if hi[i] == 0 { start } else { lo[i].min(start) };
+        hi[i] = hi[i].max(end);
     }
 }
 
@@ -409,8 +409,8 @@ impl NestContext {
     pub fn new(parts: Vec<NestPart>, opts: NestOptions, part_rotations: HashMap<i32, Vec<f64>>) -> Option<NestContext> {
         // A part with a coordinate that is not a number cannot be placed: it
         // is left out here and reported as a failure by finalize().
-        let sound = |p: &NestPart| {
-            p.width.is_finite() && p.height.is_finite() && p.area.is_finite() && p.rings.iter().chain(p.opens.iter()).flatten().all(|q| q.x.is_finite() && q.y.is_finite())
+        let sound = |part: &NestPart| {
+            part.width.is_finite() && part.height.is_finite() && part.area.is_finite() && part.rings.iter().chain(part.opens.iter()).flatten().all(|q| q.x.is_finite() && q.y.is_finite())
         };
         let broken: Vec<i32> = parts.iter().filter(|p| p.count > 0 && !sound(p)).map(|p| p.id).collect();
         let usable: Vec<NestPart> = parts
@@ -423,10 +423,10 @@ impl NestContext {
         let mut rotations = vec![0.0f64];
         if opts.rotation_step > 0.0 {
             // Accumulated, not multiplied: results depend on these exact values.
-            let mut a = opts.rotation_step;
-            while a < 360.0 - 1e-9 {
-                rotations.push(a);
-                a += opts.rotation_step;
+            let mut angle = opts.rotation_step;
+            while angle < 360.0 - 1e-9 {
+                rotations.push(angle);
+                angle += opts.rotation_step;
             }
         }
         let mirrors: Vec<bool> = if opts.mirror { vec![false, true] } else { vec![false] };
@@ -434,17 +434,17 @@ impl NestContext {
         let mut max_part_min_w = 0.0f64;
         let mut min_part_dim = f64::INFINITY;
         let mut total_area = 0.0f64;
-        for p in &usable {
+        for part in &usable {
             let mut best = f64::INFINITY;
-            for &rot in part_rotations.get(&p.id).unwrap_or(&rotations) {
-                let (w, _h) = oriented_bbox(p, rot * PI / 180.0);
+            for &rot in part_rotations.get(&part.id).unwrap_or(&rotations) {
+                let (w, _h) = oriented_bbox(part, rot * PI / 180.0);
                 if w < best {
                     best = w;
                 }
             }
             max_part_min_w = max_part_min_w.max(best);
-            min_part_dim = min_part_dim.min(p.width.min(p.height));
-            total_area += p.area * p.count as f64;
+            min_part_dim = min_part_dim.min(part.width.min(part.height));
+            total_area += part.area * part.count as f64;
         }
 
         let margin = opts.margin.max(0.0);
@@ -472,9 +472,9 @@ impl NestContext {
 
         // Instance list, biggest first (a stable sort: PassSpec orders index into it).
         let mut instances: Vec<usize> = Vec::new();
-        for (pi, p) in usable.iter().enumerate() {
-            for _ in 0..p.count {
-                instances.push(pi);
+        for (part_index, part) in usable.iter().enumerate() {
+            for _ in 0..part.count {
+                instances.push(part_index);
             }
         }
         // A part drawn askew (one that gets a squared-up orientation, see
@@ -484,23 +484,23 @@ impl NestContext {
         // equally long).
         let boxes: Vec<(f64, f64)> = usable
             .iter()
-            .map(|p| {
-                let (_, area, long) = min_box(p);
-                if part_orientations(p, &rotations, &opts).len() > rotations.len() { (area, (long * 1e6).round() / 1e6) } else { (p.width * p.height, p.width.max(p.height)) }
+            .map(|part| {
+                let (_, area, long) = min_box(part);
+                if part_orientations(part, &rotations, &opts).len() > rotations.len() { (area, (long * 1e6).round() / 1e6) } else { (part.width * part.height, part.width.max(part.height)) }
             })
             .collect();
         // Among parts of one area the longer goes first.
         let long_side: Vec<f64> = boxes.iter().map(|b| b.1).collect();
-        instances.sort_by(|&ai, &bi| usable[bi].area.partial_cmp(&usable[ai].area).unwrap().then(long_side[bi].partial_cmp(&long_side[ai]).unwrap()));
+        instances.sort_by(|&a, &b| usable[b].area.partial_cmp(&usable[a].area).unwrap().then(long_side[b].partial_cmp(&long_side[a]).unwrap()));
 
         // Placement orders: plain biggest-first, plus orders that lead with
         // mostly-empty parts so that others can nest into them.
         // "Mostly empty" is judged on that box too: a solid part drawn askew
         // has a big box on the drawing and is no container.
-        let void_of = |pi: usize| (boxes[pi].0 - usable[pi].area).max(0.0);
-        let is_container_at = |pi: usize| void_of(pi) >= usable[pi].area;
-        let could_nest = (0..usable.len()).filter(|&ci| is_container_at(ci)).any(|ci| {
-            usable[ci].count > 1 || usable.iter().enumerate().any(|(pi, p)| pi != ci && p.area <= void_of(ci))
+        let void_of = |part_index: usize| (boxes[part_index].0 - usable[part_index].area).max(0.0);
+        let is_container_at = |part_index: usize| void_of(part_index) >= usable[part_index].area;
+        let could_nest = (0..usable.len()).filter(|&container| is_container_at(container)).any(|container| {
+            usable[container].count > 1 || usable.iter().enumerate().any(|(part_index, part)| part_index != container && part.area <= void_of(container))
         });
         let base: Vec<usize> = (0..instances.len()).collect();
         let nesting = instances.len() > 1 && could_nest;
@@ -555,10 +555,10 @@ impl NestContext {
     pub fn with_own_rotations(parts: Vec<NestPart>, opts: NestOptions) -> Option<NestContext> {
         let mut rotations = vec![0.0f64];
         if opts.rotation_step > 0.0 {
-            let mut a = opts.rotation_step;
-            while a < 360.0 - 1e-9 {
-                rotations.push(a);
-                a += opts.rotation_step;
+            let mut angle = opts.rotation_step;
+            while angle < 360.0 - 1e-9 {
+                rotations.push(angle);
+                angle += opts.rotation_step;
             }
         }
         let by_id = parts
@@ -569,9 +569,9 @@ impl NestContext {
         NestContext::new(parts, opts, by_id)
     }
 
-    /// The orientations part `pi` may take, in degrees.
-    pub(crate) fn rotations_for(&self, pi: usize) -> Vec<f64> {
-        self.part_rotations.get(&self.parts[pi].id).unwrap_or(&self.rotations).clone()
+    /// The orientations part `part_index` may take, in degrees.
+    pub(crate) fn rotations_for(&self, part_index: usize) -> Vec<f64> {
+        self.part_rotations.get(&self.parts[part_index].id).unwrap_or(&self.rotations).clone()
     }
 
     /// The grid resolution in use, in drawing units per pixel.
@@ -582,7 +582,7 @@ impl NestContext {
     /// The orientations a part may take, in degrees (empty for an unknown id).
     pub fn rotations_of(&self, part_id: i32) -> Vec<f64> {
         match self.parts.iter().position(|p| p.id == part_id) {
-            Some(pi) => self.rotations_for(pi),
+            Some(part_index) => self.rotations_for(part_index),
             None => Vec::new(),
         }
     }
@@ -590,42 +590,42 @@ impl NestContext {
     /// How many distinct orientations of a part have been rasterized so far
     /// (a symmetric part looks the same in several, which are scanned once).
     pub fn mask_count(&self, part_id: i32) -> usize {
-        self.part_masks.get(&part_id).map_or(0, |m| m.len())
+        self.part_masks.get(&part_id).map_or(0, |masks| masks.len())
     }
 
     pub fn instance_count(&self) -> usize {
         self.instances.len()
     }
 
-    fn get_mask(&mut self, pi: usize, rot: f64, mir: bool) -> Option<usize> {
-        let key = (self.parts[pi].id, rot.to_bits(), mir);
-        if let Some(m) = self.mask_cache.get(&key) {
-            return *m;
+    fn get_mask(&mut self, part_index: usize, rot: f64, mirrored: bool) -> Option<usize> {
+        let key = (self.parts[part_index].id, rot.to_bits(), mirrored);
+        if let Some(cached) = self.mask_cache.get(&key) {
+            return *cached;
         }
-        let mut built = build_mask(&self.parts[pi], rot * PI / 180.0, mir, self.scale);
-        if let Some(m) = &built {
-            if m.w_px > self.inner_w_px + PX_EPS || self.inner_h_px.map_or(false, |ih| m.h_px > ih + PX_EPS) {
+        let mut built = build_mask(&self.parts[part_index], rot * PI / 180.0, mirrored, self.scale);
+        if let Some(mask) = &built {
+            if mask.w_px > self.inner_w_px + PX_EPS || self.inner_h_px.map_or(false, |inner_h| mask.h_px > inner_h + PX_EPS) {
                 built = None;
             }
         }
         // An orientation whose mask and size repeat an earlier one of the same
         // part would find the same fit and lose the tie: drop it.
-        let id = self.parts[pi].id;
-        if let Some(m) = &built {
-            let dup = self.part_masks.get(&id).map_or(false, |v| v.iter().any(|&o| same_mask(&self.masks[o], m)));
+        let id = self.parts[part_index].id;
+        if let Some(mask) = &built {
+            let dup = self.part_masks.get(&id).map_or(false, |earlier| earlier.iter().any(|&other| same_mask(&self.masks[other], mask)));
             if dup {
                 built = None;
             }
         }
-        let idx = built.map(|m| {
-            self.masks.push(m);
+        let mask_index = built.map(|mask| {
+            self.masks.push(mask);
             self.masks.len() - 1
         });
-        if let Some(i) = idx {
-            self.part_masks.entry(id).or_default().push(i);
+        if let Some(index) = mask_index {
+            self.part_masks.entry(id).or_default().push(index);
         }
-        self.mask_cache.insert(key, idx);
-        idx
+        self.mask_cache.insert(key, mask_index);
+        mask_index
     }
 }
 
@@ -640,7 +640,7 @@ pub(crate) fn lead_order(containers: &[usize], fillers: &[usize], lead: usize) -
 
 /// Add an order unless it places the same parts in the same sequence as one already there.
 pub(crate) fn add_order(parts: &[NestPart], instances: &[usize], orders: &mut Vec<Vec<usize>>, order: Vec<usize>) {
-    let same = |o: &Vec<usize>| order.iter().enumerate().all(|(i, &idx)| parts[instances[idx]].id == parts[instances[o[i]]].id);
+    let same = |existing: &Vec<usize>| order.iter().enumerate().all(|(i, &entry)| parts[instances[entry]].id == parts[instances[existing[i]]].id);
     if !orders.iter().any(same) {
         orders.push(order);
     }
@@ -653,41 +653,41 @@ const SQUARE_UP_GAIN: f64 = 0.9;
 /// A part's allowed orientations in degrees: the rotation steps, plus, for a
 /// part drawn askew, the angle at which its bounding box is smallest and the
 /// three quarter turns from there.
-pub fn part_orientations(p: &NestPart, rotations: &[f64], opts: &NestOptions) -> Vec<f64> {
+pub fn part_orientations(part: &NestPart, rotations: &[f64], opts: &NestOptions) -> Vec<f64> {
     if opts.exact_rotations || opts.rotation_step <= 0.0 || opts.rotation_step > 90.0 {
         return rotations.to_vec();
     }
-    let (angle, area) = min_box_angle(p);
+    let (angle, area) = min_box_angle(part);
     let mut step_area = f64::INFINITY;
-    for &r in rotations {
-        let (w, h) = oriented_bbox(p, r * PI / 180.0);
+    for &rot in rotations {
+        let (w, h) = oriented_bbox(part, rot * PI / 180.0);
         step_area = step_area.min(w * h);
     }
     if area > step_area * SQUARE_UP_GAIN {
         return rotations.to_vec();
     }
     let mut out = rotations.to_vec();
-    for q in [0.0, 90.0, 180.0, 270.0] {
+    for quarter in [0.0, 90.0, 180.0, 270.0] {
         // JavaScript's %, which keeps the sign of the dividend, twice over.
-        out.push((((angle + q) % 360.0) + 360.0) % 360.0);
+        out.push((((angle + quarter) % 360.0) + 360.0) % 360.0);
     }
     out
 }
 
 /// The rotation (degrees) that makes a part's bounding box smallest, and that
 /// box's area: one of the turns that level an edge of the convex hull.
-fn min_box_angle(p: &NestPart) -> (f64, f64) {
-    let (angle, area, _) = min_box(p);
+fn min_box_angle(part: &NestPart) -> (f64, f64) {
+    let (angle, area, _) = min_box(part);
     (angle, area)
 }
 
 /// min_box_angle(), and the longer side of that box.
-fn min_box(p: &NestPart) -> (f64, f64, f64) {
-    let pts: Vec<Pt> = p.rings.iter().chain(p.opens.iter()).flatten().copied().collect();
+fn min_box(part: &NestPart) -> (f64, f64, f64) {
+    let pts: Vec<Pt> = part.rings.iter().chain(part.opens.iter()).flatten().copied().collect();
     if pts.len() < 3 {
-        return (0.0, p.width * p.height, p.width.max(p.height));
+        return (0.0, part.width * part.height, part.width.max(part.height));
     }
-    let mut best_long = p.width.max(p.height);
+    let mut best_long = part.width.max(part.height);
     let hull = convex_hull(&pts);
     let mut best_area = f64::INFINITY;
     let mut best = 0.0;
@@ -695,12 +695,12 @@ fn min_box(p: &NestPart) -> (f64, f64, f64) {
         let a = hull[i];
         let b = hull[(i + 1) % hull.len()];
         let turn = -(b.y - a.y).atan2(b.x - a.x);
-        let c = crate::trig::cos(turn);
-        let s = crate::trig::sin(turn);
+        let cos = crate::trig::cos(turn);
+        let sin = crate::trig::sin(turn);
         let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
-        for q in &hull {
-            let x = q.x * c - q.y * s;
-            let y = q.x * s + q.y * c;
+        for corner in &hull {
+            let x = corner.x * cos - corner.y * sin;
+            let y = corner.x * sin + corner.y * cos;
             if x < min_x {
                 min_x = x;
             }
@@ -728,17 +728,17 @@ fn min_box(p: &NestPart) -> (f64, f64, f64) {
 pub(crate) fn convex_hull(pts: &[Pt]) -> Vec<Pt> {
     let mut sorted = pts.to_vec();
     sorted.sort_by(|a, b| {
-        let d = if a.x - b.x != 0.0 { a.x - b.x } else { a.y - b.y };
-        d.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal)
+        let diff = if a.x - b.x != 0.0 { a.x - b.x } else { a.y - b.y };
+        diff.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal)
     });
     let cross = |o: Pt, a: Pt, b: Pt| (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
     let half = |list: &[Pt]| -> Vec<Pt> {
         let mut out: Vec<Pt> = Vec::new();
-        for &q in list {
-            while out.len() >= 2 && cross(out[out.len() - 2], out[out.len() - 1], q) <= 0.0 {
+        for &point in list {
+            while out.len() >= 2 && cross(out[out.len() - 2], out[out.len() - 1], point) <= 0.0 {
                 out.pop();
             }
-            out.push(q);
+            out.push(point);
         }
         out.pop();
         out
@@ -764,16 +764,16 @@ fn auto_resolution(inner_w_u: f64, min_part_dim: f64) -> f64 {
     floor.max(base.min(fine))
 }
 
-pub(crate) fn oriented_bbox(p: &NestPart, theta: f64) -> (f64, f64) {
-    let c = crate::trig::cos(theta);
-    let s = crate::trig::sin(theta);
+pub(crate) fn oriented_bbox(part: &NestPart, theta: f64) -> (f64, f64) {
+    let cos = crate::trig::cos(theta);
+    let sin = crate::trig::sin(theta);
     let mut min_x = f64::INFINITY;
     let mut min_y = f64::INFINITY;
     let mut max_x = f64::NEG_INFINITY;
     let mut max_y = f64::NEG_INFINITY;
     let mut visit = |pt: &Pt| {
-        let x = pt.x * c - pt.y * s;
-        let y = pt.x * s + pt.y * c;
+        let x = pt.x * cos - pt.y * sin;
+        let y = pt.x * sin + pt.y * cos;
         if x < min_x {
             min_x = x;
         }
@@ -787,13 +787,13 @@ pub(crate) fn oriented_bbox(p: &NestPart, theta: f64) -> (f64, f64) {
             max_y = y;
         }
     };
-    for r in &p.rings {
-        for pt in r {
+    for ring in &part.rings {
+        for pt in ring {
             visit(pt);
         }
     }
-    for o in &p.opens {
-        for pt in o {
+    for open in &part.opens {
+        for pt in open {
             visit(pt);
         }
     }
@@ -803,19 +803,19 @@ pub(crate) fn oriented_bbox(p: &NestPart, theta: f64) -> (f64, f64) {
     (max_x - min_x, max_y - min_y)
 }
 
-fn build_mask(p: &NestPart, theta: f64, mirror: bool, scale: f64) -> Option<Mask> {
-    let c = crate::trig::cos(theta);
-    let s = crate::trig::sin(theta);
-    let xf = |pt: &Pt| -> GPt {
-        let px = if mirror { -pt.x } else { pt.x };
-        GPt { x: px * c - pt.y * s, y: px * s + pt.y * c }
+fn build_mask(part: &NestPart, theta: f64, mirror: bool, scale: f64) -> Option<Mask> {
+    let cos = crate::trig::cos(theta);
+    let sin = crate::trig::sin(theta);
+    let transform = |pt: &Pt| -> GPt {
+        let x = if mirror { -pt.x } else { pt.x };
+        GPt { x: x * cos - pt.y * sin, y: x * sin + pt.y * cos }
     };
     let mut min_x = f64::INFINITY;
     let mut min_y = f64::INFINITY;
     let mut max_x = f64::NEG_INFINITY;
     let mut max_y = f64::NEG_INFINITY;
-    let mut rings: Vec<Vec<GPt>> = p.rings.iter().map(|r| r.iter().map(&xf).collect()).collect();
-    let mut opens: Vec<Vec<GPt>> = p.opens.iter().map(|o| o.iter().map(&xf).collect()).collect();
+    let mut rings: Vec<Vec<GPt>> = part.rings.iter().map(|ring| ring.iter().map(&transform).collect()).collect();
+    let mut opens: Vec<Vec<GPt>> = part.opens.iter().map(|open| open.iter().map(&transform).collect()).collect();
     for poly in rings.iter().chain(opens.iter()) {
         for pt in poly {
             if pt.x < min_x {
@@ -851,29 +851,29 @@ fn build_mask(p: &NestPart, theta: f64, mirror: bool, scale: f64) -> Option<Mask
         return None; // pathological resolution/part combination
     }
     let grid = rasterize(&rings, &opens, scale, w, h);
-    let st = (w.min(h) / 6).clamp(1, 8);
-    let band = band_mask(&grid, st);
+    let band_rows = (w.min(h) / 6).clamp(1, 8);
+    let band = band_mask(&grid, band_rows);
     let (key_row, key_col, key_run_len) = key_run(&grid, w, h);
     let (band_row, band_col, band_run) = key_run(&band, w, h);
     let mut probes: Vec<(usize, usize)> = Vec::new();
     for k in 0..PROBES {
-        let r = (2 * k + 1) * h / (2 * PROBES);
-        if r != key_row && probes.last().map_or(true, |p| p.0 != r) {
-            probes.push((r, longest_run(&grid, r, 0, w, true)));
+        let row = (2 * k + 1) * h / (2 * PROBES);
+        if row != key_row && probes.last().map_or(true, |probe| probe.0 != row) {
+            probes.push((row, longest_run(&grid, row, 0, w, true)));
         }
     }
     let mass = {
-        let (mut n, mut sx, mut sy) = (0u64, 0u64, 0u64);
+        let (mut cells, mut sum_x, mut sum_y) = (0u64, 0u64, 0u64);
         for y in 0..h {
             for x in 0..w {
                 if grid.get(x as i64, y as i64) == 1 {
-                    n += 1;
-                    sx += x as u64;
-                    sy += y as u64;
+                    cells += 1;
+                    sum_x += x as u64;
+                    sum_y += y as u64;
                 }
             }
         }
-        if n > 0 { (sy as f64 / n as f64, sx as f64 / n as f64) } else { (0.0, 0.0) }
+        if cells > 0 { (sum_y as f64 / cells as f64, sum_x as f64 / cells as f64) } else { (0.0, 0.0) }
     };
     Some(Mask {
         mass,
@@ -889,7 +889,7 @@ fn build_mask(p: &NestPart, theta: f64, mirror: bool, scale: f64) -> Option<Mask
         theta,
         mirror,
         dilated: None,
-        st,
+        band_rows,
         band,
         dilated_c: None,
         key_row,
@@ -909,23 +909,23 @@ fn scan_row(occ: &BitGrid, mask: &Mask, max_x: usize, pad: usize, y: usize, x0: 
     while x <= max_x {
         // On to where the mask's longest stretch of cells next finds room.
         match next_room(occ, key_y, x + pad + mask.key_col, mask.key_run, false) {
-            Some(c) => x = c - pad - mask.key_col,
+            Some(room_col) => x = room_col - pad - mask.key_col,
             None => return None,
         }
         if x > max_x {
             return None;
         }
-        let d = collide(occ, &mask.grid, x + pad, y + pad);
-        if d == 0 {
+        let skip = collide(occ, &mask.grid, x + pad, y + pad);
+        if skip == 0 {
             return Some(x);
         }
-        x += d;
+        x += skip;
     }
     None
 }
 
 /// Bottom-left first fit: the lowest row, then leftmost column, where the mask
-/// is free. Rows go in bands of mask.st: sweeping the band mask proves every
+/// is free. Rows go in bands of mask.band_rows: sweeping the band mask proves every
 /// position it rejects collides on all rows of the band, and a band with any
 /// free position is refined row by row. collide()'s skip distances only jump
 /// over positions proven to collide, so narrow slots are never skipped over.
@@ -934,7 +934,7 @@ fn scan_row(occ: &BitGrid, mask: &Mask, max_x: usize, pad: usize, y: usize, x0: 
 /// With `overhang` the position may reach OVERHANG pixels past the far edges.
 fn find_fit(
     sheet: &mut Sheet,
-    mi: usize,
+    mask_index: usize,
     mask: &Mask,
     inner_w_px: f64,
     inner_h_px: Option<f64>,
@@ -946,50 +946,50 @@ fn find_fit(
     // Search Sheet::hull instead of the plain occupancy (needs `cap`; not remembered).
     hull: bool,
 ) -> Option<(usize, usize)> {
-    let over = if overhang { OVERHANG as f64 } else { 0.0 };
+    let overhang_px = if overhang { OVERHANG as f64 } else { 0.0 };
     // Positions are whole pixels, but the part's far edge is checked exactly.
-    let max_x = (inner_w_px - mask.w_px + PX_EPS).floor() + over;
+    let max_x = (inner_w_px - mask.w_px + PX_EPS).floor() + overhang_px;
     if max_x < 0.0 {
         return None;
     }
     let mut max_x = max_x as usize;
     let mut y_limit: Option<usize> = match inner_h_px {
-        Some(ih) => {
-            let yl = (ih - mask.h_px + PX_EPS).floor() + over;
-            if yl < 0.0 {
+        Some(inner_h) => {
+            let max_y = (inner_h - mask.h_px + PX_EPS).floor() + overhang_px;
+            if max_y < 0.0 {
                 return None;
             }
-            Some(yl as usize)
+            Some(max_y as usize)
         }
         None => None,
     };
-    if let Some((cx, cy)) = cap {
-        max_x = max_x.min(cx);
-        if cy != usize::MAX {
-            y_limit = Some(y_limit.map_or(cy, |yl| yl.min(cy)));
+    if let Some((cap_x, cap_y)) = cap {
+        max_x = max_x.min(cap_x);
+        if cap_y != usize::MAX {
+            y_limit = Some(y_limit.map_or(cap_y, |limit| limit.min(cap_y)));
         }
     }
     let slot = match cap {
-        Some((_, cy)) if cy == usize::MAX => 1,
+        Some((_, cap_y)) if cap_y == usize::MAX => 1,
         _ => 0,
     };
     // A capped search can only resume from an earlier one under the same cap.
     let known = match cap {
         _ if hull => None,
-        Some((cx, cy)) => match sheet.fits_cap[slot].get(&mi) {
-            Some(&(px, py, pos)) if px == cx && py == cy => Some(pos),
+        Some((cap_x, cap_y)) => match sheet.fits_cap[slot].get(&mask_index) {
+            Some(&(known_cap_x, known_cap_y, pos)) if known_cap_x == cap_x && known_cap_y == cap_y => Some(pos),
             _ => None,
         },
-        None => (if overhang { &sheet.fits_over } else { &sheet.fits }).get(&mi).copied(),
+        None => (if overhang { &sheet.fits_over } else { &sheet.fits }).get(&mask_index).copied(),
     };
     let prev = match known {
         Some(None) => return None,
-        Some(Some(p)) => Some(p),
+        Some(Some(pos)) => Some(pos),
         None => None,
     };
     let top_nest = sheet.top_nest;
     let scan_top = match y_limit {
-        Some(yl) => top_nest.min(yl),
+        Some(limit) => top_nest.min(limit),
         None => top_nest,
     };
     let found = {
@@ -997,22 +997,22 @@ fn find_fit(
     // would land on (Sheet::free_run): if not, no position in row y is free.
     let free_run = &sheet.free_run;
     let room_in = |y: usize| -> bool {
-        let room = |row: usize, len: usize| free_run.get(row).map_or(true, |&r| r == u32::MAX || r as usize >= len);
-        room(y + pad + mask.key_row, mask.key_run) && mask.probes.iter().all(|&(r, len)| room(y + pad + r, len))
+        let room = |row: usize, len: usize| free_run.get(row).map_or(true, |&run| run == u32::MAX || run as usize >= len);
+        room(y + pad + mask.key_row, mask.key_run) && mask.probes.iter().all(|&(row, len)| room(y + pad + row, len))
     };
     let grid: &mut BitGrid = if hull { sheet.hull.as_mut().expect("hull grid") } else { &mut sheet.occ };
     let mut found: Option<(usize, usize)> = None;
     let mut y = 0usize;
-    if let Some((px, py)) = prev {
-        if room_in(py) {
-            grid.ensure_rows(py + pad + mask.h);
-            found = scan_row(&*grid, mask, max_x, pad, py, px).map(|x| (x, py));
+    if let Some((prev_x, prev_y)) = prev {
+        if room_in(prev_y) {
+            grid.ensure_rows(prev_y + pad + mask.h);
+            found = scan_row(&*grid, mask, max_x, pad, prev_y, prev_x).map(|x| (x, prev_y));
         }
-        y = py + 1;
+        y = prev_y + 1;
     }
     while found.is_none() && y <= scan_top {
-        let end = (y + mask.st - 1).min(scan_top);
-        if !(y..=end).any(|fy| room_in(fy)) {
+        let end = (y + mask.band_rows - 1).min(scan_top);
+        if !(y..=end).any(|row| room_in(row)) {
             y = end + 1;
             continue;
         }
@@ -1024,26 +1024,26 @@ fn find_fit(
             // no room, no row of the band has a free position either.
             if mask.band_run > 0 {
                 match next_room(&*grid, y + pad + mask.band_row, x + pad + mask.band_col, mask.band_run, false) {
-                    Some(c) => x = c - pad - mask.band_col,
+                    Some(room_col) => x = room_col - pad - mask.band_col,
                     None => break,
                 }
                 if x > max_x {
                     break;
                 }
             }
-            let d = collide(&*grid, &mask.band, x + pad, y + pad);
-            if d == 0 {
+            let skip = collide(&*grid, &mask.band, x + pad, y + pad);
+            if skip == 0 {
                 // Everything left of x collides on every band row.
-                let mut fy = y;
-                while fy <= end && found.is_none() {
-                    if room_in(fy) {
-                        found = scan_row(&*grid, mask, max_x, pad, fy, x).map(|fx| (fx, fy));
+                let mut row = y;
+                while row <= end && found.is_none() {
+                    if room_in(row) {
+                        found = scan_row(&*grid, mask, max_x, pad, row, x).map(|fit_x| (fit_x, row));
                     }
-                    fy += 1;
+                    row += 1;
                 }
                 break;
             }
-            x += d;
+            x += skip;
         }
         y = end + 1;
     }
@@ -1052,12 +1052,12 @@ fn find_fit(
     if hull {
         return found;
     }
-    if let Some((cx, cy)) = cap {
-        sheet.fits_cap[slot].insert(mi, (cx, cy, found));
+    if let Some((cap_x, cap_y)) = cap {
+        sheet.fits_cap[slot].insert(mask_index, (cap_x, cap_y, found));
     } else if overhang {
-        sheet.fits_over.insert(mi, found);
+        sheet.fits_over.insert(mask_index, found);
     } else {
-        sheet.fits.insert(mi, found);
+        sheet.fits.insert(mask_index, found);
     }
     found
 }
@@ -1103,7 +1103,7 @@ fn ensure_contact(sheet: &mut Sheet, rows: usize, pad_c: usize, inner_w: usize) 
 
 /// Best position for any allowed orientation of the part on one sheet: the
 /// policy picks among each orientation's lowest-left fit. Returns (mask, x, y).
-fn best_on_sheet(ctx: &mut NestContext, pi: usize, sheet: &mut Sheet, overhang: bool) -> Option<(usize, usize, usize)> {
+fn best_on_sheet(ctx: &mut NestContext, part_index: usize, sheet: &mut Sheet, overhang: bool) -> Option<(usize, usize, usize)> {
     let policy = ctx.policy;
     let fill = ctx.fill;
     let strip = ctx.sheet_h.is_none() && ctx.opts.sheet_width.is_some();
@@ -1111,15 +1111,15 @@ fn best_on_sheet(ctx: &mut NestContext, pi: usize, sheet: &mut Sheet, overhang: 
     let mut best_contact: i64 = -1;
     let mut best_growth: i64 = i64::MAX;
     let mut best_span: i64 = i64::MAX;
-    let rotations = ctx.rotations_for(pi);
+    let rotations = ctx.rotations_for(part_index);
     let level = ctx.level;
-    for mir_i in 0..ctx.mirrors.len() {
-        let mir = ctx.mirrors[mir_i];
+    for mirror_index in 0..ctx.mirrors.len() {
+        let mirrored = ctx.mirrors[mirror_index];
         for &rot in &rotations {
-            let Some(mi) = ctx.get_mask(pi, rot, mir) else { continue };
+            let Some(mask_index) = ctx.get_mask(part_index, rot, mirrored) else { continue };
             let (inner_w, pad, pad_c) = (ctx.inner_w, ctx.pad, ctx.pad_c);
             let (inner_w_px, inner_h_px) = (ctx.inner_w_px, ctx.inner_h_px);
-            let mask = &ctx.masks[mi];
+            let mask = &ctx.masks[mask_index];
             // PassSpec.fill: how much a position would add to what the sheet
             // already uses: length for a strip, bounding-box area otherwise.
             let growth = |sheet: &Sheet, x: usize, y: usize| -> i64 {
@@ -1131,13 +1131,13 @@ fn best_on_sheet(ctx: &mut NestContext, pi: usize, sheet: &mut Sheet, overhang: 
                     w * h - (sheet.used_w * sheet.used_h) as i64
                 }
             };
-            let Some(pos) = find_fit(sheet, mi, mask, inner_w_px, inner_h_px, pad, overhang, None, false) else { continue };
+            let Some(pos) = find_fit(sheet, mask_index, mask, inner_w_px, inner_h_px, pad, overhang, None, false) else { continue };
             let mut candidates = [Some(pos), None, None, None];
             // The lowest spot may lie outside what is used so far while a hole
             // or gap inside it is free: look for one of those too.
             if fill > 0 && !strip && growth(sheet, pos.0, pos.1) > 0 && sheet.used_w >= mask.w && sheet.used_h >= mask.h {
                 let cap = (sheet.used_w - mask.w, sheet.used_h - mask.h);
-                candidates[1] = find_fit(sheet, mi, mask, inner_w_px, inner_h_px, pad, false, Some(cap), false);
+                candidates[1] = find_fit(sheet, mask_index, mask, inner_w_px, inner_h_px, pad, false, Some(cap), false);
             }
             // The lowest spot may also be slack beside the nest while a window is free.
             if fill > 0
@@ -1148,20 +1148,20 @@ fn best_on_sheet(ctx: &mut NestContext, pi: usize, sheet: &mut Sheet, overhang: 
                 && span_growth(sheet, pos.0, pos.1, mask.w, mask.h) > 0
             {
                 let cap = (sheet.used_w - mask.w, sheet.used_h - mask.h);
-                candidates[3] = find_fit(sheet, mi, mask, inner_w_px, inner_h_px, pad, false, Some(cap), true);
+                candidates[3] = find_fit(sheet, mask_index, mask, inner_w_px, inner_h_px, pad, false, Some(cap), true);
             }
             // Or one that makes the nest taller but no wider (PassSpec.stack).
             if fill == 2 && !strip && growth(sheet, pos.0, pos.1) > 0 && sheet.used_w >= mask.w {
                 let cap = (sheet.used_w - mask.w, usize::MAX);
-                candidates[2] = find_fit(sheet, mi, mask, inner_w_px, inner_h_px, pad, false, Some(cap), false);
+                candidates[2] = find_fit(sheet, mask_index, mask, inner_w_px, inner_h_px, pad, false, Some(cap), false);
             }
             for (x, y) in candidates.into_iter().flatten() {
-                let g = if fill > 0 { growth(sheet, x, y) } else { 0 };
-                if sheet_best.is_some() && g > best_growth {
+                let added = if fill > 0 { growth(sheet, x, y) } else { 0 };
+                if sheet_best.is_some() && added > best_growth {
                     continue;
                 }
-                let sp = if fill > 0 { span_growth(sheet, x, y, mask.w, mask.h) } else { 0 };
-                let c = if policy == Policy::Contact {
+                let span = if fill > 0 { span_growth(sheet, x, y, mask.w, mask.h) } else { 0 };
+                let contact = if policy == Policy::Contact {
                     ensure_contact(sheet, y + pad_c + mask.h, pad_c, inner_w);
                     overlap_count(&sheet.occ_c, &mask.grid, x + pad_c, y + pad_c) as i64
                 } else {
@@ -1169,21 +1169,21 @@ fn best_on_sheet(ctx: &mut NestContext, pi: usize, sheet: &mut Sheet, overhang: 
                 };
                 let better = match sheet_best {
                     None => true,
-                    Some((_, bx, by)) => {
-                        g < best_growth
-                            || sp < best_span
-                            || (sp == best_span && (c > best_contact || (c == best_contact && (y < by || (y == by && x < bx)))))
+                    Some((_, best_x, best_y)) => {
+                        added < best_growth
+                            || span < best_span
+                            || (span == best_span && (contact > best_contact || (contact == best_contact && (y < best_y || (y == best_y && x < best_x)))))
                             // PassSpec.level: the same spot, as good in
                             // every way; then the orientation with its weight
                             // lower, then further left.
-                            || (level && g == best_growth && sp == best_span && c == best_contact && y == by && x == bx && lower_mass(mask.mass, ctx.masks[sheet_best.unwrap().0].mass))
+                            || (level && added == best_growth && span == best_span && contact == best_contact && y == best_y && x == best_x && lower_mass(mask.mass, ctx.masks[sheet_best.unwrap().0].mass))
                     }
                 };
                 if better {
-                    sheet_best = Some((mi, x, y));
-                    best_contact = c;
-                    best_growth = g;
-                    best_span = sp;
+                    sheet_best = Some((mask_index, x, y));
+                    best_contact = contact;
+                    best_growth = added;
+                    best_span = span;
                 }
             }
         }
@@ -1217,15 +1217,15 @@ impl NestContext {
     /// None if the instance has no such orientation. For putting a finished
     /// layout back on the grid.
     pub fn mask_of(&mut self, instance: usize, theta: f64, mirror: bool) -> Option<(usize, f64, f64, f64, f64)> {
-        let pi = self.instances[instance];
-        let rotations = self.rotations_for(pi);
-        for mir_i in 0..self.mirrors.len() {
-            let mir = self.mirrors[mir_i];
+        let part_index = self.instances[instance];
+        let rotations = self.rotations_for(part_index);
+        for mirror_index in 0..self.mirrors.len() {
+            let mirrored = self.mirrors[mirror_index];
             for &rot in &rotations {
-                if let Some(mi) = self.get_mask(pi, rot, mir) {
-                    let m = &self.masks[mi];
-                    if m.mirror == mirror && (m.theta - theta).abs() < 1e-12 {
-                        return Some((mi, m.off_x, m.off_y, m.w_u, m.h_u));
+                if let Some(mask_index) = self.get_mask(part_index, rot, mirrored) {
+                    let mask = &self.masks[mask_index];
+                    if mask.mirror == mirror && (mask.theta - theta).abs() < 1e-12 {
+                        return Some((mask_index, mask.off_x, mask.off_y, mask.w_u, mask.h_u));
                     }
                 }
             }
@@ -1247,9 +1247,9 @@ impl NestContext {
         if sheet.free_run.len() < y1 + pad {
             sheet.free_run.resize(y1 + pad, u32::MAX);
         }
-        for r in y0 + pad..y1 + pad {
-            sheet.occ.fill_span(r, (x0 + pad) as i64, (x1 + pad) as i64 - 1);
-            sheet.free_run[r] = longest_run(&sheet.occ, r, pad, occ_w, false) as u32;
+        for row in y0 + pad..y1 + pad {
+            sheet.occ.fill_span(row, (x0 + pad) as i64, (x1 + pad) as i64 - 1);
+            sheet.free_run[row] = longest_run(&sheet.occ, row, pad, occ_w, false) as u32;
         }
         sheet.top_nest = sheet.top_nest.max(y1);
     }
@@ -1260,10 +1260,10 @@ impl NestContext {
     /// Returns [x, y, w, h, weight] per piece.
     pub fn sheet_leftover(&self, placements: &[f64], w: f64, h: f64, min_share: f64, min_width: f64) -> Vec<f64> {
         let mut parts: Vec<Vec<Vec<GPt>>> = Vec::new();
-        for pl in placements.chunks_exact(6) {
-            let id = pl[0] as i32;
+        for placement in placements.chunks_exact(6) {
+            let id = placement[0] as i32;
             let Some(part) = self.parts.iter().find(|p| p.id == id) else { continue };
-            let (mirror, cos, sin, tx, ty) = (pl[1] != 0.0, pl[2], pl[3], pl[4], pl[5]);
+            let (mirror, cos, sin, tx, ty) = (placement[1] != 0.0, placement[2], placement[3], placement[4], placement[5]);
             parts.push(
                 part.rings
                     .iter()
@@ -1292,61 +1292,61 @@ impl NestContext {
     /// Best free position for an instance: on sheet `target` if it fits there,
     /// else on the first sheet with room, else on a new sheet. Does not stamp.
     pub fn place(&mut self, instance: usize, target: Option<usize>, overhang: bool) -> Option<Fit> {
-        let pi = self.instances[instance];
+        let part_index = self.instances[instance];
         // The sheets are taken out while searching: masks are built on demand,
         // which needs the rest of the context mutably.
         let mut sheets = std::mem::take(&mut self.sheets);
         let mut best: Option<(usize, usize, usize, usize)> = None; // (sheet, mask, x, y)
-        if let Some(t) = target {
-            if t < sheets.len() {
-                if let Some((mi, x, y)) = best_on_sheet(self, pi, &mut sheets[t], overhang) {
-                    best = Some((t, mi, x, y));
+        if let Some(target_sheet) = target {
+            if target_sheet < sheets.len() {
+                if let Some((mask_index, x, y)) = best_on_sheet(self, part_index, &mut sheets[target_sheet], overhang) {
+                    best = Some((target_sheet, mask_index, x, y));
                 }
             }
         }
-        let mut si = 0usize;
-        while si < sheets.len() && best.is_none() {
-            if Some(si) != target {
-                if let Some((mi, x, y)) = best_on_sheet(self, pi, &mut sheets[si], overhang) {
-                    best = Some((si, mi, x, y));
+        let mut sheet_index = 0usize;
+        while sheet_index < sheets.len() && best.is_none() {
+            if Some(sheet_index) != target {
+                if let Some((mask_index, x, y)) = best_on_sheet(self, part_index, &mut sheets[sheet_index], overhang) {
+                    best = Some((sheet_index, mask_index, x, y));
                 }
             }
-            si += 1;
+            sheet_index += 1;
         }
         if best.is_none() {
             let mut fits_empty = false;
-            let rotations = self.rotations_for(pi);
-            for mir_i in 0..self.mirrors.len() {
+            let rotations = self.rotations_for(part_index);
+            for mirror_index in 0..self.mirrors.len() {
                 for &rot in &rotations {
-                    let mir = self.mirrors[mir_i];
-                    if self.get_mask(pi, rot, mir).is_some() {
+                    let mirrored = self.mirrors[mirror_index];
+                    if self.get_mask(part_index, rot, mirrored).is_some() {
                         fits_empty = true;
                     }
                 }
             }
             if fits_empty {
                 sheets.push(new_sheet(self));
-                let si = sheets.len() - 1;
-                if let Some((mi, x, y)) = best_on_sheet(self, pi, &mut sheets[si], overhang) {
-                    best = Some((si, mi, x, y));
+                let sheet_index = sheets.len() - 1;
+                if let Some((mask_index, x, y)) = best_on_sheet(self, part_index, &mut sheets[sheet_index], overhang) {
+                    best = Some((sheet_index, mask_index, x, y));
                 }
             }
         }
         self.sheets = sheets;
-        best.map(|(sheet, mi, x, y)| {
-            let m = &self.masks[mi];
+        best.map(|(sheet, mask_index, x, y)| {
+            let mask = &self.masks[mask_index];
             Fit {
                 sheet,
-                mask: mi,
+                mask: mask_index,
                 x,
                 y,
-                part_id: self.parts[pi].id,
-                theta: m.theta,
-                mirror: m.mirror,
-                off_x: m.off_x,
-                off_y: m.off_y,
-                w_u: m.w_u,
-                h_u: m.h_u,
+                part_id: self.parts[part_index].id,
+                theta: mask.theta,
+                mirror: mask.mirror,
+                off_x: mask.off_x,
+                off_y: mask.off_y,
+                w_u: mask.w_u,
+                h_u: mask.h_u,
             }
         })
     }
@@ -1354,43 +1354,43 @@ impl NestContext {
     /// Mark a placed part as occupied. (x, y) is the pixel its bounding-box min
     /// falls into; span_x / span_y say it sits between pixels on that axis and
     /// so also reaches into the pixels one further.
-    pub fn stamp(&mut self, sheet: usize, mask: usize, x: usize, y: usize, span_x: bool, span_y: bool) {
+    pub fn stamp(&mut self, sheet: usize, mask_index: usize, x: usize, y: usize, span_x: bool, span_y: bool) {
         let gap_px = self.gap_px;
         let (pad_c, inner_w) = (self.pad_c, self.inner_w);
         let (fill, pad) = (self.fill, self.pad);
         let contact = self.policy == Policy::Contact;
-        if self.masks[mask].dilated.is_none() {
-            self.masks[mask].dilated = Some(dilate(&self.masks[mask].grid, gap_px));
+        if self.masks[mask_index].dilated.is_none() {
+            self.masks[mask_index].dilated = Some(dilate(&self.masks[mask_index].grid, gap_px));
         }
-        if contact && self.masks[mask].dilated_c.is_none() {
-            self.masks[mask].dilated_c = Some(dilate(&self.masks[mask].grid, gap_px + 1));
+        if contact && self.masks[mask_index].dilated_c.is_none() {
+            self.masks[mask_index].dilated_c = Some(dilate(&self.masks[mask_index].grid, gap_px + 1));
         }
-        let m = &self.masks[mask];
+        let mask = &self.masks[mask_index];
         let sheet = &mut self.sheets[sheet];
         // A part between pixels is covered by its whole-pixel mask at both
         // neighbouring positions.
         for dy in 0..=(span_y as usize) {
             for dx in 0..=(span_x as usize) {
-                or_into(&mut sheet.occ, m.dilated.as_ref().unwrap(), x + dx, y + dy);
+                or_into(&mut sheet.occ, mask.dilated.as_ref().unwrap(), x + dx, y + dy);
                 if contact {
-                    let dc = m.dilated_c.as_ref().unwrap();
-                    ensure_contact(sheet, y + dy + dc.h, pad_c, inner_w);
-                    or_into(&mut sheet.occ_c, dc, x + dx, y + dy);
+                    let contact_zone = mask.dilated_c.as_ref().unwrap();
+                    ensure_contact(sheet, y + dy + contact_zone.h, pad_c, inner_w);
+                    or_into(&mut sheet.occ_c, contact_zone, x + dx, y + dy);
                 }
             }
         }
         let occ_w = sheet.occ.w.min(pad + inner_w + OVERHANG + 1);
-        let end = y + span_y as usize + m.dilated.as_ref().unwrap().h;
+        let end = y + span_y as usize + mask.dilated.as_ref().unwrap().h;
         if sheet.free_run.len() < end {
             sheet.free_run.resize(end, u32::MAX);
         }
-        for r in y..end {
-            sheet.free_run[r] = longest_run(&sheet.occ, r, pad, occ_w, false) as u32;
+        for row in y..end {
+            sheet.free_run[row] = longest_run(&sheet.occ, row, pad, occ_w, false) as u32;
         }
-        sheet.top_nest = sheet.top_nest.max(y + span_y as usize + m.h + gap_px);
-        sheet.used_w = sheet.used_w.max(x + span_x as usize + m.w);
-        sheet.used_h = sheet.used_h.max(y + span_y as usize + m.h);
-        let (x1, y1) = (x + span_x as usize + m.w, y + span_y as usize + m.h);
+        sheet.top_nest = sheet.top_nest.max(y + span_y as usize + mask.h + gap_px);
+        sheet.used_w = sheet.used_w.max(x + span_x as usize + mask.w);
+        sheet.used_h = sheet.used_h.max(y + span_y as usize + mask.h);
+        let (x1, y1) = (x + span_x as usize + mask.w, y + span_y as usize + mask.h);
         span_stamp(&mut sheet.row_lo, &mut sheet.row_hi, y, y1, x, x1);
         span_stamp(&mut sheet.col_lo, &mut sheet.col_hi, x, x1, y, y1);
         if fill > 0 {
@@ -1400,15 +1400,15 @@ impl NestContext {
             let end = sheet.used_h.min(y1 + gap_px);
             sheet.occ.ensure_rows(end + pad);
             hull.ensure_rows(end + pad);
-            for r in y.saturating_sub(gap_px)..end {
-                let row = (r + pad) * words;
-                hull.data[row..row + words].copy_from_slice(&sheet.occ.data[row..row + words]);
-                let hi = sheet.row_hi.get(r).copied().unwrap_or(0);
+            for row in y.saturating_sub(gap_px)..end {
+                let word_start = (row + pad) * words;
+                hull.data[word_start..word_start + words].copy_from_slice(&sheet.occ.data[word_start..word_start + words]);
+                let hi = sheet.row_hi.get(row).copied().unwrap_or(0);
                 if hi == 0 {
-                    hull.fill_span(r + pad, 0, w as i64 - 1);
+                    hull.fill_span(row + pad, 0, w as i64 - 1);
                 } else {
-                    hull.fill_span(r + pad, 0, (sheet.row_lo[r] + pad) as i64 - 1);
-                    hull.fill_span(r + pad, (hi + pad) as i64, w as i64 - 1);
+                    hull.fill_span(row + pad, 0, (sheet.row_lo[row] + pad) as i64 - 1);
+                    hull.fill_span(row + pad, (hi + pad) as i64, w as i64 - 1);
                 }
             }
         }

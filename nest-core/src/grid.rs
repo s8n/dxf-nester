@@ -34,9 +34,9 @@ impl BitGrid {
         if h <= self.h {
             return;
         }
-        let nh = h.max(self.h * 2).max(64);
-        self.data.resize(self.words * nh, 0);
-        self.h = nh;
+        let new_h = h.max(self.h * 2).max(64);
+        self.data.resize(self.words * new_h, 0);
+        self.h = new_h;
     }
 
     pub fn set(&mut self, x: i64, y: i64) {
@@ -66,20 +66,20 @@ impl BitGrid {
         }
         let x1 = x1i as usize;
         let row = y * self.words;
-        let w0 = x0 >> 5;
-        let w1 = x1 >> 5;
+        let first_word = x0 >> 5;
+        let last_word = x1 >> 5;
         let first = 0xffff_ffffu32 << (x0 & 31);
         let last_bits = x1 & 31;
         let last = if last_bits == 31 { 0xffff_ffffu32 } else { (1u32 << (last_bits + 1)) - 1 };
-        if w0 == w1 {
-            self.data[row + w0] |= first & last;
+        if first_word == last_word {
+            self.data[row + first_word] |= first & last;
             return;
         }
-        self.data[row + w0] |= first;
-        for i in (w0 + 1)..w1 {
+        self.data[row + first_word] |= first;
+        for i in (first_word + 1)..last_word {
             self.data[row + i] = 0xffff_ffff;
         }
-        self.data[row + w1] |= last;
+        self.data[row + last_word] |= last;
     }
 }
 
@@ -88,9 +88,9 @@ pub const PX_EPS: f64 = 1e-7;
 
 #[inline]
 pub fn snap_px(v: f64) -> f64 {
-    let r = js_round(v);
-    if (v - r).abs() < PX_EPS {
-        r
+    let rounded = js_round(v);
+    if (v - rounded).abs() < PX_EPS {
+        rounded
     } else {
         v
     }
@@ -105,7 +105,7 @@ pub fn rasterize(rings: &[Vec<Pt>], opens: &[Vec<Pt>], scale: f64, w: usize, h: 
     let mut grid = BitGrid::new(w, h);
     let mut xs: Vec<f64> = Vec::new();
     for y in 0..h {
-        let sy = (y as f64 + 0.5) / scale;
+        let scan_y = (y as f64 + 0.5) / scale;
         xs.clear();
         for ring in rings {
             let n = ring.len();
@@ -116,8 +116,8 @@ pub fn rasterize(rings: &[Vec<Pt>], opens: &[Vec<Pt>], scale: f64, w: usize, h: 
             for i in 0..n {
                 let a = ring[j];
                 let b = ring[i];
-                if (a.y > sy) != (b.y > sy) {
-                    xs.push(a.x + ((sy - a.y) * (b.x - a.x)) / (b.y - a.y));
+                if (a.y > scan_y) != (b.y > scan_y) {
+                    xs.push(a.x + ((scan_y - a.y) * (b.x - a.x)) / (b.y - a.y));
                 }
                 j = i;
             }
@@ -153,11 +153,11 @@ pub fn rasterize(rings: &[Vec<Pt>], opens: &[Vec<Pt>], scale: f64, w: usize, h: 
             );
         }
     };
-    for r in rings {
-        stroke(r, true);
+    for ring in rings {
+        stroke(ring, true);
     }
-    for o in opens {
-        stroke(o, false);
+    for open in opens {
+        stroke(open, false);
     }
     grid
 }
@@ -174,74 +174,74 @@ fn cover(grid: &mut BitGrid, mut x0: f64, mut y0: f64, mut x1: f64, mut y1: f64,
     let xmax = x0.max(x1);
     let w_last = grid.w as i64 - 1;
     let h_last = grid.h as i64 - 1;
-    let span = |grid: &mut BitGrid, j: i64, xa: f64, xb: f64| {
-        if j < 0 {
+    let span = |grid: &mut BitGrid, row: i64, xa: f64, xb: f64| {
+        if row < 0 {
             return;
         }
         if tight {
-            grid.fill_span(j as usize, xa.floor() as i64, xb.ceil() as i64 - 1);
+            grid.fill_span(row as usize, xa.floor() as i64, xb.ceil() as i64 - 1);
         } else {
-            grid.fill_span(j as usize, (xa.floor() as i64).min(w_last), (xb.floor() as i64).min(w_last));
+            grid.fill_span(row as usize, (xa.floor() as i64).min(w_last), (xb.floor() as i64).min(w_last));
         }
     };
     if y0 == y1 {
-        let j = y0.floor();
+        let row = y0.floor();
         if !tight {
-            span(grid, (j as i64).min(h_last), xmin, xmax);
-        } else if j != y0 {
-            span(grid, j as i64, xmin, xmax);
+            span(grid, (row as i64).min(h_last), xmin, xmax);
+        } else if row != y0 {
+            span(grid, row as i64, xmin, xmax);
         }
         return;
     }
     let slope = (x1 - x0) / (y1 - y0);
-    let j1 = if tight { y1.ceil() as i64 - 1 } else { (y1.floor() as i64).min(h_last) };
-    let mut j = y0.floor() as i64;
-    while j <= j1 {
+    let last_row = if tight { y1.ceil() as i64 - 1 } else { (y1.floor() as i64).min(h_last) };
+    let mut row = y0.floor() as i64;
+    while row <= last_row {
         // The stretch of the segment inside this pixel row.
-        let jf = j as f64;
-        let mut xa = if jf <= y0 { x0 } else { snap_px(x0 + (jf - y0) * slope) };
-        let mut xb = if jf + 1.0 >= y1 { x1 } else { snap_px(x0 + (jf + 1.0 - y0) * slope) };
+        let row_f = row as f64;
+        let mut xa = if row_f <= y0 { x0 } else { snap_px(x0 + (row_f - y0) * slope) };
+        let mut xb = if row_f + 1.0 >= y1 { x1 } else { snap_px(x0 + (row_f + 1.0 - y0) * slope) };
         if xa > xb {
             std::mem::swap(&mut xa, &mut xb);
         }
-        span(grid, j, xa.max(xmin), xb.min(xmax));
-        j += 1;
+        span(grid, row, xa.max(xmin), xb.min(xmax));
+        row += 1;
     }
 }
 
-/// Morphological dilation by a (2g+1)² square kernel; result is padded by g on all sides.
-pub fn dilate(src: &BitGrid, g: usize) -> BitGrid {
-    let mut out = BitGrid::new(src.w + 2 * g, src.h + 2 * g);
-    or_into(&mut out, src, g, g);
-    if g == 0 {
+/// Morphological dilation by a (2·radius+1)² square kernel; result is padded by radius on all sides.
+pub fn dilate(src: &BitGrid, radius: usize) -> BitGrid {
+    let mut out = BitGrid::new(src.w + 2 * radius, src.h + 2 * radius);
+    or_into(&mut out, src, radius, radius);
+    if radius == 0 {
         return out;
     }
     let words = out.words;
-    // Horizontal: g passes of row |= row<<1 | row>>1.
-    for _ in 0..g {
+    // Horizontal: radius passes of row |= row<<1 | row>>1.
+    for _ in 0..radius {
         for y in 0..out.h {
             let base = y * words;
             let mut carry_l = 0u32;
             // <<1 pass (left to right)
             for i in 0..words {
-                let v = out.data[base + i];
-                let prev_top = v >> 31;
-                out.data[base + i] = v | ((v << 1) | carry_l);
+                let word = out.data[base + i];
+                let prev_top = word >> 31;
+                out.data[base + i] = word | ((word << 1) | carry_l);
                 carry_l = prev_top;
             }
             // >>1 pass (right to left)
             let mut carry_r = 0u32;
             for i in (0..words).rev() {
-                let v = out.data[base + i];
-                let bottom = v & 1;
-                out.data[base + i] = v | ((v >> 1) | (carry_r << 31));
+                let word = out.data[base + i];
+                let bottom = word & 1;
+                out.data[base + i] = word | ((word >> 1) | (carry_r << 31));
                 carry_r = bottom;
             }
         }
     }
-    // Vertical: g passes of row |= rowAbove | rowBelow (using the previous pass snapshot).
+    // Vertical: radius passes of row |= rowAbove | rowBelow (using the previous pass snapshot).
     let mut prev = std::mem::take(&mut out.data);
-    for _ in 0..g {
+    for _ in 0..radius {
         let mut cur = prev.clone();
         for y in 0..out.h {
             let base = y * words;
@@ -252,9 +252,9 @@ pub fn dilate(src: &BitGrid, g: usize) -> BitGrid {
                 }
             }
             if y + 1 < out.h {
-                let dn = (y + 1) * words;
+                let down = (y + 1) * words;
                 for i in 0..words {
-                    cur[base + i] |= prev[dn + i];
+                    cur[base + i] |= prev[down + i];
                 }
             }
         }
@@ -265,20 +265,20 @@ pub fn dilate(src: &BitGrid, g: usize) -> BitGrid {
 }
 
 /// Vertical erosion for banded fit scanning: row j is the AND of `src` rows
-/// j-st+1 .. j (rows below st-1 stay empty). Every set cell of the result sits
-/// on a set cell of `src` shifted down by each of 0 .. st-1 rows, so if it
-/// collides at (ox, oy) then `src` collides at every (ox, oy .. oy+st-1), and
+/// j-band_rows+1 .. j (rows below band_rows-1 stay empty). Every set cell of the result sits
+/// on a set cell of `src` shifted down by each of 0 .. band_rows-1 rows, so if it
+/// collides at (ox, oy) then `src` collides at every (ox, oy .. oy+band_rows-1), and
 /// collide()'s skip distances carry over to the whole band.
-pub fn band_mask(src: &BitGrid, st: usize) -> BitGrid {
+pub fn band_mask(src: &BitGrid, band_rows: usize) -> BitGrid {
     let mut out = BitGrid::new(src.w, src.h);
     let words = src.words;
-    for y in st.saturating_sub(1)..src.h {
+    for y in band_rows.saturating_sub(1)..src.h {
         for i in 0..words {
-            let mut v = u32::MAX;
-            for k in 0..st {
-                v &= src.data[(y - k) * words + i];
+            let mut word = u32::MAX;
+            for k in 0..band_rows {
+                word &= src.data[(y - k) * words + i];
             }
-            out.data[y * words + i] = v;
+            out.data[y * words + i] = word;
         }
     }
     out
@@ -288,87 +288,87 @@ pub fn band_mask(src: &BitGrid, st: usize) -> BitGrid {
 /// Returns 0 when free; on collision returns a skip distance d >= 1 such that
 /// placements at ox+1 .. ox+d-1 all collide too.
 pub fn collide(occ: &BitGrid, mask: &BitGrid, ox: usize, oy: usize) -> usize {
-    let s = ox & 31;
-    let wi = ox >> 5;
-    let mw = mask.words;
-    let ow = occ.words;
-    let mdata = &mask.data;
-    let odata = &occ.data;
-    for my in 0..mask.h {
-        let mbase = my * mw;
-        let obase = (oy + my) * ow + wi;
+    let shift = ox & 31;
+    let word_offset = ox >> 5;
+    let mask_words = mask.words;
+    let occ_words = occ.words;
+    let mask_data = &mask.data;
+    let occ_data = &occ.data;
+    for mask_y in 0..mask.h {
+        let mask_base = mask_y * mask_words;
+        let occ_base = (oy + mask_y) * occ_words + word_offset;
         let mut carry = 0u32;
         let mut conf_at: isize = -1;
         let mut conf_bits = 0u32;
-        for i in 0..mw {
-            let m = mdata[mbase + i];
+        for i in 0..mask_words {
+            let mask_word = mask_data[mask_base + i];
             let bits: u32;
-            if s == 0 {
-                bits = m;
+            if shift == 0 {
+                bits = mask_word;
             } else {
-                bits = (m << s) | carry;
-                carry = m >> (32 - s);
+                bits = (mask_word << shift) | carry;
+                carry = mask_word >> (32 - shift);
             }
-            let conf = bits & odata[obase + i];
-            if conf != 0 {
+            let conflict = bits & occ_data[occ_base + i];
+            if conflict != 0 {
                 conf_at = i as isize;
-                conf_bits = conf;
+                conf_bits = conflict;
             }
         }
         if carry != 0 {
-            let conf = carry & odata[obase + mw];
-            if conf != 0 {
-                conf_at = mw as isize;
-                conf_bits = conf;
+            let conflict = carry & occ_data[occ_base + mask_words];
+            if conflict != 0 {
+                conf_at = mask_words as isize;
+                conf_bits = conflict;
             }
         }
         if conf_at < 0 {
             continue;
         }
         // Rightmost conflicting occupancy column (absolute) and the mask column on it.
-        let c = (((wi as isize + conf_at) as i64) << 5) + (31 - conf_bits.leading_zeros() as i64);
-        let mcol = c - ox as i64;
-        // Find the highest clear mask bit m0 below mcol in this row: every position
-        // ox' in (ox, c - m0) still has a set mask bit landing on cell c.
+        let conflict_col = (((word_offset as isize + conf_at) as i64) << 5) + (31 - conf_bits.leading_zeros() as i64);
+        let mask_col = conflict_col - ox as i64;
+        // Find the highest clear mask bit m0 below mask_col in this row: every position
+        // ox' in (ox, conflict_col - m0) still has a set mask bit landing on cell conflict_col.
         let mut m0: i64 = -1;
-        if mcol > 0 {
-            let mut w2 = ((mcol - 1) >> 5) as isize;
-            let top = ((mcol - 1) & 31) as u32;
+        if mask_col > 0 {
+            let mut mask_word_index = ((mask_col - 1) >> 5) as isize;
+            let top = ((mask_col - 1) & 31) as u32;
             let top_mask = if top == 31 { 0xffff_ffffu32 } else { (1u32 << (top + 1)) - 1 };
-            let mut inv = !mdata[mbase + w2 as usize] & top_mask;
+            let mut inv = !mask_data[mask_base + mask_word_index as usize] & top_mask;
             loop {
                 if inv != 0 {
-                    m0 = ((w2 as i64) << 5) + (31 - inv.leading_zeros() as i64);
+                    m0 = ((mask_word_index as i64) << 5) + (31 - inv.leading_zeros() as i64);
                     break;
                 }
-                w2 -= 1;
-                if w2 < 0 {
+                mask_word_index -= 1;
+                if mask_word_index < 0 {
                     break;
                 }
-                inv = !mdata[mbase + w2 as usize];
+                inv = !mask_data[mask_base + mask_word_index as usize];
             }
         }
-        // The occupied cells that follow c without a break are in the way just
+        // The occupied cells that follow conflict_col without a break are in the way just
         // the same: the mask's cells from m0+1 on have to get past the last one.
-        let row_base = (oy + my) * ow;
-        let mut e = c;
-        let mut w3 = ((c + 1) >> 5) as usize;
-        if w3 < ow {
-            let mut free = !odata[row_base + w3] & (u32::MAX << ((c + 1) & 31) as u32);
+        let row_base = (oy + mask_y) * occ_words;
+        let mut run_end = conflict_col;
+        let mut occ_word_index = ((conflict_col + 1) >> 5) as usize;
+        if occ_word_index < occ_words {
+            let mut free = !occ_data[row_base + occ_word_index] & (u32::MAX << ((conflict_col + 1) & 31) as u32);
             loop {
                 if free != 0 {
-                    e = ((w3 as i64) << 5) + free.trailing_zeros() as i64 - 1;
+                    run_end = ((occ_word_index as i64) << 5) + free.trailing_zeros() as i64 - 1;
                     break;
                 }
-                w3 += 1;
-                if w3 >= ow {
-                    e = ((ow as i64) << 5) - 1;
+                occ_word_index += 1;
+                if occ_word_index >= occ_words {
+                    run_end = ((occ_words as i64) << 5) - 1;
                     break;
                 }
-                free = !odata[row_base + w3];
+                free = !occ_data[row_base + occ_word_index];
             }
         }
-        return (e - m0 - ox as i64) as usize;
+        return (run_end - m0 - ox as i64) as usize;
     }
     0
 }
@@ -439,57 +439,57 @@ pub fn next_room(grid: &BitGrid, y: usize, from: usize, len: usize, bit: bool) -
 
 /// Count set bits of `mask` (placed at ox, oy) that coincide with set bits of `occ`.
 pub fn overlap_count(occ: &BitGrid, mask: &BitGrid, ox: usize, oy: usize) -> u32 {
-    let s = ox & 31;
-    let wi = ox >> 5;
-    let mw = mask.words;
-    let ow = occ.words;
-    let mdata = &mask.data;
-    let odata = &occ.data;
-    let mut n = 0u32;
-    for my in 0..mask.h {
-        let mbase = my * mw;
-        let obase = (oy + my) * ow + wi;
+    let shift = ox & 31;
+    let word_offset = ox >> 5;
+    let mask_words = mask.words;
+    let occ_words = occ.words;
+    let mask_data = &mask.data;
+    let occ_data = &occ.data;
+    let mut count = 0u32;
+    for mask_y in 0..mask.h {
+        let mask_base = mask_y * mask_words;
+        let occ_base = (oy + mask_y) * occ_words + word_offset;
         let mut carry = 0u32;
-        for i in 0..mw {
-            let m = mdata[mbase + i];
-            let v: u32;
-            if s == 0 {
-                v = m & odata[obase + i];
+        for i in 0..mask_words {
+            let mask_word = mask_data[mask_base + i];
+            let overlap: u32;
+            if shift == 0 {
+                overlap = mask_word & occ_data[occ_base + i];
             } else {
-                v = ((m << s) | carry) & odata[obase + i];
-                carry = m >> (32 - s);
+                overlap = ((mask_word << shift) | carry) & occ_data[occ_base + i];
+                carry = mask_word >> (32 - shift);
             }
-            n += v.count_ones();
+            count += overlap.count_ones();
         }
         if carry != 0 {
-            n += (carry & odata[obase + mw]).count_ones();
+            count += (carry & occ_data[occ_base + mask_words]).count_ones();
         }
     }
-    n
+    count
 }
 
 /// OR `src` into `dst` at (ox, oy).
 pub fn or_into(dst: &mut BitGrid, src: &BitGrid, ox: usize, oy: usize) {
-    let s = ox & 31;
-    let wi = ox >> 5;
-    let sw = src.words;
-    let dw = dst.words;
+    let shift = ox & 31;
+    let word_offset = ox >> 5;
+    let src_words = src.words;
+    let dst_words = dst.words;
     dst.ensure_rows(oy + src.h);
-    for sy in 0..src.h {
-        let sbase = sy * sw;
-        let dbase = (oy + sy) * dw + wi;
+    for src_y in 0..src.h {
+        let src_base = src_y * src_words;
+        let dst_base = (oy + src_y) * dst_words + word_offset;
         let mut carry = 0u32;
-        for i in 0..sw {
-            let m = src.data[sbase + i];
-            if s == 0 {
-                dst.data[dbase + i] |= m;
+        for i in 0..src_words {
+            let src_word = src.data[src_base + i];
+            if shift == 0 {
+                dst.data[dst_base + i] |= src_word;
             } else {
-                dst.data[dbase + i] |= (m << s) | carry;
-                carry = m >> (32 - s);
+                dst.data[dst_base + i] |= (src_word << shift) | carry;
+                carry = src_word >> (32 - shift);
             }
         }
         if carry != 0 {
-            dst.data[dbase + sw] |= carry;
+            dst.data[dst_base + src_words] |= carry;
         }
     }
 }

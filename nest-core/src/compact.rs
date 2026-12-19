@@ -32,8 +32,8 @@ pub fn js_hypot(a: f64, b: f64) -> f64 {
     let mut sum = 0.0f64;
     let mut compensation = 0.0f64;
     for v in [a, b] {
-        let n = v / max;
-        let summand = n * n - compensation;
+        let scaled = v / max;
+        let summand = scaled * scaled - compensation;
         let preliminary = sum + summand;
         compensation = (preliminary - sum) - summand;
         sum = preliminary;
@@ -61,17 +61,17 @@ fn fmax(a: f64, b: f64) -> f64 {
 
 /// Signed area (positive = counter-clockwise): polygonArea() in geom.ts.
 fn polygon_area(pts: &[Pt]) -> f64 {
-    let mut s = 0.0;
+    let mut sum = 0.0;
     let n = pts.len();
     if n == 0 {
         return 0.0;
     }
     let mut j = n - 1;
     for i in 0..n {
-        s += pts[j].x * pts[i].y - pts[i].x * pts[j].y;
+        sum += pts[j].x * pts[i].y - pts[i].x * pts[j].y;
         j = i;
     }
-    s / 2.0
+    sum / 2.0
 }
 
 /// Even-odd ray-cast test: pointInPolygon() in geom.ts.
@@ -102,27 +102,27 @@ struct DirGeom {
     v_min: f64,
     v_max: f64,
     /// Segments with u-extent, stored with u0 < u1.
-    n: usize,
+    seg_count: usize,
     su0: Vec<f64>,
     sv0: Vec<f64>,
     su1: Vec<f64>,
     sv1: Vec<f64>,
     /// Which side the material is on: +1 = the +v side, -1 = the -v side, 0 = unknown.
-    sm: Vec<i8>,
+    material_side: Vec<i8>,
     bins: usize,
     bin_inv: f64,
     bin_start: Vec<usize>,
     bin_items: Vec<usize>,
     /// Segments parallel to the motion: u, and their v range.
-    dn: usize,
-    du: Vec<f64>,
-    dv_lo: Vec<f64>,
-    dv_hi: Vec<f64>,
+    parallel_count: usize,
+    parallel_u: Vec<f64>,
+    parallel_v_lo: Vec<f64>,
+    parallel_v_hi: Vec<f64>,
     /// Vertices where the outline passes from one u-side to the other, sorted by u.
-    tn: usize,
-    tu: Vec<f64>,
-    tv: Vec<f64>,
-    tm: Vec<i8>,
+    through_count: usize,
+    through_u: Vec<f64>,
+    through_v: Vec<f64>,
+    through_material: Vec<i8>,
 }
 
 struct Poly {
@@ -180,38 +180,38 @@ impl ItemGrid {
     }
 
     fn at(&self, v: f64) -> i64 {
-        let c = (v / self.cell).floor();
-        // Math.max(0, Math.min(CELL_SPAN - 1, c))
-        let c = fmax(0.0, fmin((CELL_SPAN - 1) as f64, c));
-        c as i64
+        let index = (v / self.cell).floor();
+        // Math.max(0, Math.min(CELL_SPAN - 1, index))
+        let index = fmax(0.0, fmin((CELL_SPAN - 1) as f64, index));
+        index as i64
     }
 
-    fn insert(&mut self, id: usize, it: &mut Item, shape: &Shape) {
-        it.cx0 = self.at(it.tx + shape.min_x);
-        it.cx1 = self.at(it.tx + shape.max_x);
-        it.cy0 = self.at(it.ty + shape.min_y);
-        it.cy1 = self.at(it.ty + shape.max_y);
-        if it.cx1 > self.max_cx {
-            self.max_cx = it.cx1;
+    fn insert(&mut self, id: usize, item: &mut Item, shape: &Shape) {
+        item.cx0 = self.at(item.tx + shape.min_x);
+        item.cx1 = self.at(item.tx + shape.max_x);
+        item.cy0 = self.at(item.ty + shape.min_y);
+        item.cy1 = self.at(item.ty + shape.max_y);
+        if item.cx1 > self.max_cx {
+            self.max_cx = item.cx1;
         }
-        if it.cy1 > self.max_cy {
-            self.max_cy = it.cy1;
+        if item.cy1 > self.max_cy {
+            self.max_cy = item.cy1;
         }
-        for y in it.cy0..=it.cy1 {
-            for x in it.cx0..=it.cx1 {
+        for y in item.cy0..=item.cy1 {
+            for x in item.cx0..=item.cx1 {
                 self.cells.entry(y * CELL_SPAN + x).or_default().push(id);
             }
         }
     }
 
-    fn remove(&mut self, id: usize, it: &Item) {
-        for y in it.cy0..=it.cy1 {
-            for x in it.cx0..=it.cx1 {
-                let c = self.cells.get_mut(&(y * CELL_SPAN + x)).expect("grid cell");
-                let at = c.iter().position(|&v| v == id).expect("item in cell");
-                let last = c.len() - 1;
-                c[at] = c[last];
-                c.pop();
+    fn remove(&mut self, id: usize, item: &Item) {
+        for y in item.cy0..=item.cy1 {
+            for x in item.cx0..=item.cx1 {
+                let bucket = self.cells.get_mut(&(y * CELL_SPAN + x)).expect("grid cell");
+                let index = bucket.iter().position(|&v| v == id).expect("item in cell");
+                let last = bucket.len() - 1;
+                bucket[index] = bucket[last];
+                bucket.pop();
             }
         }
     }
@@ -226,8 +226,8 @@ impl ItemGrid {
         let cy1 = self.at(y1).min(self.max_cy);
         for y in self.at(y0)..=cy1 {
             for x in self.at(x0)..=cx1 {
-                if let Some(c) = self.cells.get(&(y * CELL_SPAN + x)) {
-                    for &id in c {
+                if let Some(bucket) = self.cells.get(&(y * CELL_SPAN + x)) {
+                    for &id in bucket {
                         if items[id].seen != stamp {
                             items[id].seen = stamp;
                             out.push(id);
@@ -246,8 +246,8 @@ fn bin_of(u: f64, u_min: f64, bin_inv: f64, bins: usize) -> usize {
 
 fn build_dir_geom(shape: &Shape, swap: bool, eps: f64) -> DirGeom {
     let (mut su0, mut sv0, mut su1, mut sv1) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let (mut du, mut dv_lo, mut dv_hi) = (Vec::new(), Vec::new(), Vec::new());
-    let mut sm: Vec<i8> = Vec::new();
+    let (mut parallel_u, mut parallel_v_lo, mut parallel_v_hi) = (Vec::new(), Vec::new(), Vec::new());
+    let mut material_side: Vec<i8> = Vec::new();
     let mut through: Vec<(f64, f64, i8)> = Vec::new();
     let u_of = |p: Pt| if swap { p.y } else { p.x };
     let v_of = |p: Pt| if swap { p.x } else { p.y };
@@ -267,31 +267,31 @@ fn build_dir_geom(shape: &Shape, swap: bool, eps: f64) -> DirGeom {
             let ua = u_of(a);
             let ub = u_of(b);
             if (ua - ub).abs() <= eps {
-                du.push((ua + ub) / 2.0);
-                dv_lo.push(fmin(v_of(a), v_of(b)));
-                dv_hi.push(fmax(v_of(a), v_of(b)));
+                parallel_u.push((ua + ub) / 2.0);
+                parallel_v_lo.push(fmin(v_of(a), v_of(b)));
+                parallel_v_hi.push(fmax(v_of(a), v_of(b)));
             } else if ua < ub {
                 su0.push(ua);
                 sv0.push(v_of(a));
                 su1.push(ub);
                 sv1.push(v_of(b));
-                sm.push(facing);
+                material_side.push(facing);
             } else {
                 su0.push(ub);
                 sv0.push(v_of(b));
                 su1.push(ua);
                 sv1.push(v_of(a));
-                sm.push(-facing);
+                material_side.push(-facing);
             }
         }
         let (from, to) = if poly.closed { (0, n) } else { (1, n - 1) };
         for i in from..to {
             let u = u_of(pts[i]);
-            let p = u_of(pts[(i + n - 1) % n]);
-            let q = u_of(pts[(i + 1) % n]);
-            if p < u - eps && q > u + eps {
+            let u_prev = u_of(pts[(i + n - 1) % n]);
+            let u_next = u_of(pts[(i + 1) % n]);
+            if u_prev < u - eps && u_next > u + eps {
                 through.push((u, v_of(pts[i]), facing));
-            } else if p > u + eps && q < u - eps {
+            } else if u_prev > u + eps && u_next < u - eps {
                 through.push((u, v_of(pts[i]), -facing));
             }
         }
@@ -326,32 +326,32 @@ fn build_dir_geom(shape: &Shape, swap: bool, eps: f64) -> DirGeom {
         u_max,
         v_min: if swap { shape.min_x } else { shape.min_y },
         v_max: if swap { shape.max_x } else { shape.max_y },
-        n,
+        seg_count: n,
         su0,
         sv0,
         su1,
         sv1,
-        sm,
+        material_side,
         bins,
         bin_inv,
         bin_start,
         bin_items,
-        dn: du.len(),
-        du,
-        dv_lo,
-        dv_hi,
-        tn: through.len(),
-        tu: through.iter().map(|t| t.0).collect(),
-        tv: through.iter().map(|t| t.1).collect(),
-        tm: through.iter().map(|t| t.2).collect(),
+        parallel_count: parallel_u.len(),
+        parallel_u,
+        parallel_v_lo,
+        parallel_v_hi,
+        through_count: through.len(),
+        through_u: through.iter().map(|t| t.0).collect(),
+        through_v: through.iter().map(|t| t.1).collect(),
+        through_material: through.iter().map(|t| t.2).collect(),
     }
 }
 
-/// v of segment i of g at local u (u within the segment's range).
+/// v of segment i of geom at local u (u within the segment's range).
 #[inline]
-fn v_at(g: &DirGeom, i: usize, u: f64) -> f64 {
-    let t = (u - g.su0[i]) / (g.su1[i] - g.su0[i]);
-    g.sv0[i] + (g.sv1[i] - g.sv0[i]) * (if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t })
+fn v_at(geom: &DirGeom, i: usize, u: f64) -> f64 {
+    let t = (u - geom.su0[i]) / (geom.su1[i] - geom.su0[i]);
+    geom.sv0[i] + (geom.sv1[i] - geom.sv0[i]) * (if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t })
 }
 
 /// First index in the sorted list with arr[i] >= u.
@@ -389,17 +389,17 @@ fn lower_bound(arr: &[f64], n: usize, u: f64) -> usize {
 /// against its inner wall, which would otherwise read as a contact and pin
 /// both parts.
 #[allow(clippy::too_many_arguments)]
-fn pair_dist(ga: &DirGeom, au: f64, av: f64, gb: &DirGeom, bu: f64, bv: f64, eps: f64, limit: f64) -> f64 {
-    let lo = fmax(ga.u_min + au, gb.u_min + bu);
-    let hi = fmin(ga.u_max + au, gb.u_max + bu);
+fn pair_dist(geom_a: &DirGeom, au: f64, av: f64, geom_b: &DirGeom, bu: f64, bv: f64, eps: f64, limit: f64) -> f64 {
+    let lo = fmax(geom_a.u_min + au, geom_b.u_min + bu);
+    let hi = fmin(geom_a.u_max + au, geom_b.u_max + bu);
     if hi < lo - eps {
         return limit;
     }
-    if gb.v_min + bv >= ga.v_max + av - eps {
+    if geom_b.v_min + bv >= geom_a.v_max + av - eps {
         return limit; // B is entirely beyond A's far side
     }
-    let b_top = gb.v_max + bv;
-    if ga.v_min + av - b_top >= limit {
+    let b_top = geom_b.v_max + bv;
+    if geom_a.v_min + av - b_top >= limit {
         return limit; // B is too far ahead to matter
     }
 
@@ -417,98 +417,98 @@ fn pair_dist(ga: &DirGeom, au: f64, av: f64, gb: &DirGeom, bu: f64, bv: f64, eps
             }
         }};
     }
-    let bin_lo = |g: &DirGeom, u: f64| fmax(0.0, fmin((g.bins - 1) as f64, ((u - eps - g.u_min) * g.bin_inv).floor())) as usize;
-    let bin_hi = |g: &DirGeom, u: f64| fmax(0.0, fmin((g.bins - 1) as f64, ((u + eps - g.u_min) * g.bin_inv).floor())) as usize;
+    let bin_lo = |geom: &DirGeom, u: f64| fmax(0.0, fmin((geom.bins - 1) as f64, ((u - eps - geom.u_min) * geom.bin_inv).floor())) as usize;
+    let bin_hi = |geom: &DirGeom, u: f64| fmax(0.0, fmin((geom.bins - 1) as f64, ((u + eps - geom.u_min) * geom.bin_inv).floor())) as usize;
 
     // Segments of A against segments of B.
     let mut i = 0;
-    while i < ga.n && best > 0.0 {
-        let a0 = fmax(ga.su0[i] + au, lo);
-        let a1 = fmin(ga.su1[i] + au, hi);
-        if a1 - a0 <= eps || ga.sm[i] < 0 || fmin(ga.sv0[i], ga.sv1[i]) + av - b_top >= best {
+    while i < geom_a.seg_count && best > 0.0 {
+        let a0 = fmax(geom_a.su0[i] + au, lo);
+        let a1 = fmin(geom_a.su1[i] + au, hi);
+        if a1 - a0 <= eps || geom_a.material_side[i] < 0 || fmin(geom_a.sv0[i], geom_a.sv1[i]) + av - b_top >= best {
             i += 1;
             continue;
         }
-        let k1 = bin_hi(gb, a1 - bu);
-        for k in bin_lo(gb, a0 - bu)..=k1 {
-            for s in gb.bin_start[k]..gb.bin_start[k + 1] {
-                let j = gb.bin_items[s];
-                if gb.sm[j] > 0 {
+        let last_bin = bin_hi(geom_b, a1 - bu);
+        for k in bin_lo(geom_b, a0 - bu)..=last_bin {
+            for slot in geom_b.bin_start[k]..geom_b.bin_start[k + 1] {
+                let j = geom_b.bin_items[slot];
+                if geom_b.material_side[j] > 0 {
                     continue;
                 }
-                let l = fmax(a0, gb.su0[j] + bu);
-                let h = fmin(a1, gb.su1[j] + bu);
-                if h - l <= eps {
+                let shared_lo = fmax(a0, geom_b.su0[j] + bu);
+                let shared_hi = fmin(a1, geom_b.su1[j] + bu);
+                if shared_hi - shared_lo <= eps {
                     continue;
                 }
-                let gl = v_at(ga, i, l - au) + av - (v_at(gb, j, l - bu) + bv);
-                let gh = v_at(ga, i, h - au) + av - (v_at(gb, j, h - bu) + bv);
-                consider!(fmin(gl, gh), fmax(gl, gh));
+                let ahead_lo = v_at(geom_a, i, shared_lo - au) + av - (v_at(geom_b, j, shared_lo - bu) + bv);
+                let ahead_hi = v_at(geom_a, i, shared_hi - au) + av - (v_at(geom_b, j, shared_hi - bu) + bv);
+                consider!(fmin(ahead_lo, ahead_hi), fmax(ahead_lo, ahead_hi));
             }
         }
         i += 1;
     }
     // Motion-parallel segments of A against B.
     let mut i = 0;
-    while i < ga.dn && best > 0.0 {
-        let c = ga.du[i] + au;
-        if c < lo - eps || c > hi + eps {
+    while i < geom_a.parallel_count && best > 0.0 {
+        let seg_u = geom_a.parallel_u[i] + au;
+        if seg_u < lo - eps || seg_u > hi + eps {
             i += 1;
             continue;
         }
-        let a_lo = ga.dv_lo[i] + av;
-        let a_hi = ga.dv_hi[i] + av;
-        let cb = c - bu;
-        let k1 = bin_hi(gb, cb);
-        for k in bin_lo(gb, cb)..=k1 {
-            for s in gb.bin_start[k]..gb.bin_start[k + 1] {
-                let j = gb.bin_items[s];
-                if gb.sm[j] > 0 || cb <= gb.su0[j] + eps || cb >= gb.su1[j] - eps {
+        let a_lo = geom_a.parallel_v_lo[i] + av;
+        let a_hi = geom_a.parallel_v_hi[i] + av;
+        let u_in_b = seg_u - bu;
+        let last_bin = bin_hi(geom_b, u_in_b);
+        for k in bin_lo(geom_b, u_in_b)..=last_bin {
+            for slot in geom_b.bin_start[k]..geom_b.bin_start[k + 1] {
+                let j = geom_b.bin_items[slot];
+                if geom_b.material_side[j] > 0 || u_in_b <= geom_b.su0[j] + eps || u_in_b >= geom_b.su1[j] - eps {
                     continue;
                 }
-                let vb = v_at(gb, j, cb) + bv;
+                let vb = v_at(geom_b, j, u_in_b) + bv;
                 consider!(a_lo - vb, a_hi - vb);
             }
         }
-        let mut t = lower_bound(&gb.tu, gb.tn, cb - eps);
-        while t < gb.tn && gb.tu[t] <= cb + eps {
-            if gb.tm[t] <= 0 {
-                let vb = gb.tv[t] + bv;
+        let mut vertex = lower_bound(&geom_b.through_u, geom_b.through_count, u_in_b - eps);
+        while vertex < geom_b.through_count && geom_b.through_u[vertex] <= u_in_b + eps {
+            if geom_b.through_material[vertex] <= 0 {
+                let vb = geom_b.through_v[vertex] + bv;
                 consider!(a_lo - vb, a_hi - vb);
             }
-            t += 1;
+            vertex += 1;
         }
         i += 1;
     }
     // Motion-parallel segments of B against A.
     let mut j = 0;
-    while j < gb.dn && best > 0.0 {
-        let c = gb.du[j] + bu;
-        if c < lo - eps || c > hi + eps {
+    while j < geom_b.parallel_count && best > 0.0 {
+        let seg_u = geom_b.parallel_u[j] + bu;
+        if seg_u < lo - eps || seg_u > hi + eps {
             j += 1;
             continue;
         }
-        let b_lo = gb.dv_lo[j] + bv;
-        let b_hi = gb.dv_hi[j] + bv;
-        let ca = c - au;
-        let k1 = bin_hi(ga, ca);
-        for k in bin_lo(ga, ca)..=k1 {
-            for s in ga.bin_start[k]..ga.bin_start[k + 1] {
-                let i = ga.bin_items[s];
-                if ga.sm[i] < 0 || ca <= ga.su0[i] + eps || ca >= ga.su1[i] - eps {
+        let b_lo = geom_b.parallel_v_lo[j] + bv;
+        let b_hi = geom_b.parallel_v_hi[j] + bv;
+        let u_in_a = seg_u - au;
+        let last_bin = bin_hi(geom_a, u_in_a);
+        for k in bin_lo(geom_a, u_in_a)..=last_bin {
+            for slot in geom_a.bin_start[k]..geom_a.bin_start[k + 1] {
+                let i = geom_a.bin_items[slot];
+                if geom_a.material_side[i] < 0 || u_in_a <= geom_a.su0[i] + eps || u_in_a >= geom_a.su1[i] - eps {
                     continue;
                 }
-                let va = v_at(ga, i, ca) + av;
+                let va = v_at(geom_a, i, u_in_a) + av;
                 consider!(va - b_hi, va - b_lo);
             }
         }
-        let mut t = lower_bound(&ga.tu, ga.tn, ca - eps);
-        while t < ga.tn && ga.tu[t] <= ca + eps {
-            if ga.tm[t] >= 0 {
-                let va = ga.tv[t] + av;
+        let mut vertex = lower_bound(&geom_a.through_u, geom_a.through_count, u_in_a - eps);
+        while vertex < geom_a.through_count && geom_a.through_u[vertex] <= u_in_a + eps {
+            if geom_a.through_material[vertex] >= 0 {
+                let va = geom_a.through_v[vertex] + av;
                 consider!(va - b_hi, va - b_lo);
             }
-            t += 1;
+            vertex += 1;
         }
         j += 1;
     }
@@ -609,13 +609,13 @@ fn build_gap_geom(shape: &Shape, swap: bool, eps: f64) -> GapGeom {
             let a = pts[i];
             let b = pts[(i + 1) % n];
             let du = u_of(b) - u_of(a);
-            let m: i8 = if du.abs() <= eps { 0 } else if du > 0.0 { facing } else { -facing };
-            side.push(m);
+            let seg_side: i8 = if du.abs() <= eps { 0 } else if du > 0.0 { facing } else { -facing };
+            side.push(seg_side);
             let seg = if du >= 0.0 { [u_of(a), v_of(a), u_of(b), v_of(b)] } else { [u_of(b), v_of(b), u_of(a), v_of(a)] };
-            if m >= 0 {
+            if seg_side >= 0 {
                 lead.push(seg);
             }
-            if m <= 0 {
+            if seg_side <= 0 {
                 trail.push(seg);
             }
         }
@@ -666,20 +666,20 @@ const PROBE_VERTICES: usize = 6;
 fn capsule_span(u: f64, u0: f64, v0: f64, u1: f64, v1: f64, r: f64) -> Option<(f64, f64)> {
     let mut lo = f64::INFINITY;
     let mut hi = f64::NEG_INFINITY;
-    let mut d = u - u0;
-    if d > -r && d < r {
-        let h = (r * r - d * d).sqrt();
-        lo = v0 - h;
-        hi = v0 + h;
+    let mut offset = u - u0;
+    if offset > -r && offset < r {
+        let half = (r * r - offset * offset).sqrt();
+        lo = v0 - half;
+        hi = v0 + half;
     }
-    d = u - u1;
-    if d > -r && d < r {
-        let h = (r * r - d * d).sqrt();
-        if v1 - h < lo {
-            lo = v1 - h;
+    offset = u - u1;
+    if offset > -r && offset < r {
+        let half = (r * r - offset * offset).sqrt();
+        if v1 - half < lo {
+            lo = v1 - half;
         }
-        if v1 + h > hi {
-            hi = v1 + h;
+        if v1 + half > hi {
+            hi = v1 + half;
         }
     }
     let du = u1 - u0;
@@ -744,7 +744,7 @@ fn sweep(
     pt_v: &[f64],
     pu0: f64,
     pv0: f64,
-    gs: &SegSet,
+    seg_set: &SegSet,
     su: f64,
     sv: f64,
     s_v_min: f64,
@@ -777,24 +777,24 @@ fn sweep(
         }
         tries -= 1;
         // A probe only looks straight ahead of the vertex, not a gap to either side.
-        let lu = pu - su;
+        let local_u = pu - su;
         let side = if probe { 0.0 } else { gap };
-        let k0 = fmax(0.0, fmin((gs.bins - 1) as f64, ((lu - side - gs.u_min) * gs.bin_inv).floor())) as usize;
-        let k1 = fmax(0.0, fmin((gs.bins - 1) as f64, ((lu + side - gs.u_min) * gs.bin_inv).floor())) as usize;
-        for k in k0..=k1 {
+        let first_bin = fmax(0.0, fmin((seg_set.bins - 1) as f64, ((local_u - side - seg_set.u_min) * seg_set.bin_inv).floor())) as usize;
+        let last_bin = fmax(0.0, fmin((seg_set.bins - 1) as f64, ((local_u + side - seg_set.u_min) * seg_set.bin_inv).floor())) as usize;
+        for k in first_bin..=last_bin {
             // Nothing in this bin is near enough to stop the vertex sooner.
-            if (if moving { pv - (gs.bin_v_max[k] + sv) } else { gs.bin_v_min[k] + sv - pv }) - gap >= *best {
+            if (if moving { pv - (seg_set.bin_v_max[k] + sv) } else { seg_set.bin_v_min[k] + sv - pv }) - gap >= *best {
                 continue;
             }
-            for t in gs.bin_start[k]..gs.bin_start[k + 1] {
-                let j = gs.bin_items[t];
-                let u0 = gs.su0[j] + su;
-                let u1 = gs.su1[j] + su;
+            for slot in seg_set.bin_start[k]..seg_set.bin_start[k + 1] {
+                let j = seg_set.bin_items[slot];
+                let u0 = seg_set.su0[j] + su;
+                let u1 = seg_set.su1[j] + su;
                 if pu <= u0 - gap || pu >= u1 + gap {
                     continue;
                 }
-                let v0 = gs.sv0[j] + sv;
-                let v1 = gs.sv1[j] + sv;
+                let v0 = seg_set.sv0[j] + sv;
+                let v1 = seg_set.sv1[j] + sv;
                 // Too far ahead to beat the best so far, or already behind the vertex.
                 let ahead = if moving { pv - fmax(v0, v1) } else { fmin(v0, v1) - pv };
                 let behind = if moving { fmin(v0, v1) - pv } else { pv - fmax(v0, v1) };
@@ -815,9 +815,9 @@ fn sweep(
                 // The full capsule holds whatever the thin one does; should
                 // rounding make the line miss it all the same, the thin span stands.
                 let (lo, hi) = capsule_span(pu, u0, v0, u1, v1, gap).unwrap_or((span_lo, span_hi));
-                let d = if moving { pv - hi } else { lo - pv };
-                if d < *best {
-                    *best = if d < 0.0 { 0.0 } else { d };
+                let distance = if moving { pv - hi } else { lo - pv };
+                if distance < *best {
+                    *best = if distance < 0.0 { 0.0 } else { distance };
                 }
             }
         }
@@ -828,29 +828,29 @@ fn sweep(
 /// before some point of it comes within `gap` of B, or `limit`. With `probe`
 /// only the few nearest vertices of each part are tried (an upper bound).
 #[allow(clippy::too_many_arguments)]
-fn pair_dist_gap(ga: &GapGeom, au: f64, av: f64, gb: &GapGeom, bu: f64, bv: f64, gap: f64, eps: f64, limit: f64, probe: bool) -> f64 {
-    if fmin(ga.u_max + au, gb.u_max + bu) < fmax(ga.u_min + au, gb.u_min + bu) - gap {
+fn pair_dist_gap(geom_a: &GapGeom, au: f64, av: f64, geom_b: &GapGeom, bu: f64, bv: f64, gap: f64, eps: f64, limit: f64, probe: bool) -> f64 {
+    if fmin(geom_a.u_max + au, geom_b.u_max + bu) < fmax(geom_a.u_min + au, geom_b.u_min + bu) - gap {
         return limit;
     }
-    if gb.v_min + bv >= ga.v_max + av + gap {
+    if geom_b.v_min + bv >= geom_a.v_max + av + gap {
         return limit; // B is entirely beyond A's far side
     }
-    if ga.v_min + av - (gb.v_max + bv) - gap >= limit {
+    if geom_a.v_min + av - (geom_b.v_max + bv) - gap >= limit {
         return limit; // B is too far ahead to matter
     }
     let mut best = limit;
-    let a_u0 = ga.u_min + au;
-    let a_u1 = ga.u_max + au;
-    let b_u0 = gb.u_min + bu;
-    let b_u1 = gb.u_max + bu;
-    sweep(&mut best, &ga.lead_u, &ga.lead_v, au, av, &gb.trail, bu, bv, gb.v_min + bv, gb.v_max + bv, b_u0, b_u1, true, gap, eps, probe);
-    sweep(&mut best, &gb.trail_u, &gb.trail_v, bu, bv, &ga.lead, au, av, ga.v_min + av, ga.v_max + av, a_u0, a_u1, false, gap, eps, probe);
+    let a_u0 = geom_a.u_min + au;
+    let a_u1 = geom_a.u_max + au;
+    let b_u0 = geom_b.u_min + bu;
+    let b_u1 = geom_b.u_max + bu;
+    sweep(&mut best, &geom_a.lead_u, &geom_a.lead_v, au, av, &geom_b.trail, bu, bv, geom_b.v_min + bv, geom_b.v_max + bv, b_u0, b_u1, true, gap, eps, probe);
+    sweep(&mut best, &geom_b.trail_u, &geom_b.trail_v, bu, bv, &geom_a.lead, au, av, geom_a.v_min + av, geom_a.v_max + av, a_u0, a_u1, false, gap, eps, probe);
     best
 }
 
 fn build_shape(part: &NestPart, theta: f64, mirror: bool) -> Shape {
-    let c = crate::trig::cos(theta);
-    let s = crate::trig::sin(theta);
+    let cos = crate::trig::cos(theta);
+    let sin = crate::trig::sin(theta);
     let mut shape = Shape {
         polys: Vec::new(),
         min_x: f64::INFINITY,
@@ -866,9 +866,9 @@ fn build_shape(part: &NestPart, theta: f64, mirror: bool) -> Shape {
         let pts: Vec<Pt> = src
             .iter()
             .map(|pt| {
-                let px = if mirror { -pt.x } else { pt.x };
-                let x = px * c - pt.y * s;
-                let y = px * s + pt.y * c;
+                let mirrored_x = if mirror { -pt.x } else { pt.x };
+                let x = mirrored_x * cos - pt.y * sin;
+                let y = mirrored_x * sin + pt.y * cos;
                 if x < shape.min_x {
                     shape.min_x = x;
                 }
@@ -886,16 +886,16 @@ fn build_shape(part: &NestPart, theta: f64, mirror: bool) -> Shape {
             .collect();
         shape.polys.push(Poly { pts, closed, inside: 0 });
     };
-    for r in &part.rings {
-        add(&mut shape, r, true);
+    for ring in &part.rings {
+        add(&mut shape, ring, true);
     }
-    for o in &part.opens {
-        add(&mut shape, o, false);
+    for open in &part.opens {
+        add(&mut shape, open, false);
     }
     // Even-odd fill, as the nester rasterizes it: a ring inside an even number of
     // the part's other rings bounds material on its inside, otherwise it is a hole.
-    let rings = part.rings.len();
-    for i in 0..rings {
+    let ring_count = part.rings.len();
+    for i in 0..ring_count {
         let area = polygon_area(&shape.polys[i].pts);
         if area == 0.0 {
             continue;
@@ -906,7 +906,7 @@ fn build_shape(part: &NestPart, theta: f64, mirror: bool) -> Shape {
         // on the other outline can test as inside it. The outline would then
         // count as a hole, and other parts could be slid into it.
         let mut depth = 0;
-        for j in 0..rings {
+        for j in 0..ring_count {
             if j == i {
                 continue;
             }
@@ -961,34 +961,34 @@ impl ExactLayout {
         }
     }
 
-    /// Register a placed part (`part` is the one `pl` places); None if it has
+    /// Register a placed part (`part` is the one `placement` places); None if it has
     /// no geometry.
-    pub fn add(&mut self, pl: &Placement, part: &NestPart) -> Option<ItemId> {
+    pub fn add(&mut self, placement: &Placement, part: &NestPart) -> Option<ItemId> {
         // -0 and 0 are the same turn.
-        let key = (pl.part_id, (if pl.theta == 0.0 { 0.0 } else { pl.theta }).to_bits(), pl.mirror);
-        let si = match self.shape_of.get(&key) {
-            Some(&si) => si,
+        let key = (placement.part_id, (if placement.theta == 0.0 { 0.0 } else { placement.theta }).to_bits(), placement.mirror);
+        let shape_index = match self.shape_of.get(&key) {
+            Some(&shape_index) => shape_index,
             None => {
-                self.shapes.push(build_shape(part, pl.theta, pl.mirror));
+                self.shapes.push(build_shape(part, placement.theta, placement.mirror));
                 self.shape_of.insert(key, self.shapes.len() - 1);
                 self.shapes.len() - 1
             }
         };
-        if !self.shapes[si].min_x.is_finite() {
+        if !self.shapes[shape_index].min_x.is_finite() {
             return None;
         }
-        let mut item = Item { shape: si, tx: pl.tx, ty: pl.ty, sheet: pl.sheet, cx0: 0, cy0: 0, cx1: 0, cy1: 0, seen: 0, dirty: true, visits: 0 };
+        let mut item = Item { shape: shape_index, tx: placement.tx, ty: placement.ty, sheet: placement.sheet, cx0: 0, cy0: 0, cx1: 0, cy1: 0, seen: 0, dirty: true, visits: 0 };
         let cell = self.cell;
         let id = self.items.len();
-        self.grids.entry(pl.sheet).or_insert_with(|| ItemGrid::new(cell)).insert(id, &mut item, &self.shapes[si]);
+        self.grids.entry(placement.sheet).or_insert_with(|| ItemGrid::new(cell)).insert(id, &mut item, &self.shapes[shape_index]);
         self.items.push(item);
         Some(id)
     }
 
     /// Take a part out again.
     pub fn remove(&mut self, id: ItemId) {
-        let it = &self.items[id];
-        self.grids.get_mut(&it.sheet).expect("sheet grid").remove(id, it);
+        let item = &self.items[id];
+        self.grids.get_mut(&item.sheet).expect("sheet grid").remove(id, item);
     }
 
     /// Where a part is now.
@@ -996,36 +996,36 @@ impl ExactLayout {
         (self.items[id].tx, self.items[id].ty)
     }
 
-    fn dir_geom(&mut self, si: usize, leftward: bool) -> Rc<DirGeom> {
+    fn dir_geom(&mut self, shape_index: usize, leftward: bool) -> Rc<DirGeom> {
         let eps = self.eps;
-        let s = &mut self.shapes[si];
-        let slot = if leftward { &s.left } else { &s.down };
-        if let Some(g) = slot {
-            return g.clone();
+        let shape = &mut self.shapes[shape_index];
+        let slot = if leftward { &shape.left } else { &shape.down };
+        if let Some(geom) = slot {
+            return geom.clone();
         }
-        let g = Rc::new(build_dir_geom(s, leftward, eps));
+        let geom = Rc::new(build_dir_geom(shape, leftward, eps));
         if leftward {
-            s.left = Some(g.clone());
+            shape.left = Some(geom.clone());
         } else {
-            s.down = Some(g.clone());
+            shape.down = Some(geom.clone());
         }
-        g
+        geom
     }
 
-    fn gap_geom(&mut self, si: usize, leftward: bool) -> Rc<GapGeom> {
+    fn gap_geom(&mut self, shape_index: usize, leftward: bool) -> Rc<GapGeom> {
         let eps = self.eps;
-        let s = &mut self.shapes[si];
-        let slot = if leftward { &s.left_gap } else { &s.down_gap };
-        if let Some(g) = slot {
-            return g.clone();
+        let shape = &mut self.shapes[shape_index];
+        let slot = if leftward { &shape.left_gap } else { &shape.down_gap };
+        if let Some(geom) = slot {
+            return geom.clone();
         }
-        let g = Rc::new(build_gap_geom(s, leftward, eps));
+        let geom = Rc::new(build_gap_geom(shape, leftward, eps));
         if leftward {
-            s.left_gap = Some(g.clone());
+            shape.left_gap = Some(geom.clone());
         } else {
-            s.down_gap = Some(g.clone());
+            shape.down_gap = Some(geom.clone());
         }
-        g
+        geom
     }
 
     /// Distance `a` can slide along one axis. Only parts within reach can stop
@@ -1033,22 +1033,22 @@ impl ExactLayout {
     /// nothing closer than the search reach has turned up.
     fn slide(&mut self, a: ItemId, leftward: bool) -> f64 {
         let (eps, gap, pad) = (self.eps, self.gap, self.pad);
-        let (si, a_tx, a_ty, sheet) = (self.items[a].shape, self.items[a].tx, self.items[a].ty, self.items[a].sheet);
+        let (shape_index, a_tx, a_ty, sheet) = (self.items[a].shape, self.items[a].tx, self.items[a].ty, self.items[a].sheet);
         let (s_min_x, s_min_y, s_max_x, s_max_y) = {
-            let s = &self.shapes[si];
-            (s.min_x, s.min_y, s.max_x, s.max_y)
+            let shape = &self.shapes[shape_index];
+            (shape.min_x, shape.min_y, shape.max_x, shape.max_y)
         };
         let au = if leftward { a_ty } else { a_tx };
         let av = if leftward { a_tx } else { a_ty };
-        let mut d = av + (if leftward { s_min_x } else { s_min_y }) - self.margin;
+        let mut distance = av + (if leftward { s_min_x } else { s_min_y }) - self.margin;
         let mut reach = self.grids[&sheet].cell;
-        while d > eps {
-            let r = fmin(reach, d);
-            // Everything that could come within the spacing while moving r.
+        while distance > eps {
+            let step = fmin(reach, distance);
+            // Everything that could come within the spacing while moving step.
             let near = self.grids.get_mut(&sheet).expect("sheet grid").query(
                 &mut self.items,
-                a_tx + s_min_x - pad - (if leftward { r } else { 0.0 }),
-                a_ty + s_min_y - pad - (if leftward { 0.0 } else { r }),
+                a_tx + s_min_x - pad - (if leftward { step } else { 0.0 }),
+                a_ty + s_min_y - pad - (if leftward { 0.0 } else { step }),
                 a_tx + s_max_x + pad,
                 a_ty + s_max_y + pad,
             );
@@ -1060,47 +1060,47 @@ impl ExactLayout {
                 }
             };
             if self.spaced {
-                let ga = self.gap_geom(si, leftward);
+                let geom_a = self.gap_geom(shape_index, leftward);
                 // A cheap probe of every neighbour first: a tight bound lets the
                 // full run stop almost at once.
                 for &b in &near {
-                    if b != a && d > eps {
-                        let gb = self.gap_geom(self.items[b].shape, leftward);
+                    if b != a && distance > eps {
+                        let geom_b = self.gap_geom(self.items[b].shape, leftward);
                         let (bu, bv) = other(&self.items, b);
-                        d = pair_dist_gap(&ga, au, av, &gb, bu, bv, gap, eps, d, true);
+                        distance = pair_dist_gap(&geom_a, au, av, &geom_b, bu, bv, gap, eps, distance, true);
                     }
                 }
                 for &b in &near {
                     if b == a {
                         continue;
                     }
-                    let gb = self.gap_geom(self.items[b].shape, leftward);
+                    let geom_b = self.gap_geom(self.items[b].shape, leftward);
                     let (bu, bv) = other(&self.items, b);
-                    d = pair_dist_gap(&ga, au, av, &gb, bu, bv, gap, eps, d, false);
-                    if d <= eps {
+                    distance = pair_dist_gap(&geom_a, au, av, &geom_b, bu, bv, gap, eps, distance, false);
+                    if distance <= eps {
                         break;
                     }
                 }
             } else {
-                let ga = self.dir_geom(si, leftward);
+                let geom_a = self.dir_geom(shape_index, leftward);
                 for &b in &near {
                     if b == a {
                         continue;
                     }
-                    let gb = self.dir_geom(self.items[b].shape, leftward);
+                    let geom_b = self.dir_geom(self.items[b].shape, leftward);
                     let (bu, bv) = other(&self.items, b);
-                    d = pair_dist(&ga, au, av, &gb, bu, bv, eps, d);
-                    if d <= eps {
+                    distance = pair_dist(&geom_a, au, av, &geom_b, bu, bv, eps, distance);
+                    if distance <= eps {
                         break;
                     }
                 }
             }
-            if d <= r {
+            if distance <= step {
                 break;
             }
             reach *= 4.0;
         }
-        d
+        distance
     }
 
     /// Move a part. With `wake`, whatever was resting against it (and whatever
@@ -1116,8 +1116,8 @@ impl ExactLayout {
             grid.remove(a, &self.items[a]);
             self.items[a].tx = tx;
             self.items[a].ty = ty;
-            let si = self.items[a].shape;
-            grid.insert(a, &mut self.items[a], &self.shapes[si]);
+            let shape_index = self.items[a].shape;
+            grid.insert(a, &mut self.items[a], &self.shapes[shape_index]);
         }
         if wake {
             self.mark(a, reach);
@@ -1125,10 +1125,10 @@ impl ExactLayout {
     }
 
     fn mark(&mut self, a: ItemId, reach: f64) {
-        let it = &self.items[a];
-        let s = &self.shapes[it.shape];
-        let (x0, y0, x1, y1) = (it.tx + s.min_x - reach, it.ty + s.min_y - reach, it.tx + s.max_x + reach, it.ty + s.max_y + reach);
-        let sheet = it.sheet;
+        let item = &self.items[a];
+        let shape = &self.shapes[item.shape];
+        let (x0, y0, x1, y1) = (item.tx + shape.min_x - reach, item.ty + shape.min_y - reach, item.tx + shape.max_x + reach, item.ty + shape.max_y + reach);
+        let sheet = item.sheet;
         let near = self.grids.get_mut(&sheet).expect("sheet grid").query(&mut self.items, x0, y0, x1, y1);
         for b in near {
             if self.items[b].visits < MAX_VISITS {
@@ -1176,23 +1176,23 @@ pub fn compact_placements(parts: &[NestPart], placements: &[Placement], margin: 
     let mut extent = 1.0f64;
     let mut size = 0.0f64;
     let mut count = 0usize;
-    for pl in placements {
-        let Some(part) = by_id.get(&pl.part_id) else { continue };
+    for placement in placements {
+        let Some(part) = by_id.get(&placement.part_id) else { continue };
         let reach = js_hypot(part.width, part.height);
-        extent = fmax(fmax(extent, pl.tx.abs() + reach), pl.ty.abs() + reach);
+        extent = fmax(fmax(extent, placement.tx.abs() + reach), placement.ty.abs() + reach);
         size += (part.width + part.height) / 2.0;
         count += 1;
     }
     let cell = fmax(fmax(size / (count.max(1) as f64), extent / 256.0), 1e-9);
     let mut layout = ExactLayout::new(margin, gap, extent * 1e-9, cell);
-    let items: Vec<Option<ItemId>> = placements.iter().map(|pl| by_id.get(&pl.part_id).and_then(|part| layout.add(pl, part))).collect();
+    let items: Vec<Option<ItemId>> = placements.iter().map(|placement| by_id.get(&placement.part_id).and_then(|part| layout.add(placement, part))).collect();
     let mut sheet_count = 0usize;
-    for pl in placements {
-        sheet_count = sheet_count.max(pl.sheet + 1);
+    for placement in placements {
+        sheet_count = sheet_count.max(placement.sheet + 1);
     }
 
-    for si in 0..sheet_count {
-        let sheet: Vec<ItemId> = items.iter().flatten().copied().filter(|&id| layout.items[id].sheet == si).collect();
+    for sheet_index in 0..sheet_count {
+        let sheet: Vec<ItemId> = items.iter().flatten().copied().filter(|&id| layout.items[id].sheet == sheet_index).collect();
         // Bottom-left parts settle first so the ones resting on them follow in
         // the same pass; later passes pick up parts that were held by one
         // settled after them. Parts nowhere near a change are left alone.
@@ -1202,11 +1202,11 @@ pub fn compact_placements(parts: &[NestPart], placements: &[Placement], margin: 
                 break;
             }
             todo.sort_by(|&a, &b| {
-                let (ia, ib) = (&layout.items[a], &layout.items[b]);
-                let (sa, sb) = (&layout.shapes[ia.shape], &layout.shapes[ib.shape]);
-                let dy = ia.ty + sa.min_y - (ib.ty + sb.min_y);
-                let d = if dy != 0.0 && !dy.is_nan() { dy } else { ia.tx + sa.min_x - (ib.tx + sb.min_x) };
-                d.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal)
+                let (item_a, item_b) = (&layout.items[a], &layout.items[b]);
+                let (shape_a, shape_b) = (&layout.shapes[item_a.shape], &layout.shapes[item_b.shape]);
+                let dy = item_a.ty + shape_a.min_y - (item_b.ty + shape_b.min_y);
+                let order = if dy != 0.0 && !dy.is_nan() { dy } else { item_a.tx + shape_a.min_x - (item_b.tx + shape_b.min_x) };
+                order.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal)
             });
             for a in todo {
                 layout.items[a].visits += 1;
@@ -1219,19 +1219,19 @@ pub fn compact_placements(parts: &[NestPart], placements: &[Placement], margin: 
 
     let mut extents = vec![(0.0f64, 0.0f64); sheet_count];
     for id in items.iter().flatten() {
-        let it = &layout.items[*id];
-        let s = &layout.shapes[it.shape];
-        let e = &mut extents[it.sheet];
-        e.0 = fmax(e.0, it.tx + s.max_x);
-        e.1 = fmax(e.1, it.ty + s.max_y);
+        let item = &layout.items[*id];
+        let shape = &layout.shapes[item.shape];
+        let corner = &mut extents[item.sheet];
+        corner.0 = fmax(corner.0, item.tx + shape.max_x);
+        corner.1 = fmax(corner.1, item.ty + shape.max_y);
     }
     CompactResult {
         placements: placements
             .iter()
             .enumerate()
-            .map(|(i, pl)| match items[i] {
-                Some(id) => Placement { tx: layout.items[id].tx, ty: layout.items[id].ty, ..pl.clone() },
-                None => pl.clone(),
+            .map(|(i, placement)| match items[i] {
+                Some(id) => Placement { tx: layout.items[id].tx, ty: layout.items[id].ty, ..placement.clone() },
+                None => placement.clone(),
             })
             .collect(),
         extents,

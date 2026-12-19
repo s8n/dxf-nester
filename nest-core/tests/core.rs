@@ -59,17 +59,17 @@ fn collide_skip_is_sound() {
     for oy in 0..=7usize {
         let mut ox = 0usize;
         while ox + mask.w <= occ.w {
-            let d = nest_core::grid::collide(&occ, &mask, ox, oy);
-            assert_eq!(d == 0, !brute(&occ, &mask, ox, oy), "at ox={ox} oy={oy}");
-            if d == 0 {
+            let skip = nest_core::grid::collide(&occ, &mask, ox, oy);
+            assert_eq!(skip == 0, !brute(&occ, &mask, ox, oy), "at ox={ox} oy={oy}");
+            if skip == 0 {
                 ox += 1;
             } else {
-                for k in 1..d {
+                for k in 1..skip {
                     if ox + k + mask.w <= occ.w {
                         assert!(brute(&occ, &mask, ox + k, oy), "skipped free pos at ox={} oy={}", ox + k, oy);
                     }
                 }
-                ox += d;
+                ox += skip;
             }
         }
     }
@@ -92,8 +92,8 @@ fn places_all_rects_without_failures() {
 fn nests_in_one_call_and_touches_exactly() {
     // Fixed sheets, no spacing: everything placed, on exact positions.
     let parts = vec![rect_part(1, 20.0, 10.0, 4), rect_part(2, 15.0, 15.0, 2)];
-    let o = NestOptions { gap: 0.0, sheet_width: Some(60.0), sheet_height: Some(40.0), ..opts() };
-    let result = nest(parts, o, 16, |_, _| {});
+    let options = NestOptions { gap: 0.0, sheet_width: Some(60.0), sheet_height: Some(40.0), ..opts() };
+    let result = nest(parts, options, 16, |_, _| {});
     assert!(result.failures.is_empty());
     assert_eq!(result.placements.len(), 6);
     assert_eq!(result.sheets.len(), 1);
@@ -102,8 +102,8 @@ fn nests_in_one_call_and_touches_exactly() {
     assert!((result.utilization - 1250.0 / 2400.0).abs() < 1e-9);
 }
 
-fn popcount(g: &BitGrid) -> usize {
-    (0..g.h as i64).map(|y| (0..g.w as i64).filter(|&x| g.get(x, y) != 0).count()).sum()
+fn popcount(grid: &BitGrid) -> usize {
+    (0..grid.h as i64).map(|y| (0..grid.w as i64).filter(|&x| grid.get(x, y) != 0).count()).sum()
 }
 
 #[test]
@@ -159,17 +159,17 @@ fn band_mask_only_rejects_positions_where_every_row_collides() {
             let (x, y) = ((rnd() * 90.0) as i64, (rnd() * 60.0) as i64);
             occ.set(x, y);
         }
-        let st = 1 + (rnd() * 8.0) as usize;
-        let band = band_mask(&mask, st);
+        let band_rows = 1 + (rnd() * 8.0) as usize;
+        let band = band_mask(&mask, band_rows);
         let mut oy = 0;
-        while oy + mask.h + st - 1 <= occ.h {
+        while oy + mask.h + band_rows - 1 <= occ.h {
             for ox in 0..=occ.w - mask.w {
-                let d = collide(&occ, &band, ox, oy);
-                if d == 0 {
+                let skip = collide(&occ, &band, ox, oy);
+                if skip == 0 {
                     continue;
                 }
-                for k in 0..st {
-                    for j in 0..d {
+                for k in 0..band_rows {
+                    for j in 0..skip {
                         if ox + j + mask.w <= occ.w {
                             assert!(collide(&occ, &mask, ox + j, oy + k) > 0);
                         }
@@ -209,21 +209,21 @@ fn tri_part(id: i32, w: f64, h: f64, count: u32) -> NestPart {
 fn layout_check_finds_overlap_and_accepts_touching() {
     use nest_core::check::layout_faults;
     let parts = vec![rect_part(1, 10.0, 10.0, 2)];
-    let o = NestOptions { gap: 0.0, sheet_width: Some(30.0), ..opts() };
-    let ctx = NestContext::with_own_rotations(parts.clone(), o.clone()).unwrap();
-    let mut res = nest(parts, o, 0, |_, _| {});
-    assert!(layout_faults(&ctx, &res, 2000.0).is_empty());
+    let options = NestOptions { gap: 0.0, sheet_width: Some(30.0), ..opts() };
+    let ctx = NestContext::with_own_rotations(parts.clone(), options.clone()).unwrap();
+    let mut result = nest(parts, options, 0, |_, _| {});
+    assert!(layout_faults(&ctx, &result, 2000.0).is_empty());
     // Side by side, touching: fine. Pushed half a unit into each other: not.
-    res.placements[0].tx = 0.0;
-    res.placements[0].ty = 0.0;
-    res.placements[0].theta = 0.0;
-    res.placements[1] = nest_core::Placement { tx: 10.0, ..res.placements[0].clone() };
-    assert!(layout_faults(&ctx, &res, 2000.0).is_empty());
-    res.placements[1].tx = 9.5;
-    assert!(!layout_faults(&ctx, &res, 2000.0).is_empty());
+    result.placements[0].tx = 0.0;
+    result.placements[0].ty = 0.0;
+    result.placements[0].theta = 0.0;
+    result.placements[1] = nest_core::Placement { tx: 10.0, ..result.placements[0].clone() };
+    assert!(layout_faults(&ctx, &result, 2000.0).is_empty());
+    result.placements[1].tx = 9.5;
+    assert!(!layout_faults(&ctx, &result, 2000.0).is_empty());
     // One inside the other, no edges crossing: found by area.
-    res.placements[1].tx = 0.0;
-    assert!(!layout_faults(&ctx, &res, 2000.0).is_empty());
+    result.placements[1].tx = 0.0;
+    assert!(!layout_faults(&ctx, &result, 2000.0).is_empty());
 }
 
 #[test]
@@ -231,19 +231,19 @@ fn squeeze_is_off_by_default_and_keeps_strips_valid() {
     use nest_core::check::layout_faults;
     use nest_core::squeeze::squeeze;
     let parts = vec![tri_part(1, 9.0, 7.0, 6), rect_part(2, 6.0, 4.0, 5), tri_part(3, 5.0, 8.0, 4)];
-    let o = NestOptions { gap: 0.5, sheet_width: Some(25.0), resolution: None, ..opts() };
-    let plain = nest(parts.clone(), o.clone(), 20, |_, _| {});
+    let options = NestOptions { gap: 0.5, sheet_width: Some(25.0), resolution: None, ..opts() };
+    let plain = nest(parts.clone(), options.clone(), 20, |_, _| {});
     // The option is off unless set: the same nest as without it.
-    let off = nest(parts.clone(), NestOptions { squeeze: Some(0), ..o.clone() }, 20, |_, _| {});
+    let off = nest(parts.clone(), NestOptions { squeeze: Some(0), ..options.clone() }, 20, |_, _| {});
     assert_eq!(serde_json::to_string(&plain).unwrap(), serde_json::to_string(&off).unwrap());
-    let ctx = NestContext::with_own_rotations(parts.clone(), o.clone()).unwrap();
+    let ctx = NestContext::with_own_rotations(parts.clone(), options.clone()).unwrap();
     let a = squeeze(&ctx, &plain, 20_000);
     let b = squeeze(&ctx, &plain, 20_000);
     assert_eq!(serde_json::to_string(&a).unwrap(), serde_json::to_string(&b).unwrap(), "deterministic");
     assert!(layout_faults(&ctx, &a, 2000.0).is_empty(), "{:?}", layout_faults(&ctx, &a, 2000.0));
     assert!(a.sheets[0].used_h <= plain.sheets[0].used_h + 1e-9);
     // Through the option, the same.
-    let via = nest(parts, NestOptions { squeeze: Some(20_000), ..o }, 20, |_, _| {});
+    let via = nest(parts, NestOptions { squeeze: Some(20_000), ..options }, 20, |_, _| {});
     assert_eq!(serde_json::to_string(&a).unwrap(), serde_json::to_string(&via).unwrap());
 }
 
@@ -295,10 +295,10 @@ fn tightened_nests_are_valid() {
     use nest_core::check::layout_faults;
     let mut shortened = 0;
     for gap in [0.0, 1.0, 2.5] {
-        let o = NestOptions { squeeze: Some(3000), ..strip_opts(gap) };
-        let ctx = NestContext::with_own_rotations(interlocking_parts(), o.clone()).unwrap();
+        let options = NestOptions { squeeze: Some(3000), ..strip_opts(gap) };
+        let ctx = NestContext::with_own_rotations(interlocking_parts(), options.clone()).unwrap();
         let plain = nest(interlocking_parts(), strip_opts(gap), 8, |_, _| {});
-        let tight = nest(interlocking_parts(), o, 8, |_, _| {});
+        let tight = nest(interlocking_parts(), options, 8, |_, _| {});
         assert_eq!(tight.placements.len(), 12);
         assert!(tight.sheets[0].used_h <= plain.sheets[0].used_h);
         if tight.sheets[0].used_h < plain.sheets[0].used_h - 1e-6 {
@@ -314,9 +314,9 @@ fn tightened_nests_are_valid() {
 /// On fixed sheets tightening leaves the nest as it is.
 #[test]
 fn tightening_leaves_fixed_sheets_alone() {
-    let o = NestOptions { sheet_width: Some(60.0), sheet_height: Some(60.0), ..strip_opts(1.0) };
-    let plain = nest(interlocking_parts(), o.clone(), 4, |_, _| {});
-    let tight = nest(interlocking_parts(), NestOptions { squeeze: Some(4000), ..o }, 4, |_, _| {});
+    let options = NestOptions { sheet_width: Some(60.0), sheet_height: Some(60.0), ..strip_opts(1.0) };
+    let plain = nest(interlocking_parts(), options.clone(), 4, |_, _| {});
+    let tight = nest(interlocking_parts(), NestOptions { squeeze: Some(4000), ..options }, 4, |_, _| {});
     assert_eq!(plain, tight);
 }
 
@@ -329,10 +329,10 @@ fn tightening_without_a_sheet_shrinks_the_bounding_box() {
     use nest_core::squeeze::{squeeze_measure, Squeeze, SqueezeConfig};
     let mut smaller = 0;
     for gap in [0.0, 1.0, 2.5] {
-        let o = NestOptions { sheet_width: None, margin: 0.0, ..strip_opts(gap) };
-        let mut ctx = NestContext::with_own_rotations(interlocking_parts(), o.clone()).unwrap();
+        let options = NestOptions { sheet_width: None, margin: 0.0, ..strip_opts(gap) };
+        let mut ctx = NestContext::with_own_rotations(interlocking_parts(), options.clone()).unwrap();
         let plain = nest_in(&mut ctx, 8, &mut |_, _| {});
-        let tight = nest(interlocking_parts(), NestOptions { squeeze: Some(3000), ..o.clone() }, 8, |_, _| {});
+        let tight = nest(interlocking_parts(), NestOptions { squeeze: Some(3000), ..options.clone() }, 8, |_, _| {});
         assert_eq!(tight.placements.len(), 12);
         assert!(tight.sheets[0].used_w <= plain.sheets[0].used_w + 1e-9, "gap {gap}: wider");
         assert!(tight.sheets[0].used_h <= plain.sheets[0].used_h + 1e-9, "gap {gap}: longer");
@@ -343,7 +343,7 @@ fn tightening_without_a_sheet_shrinks_the_bounding_box() {
         }
         let faults = layout_faults(&ctx, &tight, 4000.0);
         assert!(faults.is_empty(), "gap {gap}: {faults:?}");
-        let worker = NestContext::with_own_rotations(interlocking_parts(), o).unwrap();
+        let worker = NestContext::with_own_rotations(interlocking_parts(), options).unwrap();
         let mut run = Squeeze::new(&worker, &plain, 3000, SqueezeConfig::default());
         while !run.run(&worker, 333) {}
         assert_eq!(run.best(), &tight, "gap {gap}: chunks");
@@ -363,8 +363,8 @@ fn tightening_is_recommended_only_for_loosely_packed_strips() {
     let fixed = NestOptions { sheet_height: Some(200.0), ..strip_opts(1.0) };
     // Six 20 x 10 rectangles tile a 60-wide strip with nothing to spare.
     let tight = NestOptions { gap: 0.0, margin: 0.0, ..strip_opts(0.0) };
-    for (parts, o, want) in [(combs.clone(), strip_opts(1.0), true), (rects, tight, false), (combs, fixed, false)] {
-        let mut ctx = NestContext::with_own_rotations(parts, o).unwrap();
+    for (parts, options, want) in [(combs.clone(), strip_opts(1.0), true), (rects, tight, false), (combs, fixed, false)] {
+        let mut ctx = NestContext::with_own_rotations(parts, options).unwrap();
         let result = nest_core::driver::nest_in(&mut ctx, 0, &mut |_, _| {});
         assert_eq!(tighten_recommended(&ctx, &result), want);
     }

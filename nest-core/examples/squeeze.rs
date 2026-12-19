@@ -31,8 +31,8 @@ fn arg(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
 }
 
-fn length(r: &NestResult) -> f64 {
-    r.sheets.iter().map(|s| s.used_h).fold(0.0, f64::max)
+fn length(result: &NestResult) -> f64 {
+    result.sheets.iter().map(|s| s.used_h).fold(0.0, f64::max)
 }
 
 fn main() {
@@ -46,9 +46,9 @@ fn main() {
     if args.iter().any(|a| a == "--orientations") {
         // Orientations per part (the divisor of the budget recommended in EXPERIMENTS.md), averaged over the copies.
         let (mut sum, mut count) = (0usize, 0usize);
-        for p in &job.parts {
-            sum += ctx.rotations_of(p.id).len() * if job.opts.mirror { 2 } else { 1 } * p.count as usize;
-            count += p.count as usize;
+        for part in &job.parts {
+            sum += ctx.rotations_of(part.id).len() * if job.opts.mirror { 2 } else { 1 } * part.count as usize;
+            count += part.count as usize;
         }
         println!("{}", serde_json::json!({ "job": job.id, "orientations": sum as f64 / count.max(1) as f64 }));
         return;
@@ -56,10 +56,10 @@ fn main() {
     if let Some(improve) = arg(&args, "--improve") {
         let improve: usize = improve.parse().unwrap();
         let t0 = Instant::now();
-        let res = nest_in(&mut ctx, improve, &mut |_, _| {});
+        let result = nest_in(&mut ctx, improve, &mut |_, _| {});
         let secs = t0.elapsed().as_secs_f64();
-        let faults = layout_faults(&ctx, &res, 4000.0);
-        let len = length(&res);
+        let faults = layout_faults(&ctx, &result, 4000.0);
+        let len = length(&result);
         println!(
             "{}",
             serde_json::json!({ "job": job.id, "improve": improve, "secs": secs, "length": len, "density": density(len), "faults": faults })
@@ -69,28 +69,28 @@ fn main() {
 
     let secs: Vec<f64> = arg(&args, "--secs").unwrap_or("10,60,300".into()).split(',').map(|s| s.parse().unwrap()).collect();
     let mut cfg = SqueezeConfig::default();
-    if let Some(c) = arg(&args, "--cells") {
-        cfg.cells = c.parse().unwrap();
+    if let Some(value) = arg(&args, "--cells") {
+        cfg.cells = value.parse().unwrap();
     }
-    if let Some(c) = arg(&args, "--stall") {
-        cfg.max_stall = c.parse().unwrap();
+    if let Some(value) = arg(&args, "--stall") {
+        cfg.max_stall = value.parse().unwrap();
     }
-    if let Some(c) = arg(&args, "--reach") {
-        cfg.reach = c.parse().unwrap();
+    if let Some(value) = arg(&args, "--reach") {
+        cfg.reach = value.parse().unwrap();
     }
-    if let Some(c) = arg(&args, "--floor") {
-        cfg.floor = c.parse().unwrap();
+    if let Some(value) = arg(&args, "--floor") {
+        cfg.floor = value.parse().unwrap();
     }
-    if let Some(c) = arg(&args, "--shrink") {
-        cfg.shrink = c.parse().unwrap();
+    if let Some(value) = arg(&args, "--shrink") {
+        cfg.shrink = value.parse().unwrap();
     }
     cfg.trace = args.iter().any(|a| a == "--trace");
     cfg.root = !args.iter().any(|a| a == "--area");
-    if let Some(c) = arg(&args, "--strikes") {
-        cfg.strikes = c.parse().unwrap();
+    if let Some(value) = arg(&args, "--strikes") {
+        cfg.strikes = value.parse().unwrap();
     }
-    if let Some(c) = arg(&args, "--restart") {
-        cfg.restart = c.parse().unwrap();
+    if let Some(value) = arg(&args, "--restart") {
+        cfg.restart = value.parse().unwrap();
     }
     let budget: u64 = arg(&args, "--budget").map_or(u64::MAX, |b| b.parse().unwrap());
 
@@ -99,7 +99,7 @@ fn main() {
     let t200 = t0.elapsed().as_secs_f64();
     let start_faults = layout_faults(&ctx, &start, 4000.0);
 
-    let t1 = Instant::now();
+    let squeeze_start = Instant::now();
     let mut checked = 0usize;
     let mut check_secs = 0.0;
     let mut faults_seen: Vec<String> = Vec::new();
@@ -108,26 +108,26 @@ fn main() {
     let mut checkpoints: Vec<serde_json::Value> = Vec::new();
     let mut next = 0usize;
     let last = *secs.last().unwrap();
-    let (best, report) = squeeze_with(&ctx, &start, budget, &cfg, &mut |rep, best| {
+    let (best, report) = squeeze_with(&ctx, &start, budget, &cfg, &mut |report, best| {
         // Every new best layout is checked; the check's time is not counted.
-        if rep.history.len() > checked {
-            checked = rep.history.len();
-            found_at.push((rep.moves, t1.elapsed().as_secs_f64() - check_secs));
-            let tc = Instant::now();
-            for f in layout_faults(&ctx, best, 4000.0) {
-                faults_seen.push(format!("at {} moves: {}", rep.moves, f));
+        if report.history.len() > checked {
+            checked = report.history.len();
+            found_at.push((report.moves, squeeze_start.elapsed().as_secs_f64() - check_secs));
+            let check_start = Instant::now();
+            for fault in layout_faults(&ctx, best, 4000.0) {
+                faults_seen.push(format!("at {} moves: {}", report.moves, fault));
             }
-            check_secs += tc.elapsed().as_secs_f64();
+            check_secs += check_start.elapsed().as_secs_f64();
         }
-        let t = t1.elapsed().as_secs_f64() - check_secs;
-        while next < secs.len() && t >= secs[next] {
+        let elapsed = squeeze_start.elapsed().as_secs_f64() - check_secs;
+        while next < secs.len() && elapsed >= secs[next] {
             let len = length(best);
-            checkpoints.push(serde_json::json!({ "secs": secs[next], "moves": rep.moves, "length": len, "density": density(len) }));
+            checkpoints.push(serde_json::json!({ "secs": secs[next], "moves": report.moves, "length": len, "density": density(len) }));
             next += 1;
         }
-        t >= last
+        elapsed >= last
     });
-    let total = t1.elapsed().as_secs_f64() - check_secs;
+    let total = squeeze_start.elapsed().as_secs_f64() - check_secs;
     let len = length(&best);
     while next < secs.len() {
         // The budget ran out (or the strip could get no shorter) first.
@@ -135,11 +135,11 @@ fn main() {
         next += 1;
     }
     let final_faults = layout_faults(&ctx, &best, 4000.0);
-    if let Some(f) = arg(&args, "--dump") {
-        std::fs::write(f, serde_json::to_string(&best).unwrap()).unwrap();
+    if let Some(path) = arg(&args, "--dump") {
+        std::fs::write(path, serde_json::to_string(&best).unwrap()).unwrap();
     }
     let stalls: Vec<serde_json::Value> =
-        report.stalls.iter().map(|&(l, share, pairs)| serde_json::json!({ "len": l, "overlap": share, "pairs": pairs })).collect();
+        report.stalls.iter().map(|&(len, share, pairs)| serde_json::json!({ "len": len, "overlap": share, "pairs": pairs })).collect();
     println!(
         "{}",
         serde_json::json!({

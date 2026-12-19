@@ -112,15 +112,15 @@ type Runs = Vec<Vec<(i32, i32)>>;
 fn runs_of(grid: &BitGrid, w: usize, h: usize, by_rows: bool) -> Runs {
     let (lines, len) = if by_rows { (h, w) } else { (w, h) };
     (0..lines)
-        .map(|k| {
+        .map(|line| {
             let mut out = Vec::new();
             let mut start: Option<i32> = None;
-            for t in 0..=len {
-                let on = t < len && (if by_rows { grid.get(t as i64, k as i64) } else { grid.get(k as i64, t as i64) }) == 1;
+            for cell in 0..=len {
+                let on = cell < len && (if by_rows { grid.get(cell as i64, line as i64) } else { grid.get(line as i64, cell as i64) }) == 1;
                 match (on, start) {
-                    (true, None) => start = Some(t as i32),
-                    (false, Some(s0)) => {
-                        out.push((s0, t as i32));
+                    (true, None) => start = Some(cell as i32),
+                    (false, Some(from)) => {
+                        out.push((from, cell as i32));
                         start = None;
                     }
                     _ => {}
@@ -144,7 +144,7 @@ struct Shape {
     w_px: f64,
     h_px: f64,
     /// The mask's stretches of cells by row and by column, and the same for
-    /// the mask dilated by the spacing, which is (w + 2g) x (h + 2g).
+    /// the mask dilated by the spacing, which is (w + 2 gap_cells) x (h + 2 gap_cells).
     rows: Runs,
     cols: Runs,
     dil_rows: Runs,
@@ -152,15 +152,15 @@ struct Shape {
     cells: u32,
 }
 
-fn build_shape(part: &NestPart, theta: f64, mirror: bool, scale: f64, g: usize) -> Option<Shape> {
-    let c = crate::trig::cos(theta);
-    let s = crate::trig::sin(theta);
-    let xf = |pt: &crate::nest::Pt| -> GPt {
-        let px = if mirror { -pt.x } else { pt.x };
-        GPt { x: px * c - pt.y * s, y: px * s + pt.y * c }
+fn build_shape(part: &NestPart, theta: f64, mirror: bool, scale: f64, gap_cells: usize) -> Option<Shape> {
+    let cos = crate::trig::cos(theta);
+    let sin = crate::trig::sin(theta);
+    let transform = |pt: &crate::nest::Pt| -> GPt {
+        let x = if mirror { -pt.x } else { pt.x };
+        GPt { x: x * cos - pt.y * sin, y: x * sin + pt.y * cos }
     };
-    let mut rings: Vec<Vec<GPt>> = part.rings.iter().map(|r| r.iter().map(&xf).collect()).collect();
-    let mut opens: Vec<Vec<GPt>> = part.opens.iter().map(|o| o.iter().map(&xf).collect()).collect();
+    let mut rings: Vec<Vec<GPt>> = part.rings.iter().map(|r| r.iter().map(&transform).collect()).collect();
+    let mut opens: Vec<Vec<GPt>> = part.opens.iter().map(|o| o.iter().map(&transform).collect()).collect();
     let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
     for poly in rings.iter().chain(opens.iter()) {
         for p in poly {
@@ -188,7 +188,7 @@ fn build_shape(part: &NestPart, theta: f64, mirror: bool, scale: f64, g: usize) 
     }
     let mask = rasterize(&rings, &opens, scale, w, h);
     let cells = mask.data.iter().map(|v| v.count_ones()).sum();
-    let dil = dilate(&mask, g);
+    let dilated = dilate(&mask, gap_cells);
     Some(Shape {
         theta,
         mirror,
@@ -200,15 +200,15 @@ fn build_shape(part: &NestPart, theta: f64, mirror: bool, scale: f64, g: usize) 
         h_px,
         rows: runs_of(&mask, w, h, true),
         cols: runs_of(&mask, w, h, false),
-        dil_rows: runs_of(&dil, w + 2 * g, h + 2 * g, true),
-        dil_cols: runs_of(&dil, w + 2 * g, h + 2 * g, false),
+        dil_rows: runs_of(&dilated, w + 2 * gap_cells, h + 2 * gap_cells, true),
+        dil_cols: runs_of(&dilated, w + 2 * gap_cells, h + 2 * gap_cells, false),
         cells,
     })
 }
 
 /// Shared cells of two shapes, from their stretches of cells.
 struct Overlaps {
-    g: i64,
+    gap_cells: i64,
 }
 
 impl Overlaps {
@@ -216,26 +216,26 @@ impl Overlaps {
     /// origin at (rx, ry).
     #[inline]
     fn get(&self, shapes: &[Shape], a: usize, b: usize, rx: i64, ry: i64) -> u32 {
-        let (sa, sb) = (&shapes[a], &shapes[b]);
-        let g = self.g;
-        // b's dilated mask starts g cells before b's origin.
-        let (ox, oy) = (rx - g, ry - g);
-        let r0 = oy.max(0);
-        let r1 = (oy + sb.dil_rows.len() as i64).min(sa.h as i64);
-        let mut n = 0i64;
-        for r in r0..r1 {
-            let ra = &sa.rows[r as usize];
-            let rb = &sb.dil_rows[(r - oy) as usize];
-            for &(a0, a1) in ra {
-                for &(b0, b1) in rb {
-                    let v = (a1 as i64).min(b1 as i64 + ox) - (a0 as i64).max(b0 as i64 + ox);
-                    if v > 0 {
-                        n += v;
+        let (shape_a, shape_b) = (&shapes[a], &shapes[b]);
+        let gap_cells = self.gap_cells;
+        // b's dilated mask starts gap_cells cells before b's origin.
+        let (dil_x, dil_y) = (rx - gap_cells, ry - gap_cells);
+        let row_from = dil_y.max(0);
+        let row_to = (dil_y + shape_b.dil_rows.len() as i64).min(shape_a.h as i64);
+        let mut shared = 0i64;
+        for row in row_from..row_to {
+            let runs_a = &shape_a.rows[row as usize];
+            let runs_b = &shape_b.dil_rows[(row - dil_y) as usize];
+            for &(a0, a1) in runs_a {
+                for &(b0, b1) in runs_b {
+                    let common = (a1 as i64).min(b1 as i64 + dil_x) - (a0 as i64).max(b0 as i64 + dil_x);
+                    if common > 0 {
+                        shared += common;
                     }
                 }
             }
         }
-        n as u32
+        shared as u32
     }
 
     /// The same for every position p of `a` along a line, b fixed: across
@@ -244,37 +244,38 @@ impl Overlaps {
     /// that meet, the count is a trapezoid in p, added as second differences
     /// (the raster version of Egeblad et al.'s line search).
     fn line(&self, shapes: &[Shape], a: usize, b: usize, across: bool, at: i64, bx: i64, by: i64, p0: i64, out: &mut Vec<i64>) {
-        let (sa, sb) = (&shapes[a], &shapes[b]);
-        let g = self.g;
-        let (ra, rb, fixed_off, moving_off) = if across { (&sa.rows, &sb.dil_rows, by - g - at, bx - g) } else { (&sa.cols, &sb.dil_cols, bx - g - at, by - g) };
+        let (shape_a, shape_b) = (&shapes[a], &shapes[b]);
+        let gap_cells = self.gap_cells;
+        let (lines_a, lines_b, fixed_off, moving_off) =
+            if across { (&shape_a.rows, &shape_b.dil_rows, by - gap_cells - at, bx - gap_cells) } else { (&shape_a.cols, &shape_b.dil_cols, bx - gap_cells - at, by - gap_cells) };
         let len = out.len();
         out.iter_mut().for_each(|v| *v = 0);
         out.resize(len + 2, 0);
         // b's line q meets a's line k = q + fixed_off.
         let k0 = fixed_off.max(0);
-        let k1 = (fixed_off + rb.len() as i64).min(ra.len() as i64);
-        let mut add = |t: i64, d: i64| {
+        let k1 = (fixed_off + lines_b.len() as i64).min(lines_a.len() as i64);
+        let mut add = |t: i64, delta: i64| {
             let i = t - p0;
             if i < 0 {
-                out[0] += d;
+                out[0] += delta;
             } else if (i as usize) < len + 2 {
-                out[i as usize] += d;
+                out[i as usize] += delta;
             }
         };
         for k in k0..k1 {
-            for &(a0, a1) in &ra[k as usize] {
-                for &(b0, b1) in &rb[(k - fixed_off) as usize] {
+            for &(a0, a1) in &lines_a[k as usize] {
+                for &(b0, b1) in &lines_b[(k - fixed_off) as usize] {
                     // a's stretch [a0 + p, a1 + p) against [b0 + m, b1 + m):
                     // zero up to p = t1, rising by one per step for the
                     // shorter's length, level, falling, zero from t4.
                     let (b0, b1) = (b0 as i64 + moving_off, b1 as i64 + moving_off);
                     let (a0, a1) = (a0 as i64, a1 as i64);
-                    let m = (a1 - a0).min(b1 - b0);
+                    let shorter = (a1 - a0).min(b1 - b0);
                     let t1 = b0 - a1;
                     let t4 = b1 - a0;
                     add(t1, 1);
-                    add(t1 + m, -1);
-                    add(t4 - m, -1);
+                    add(t1 + shorter, -1);
+                    add(t4 - shorter, -1);
                     add(t4, 1);
                 }
             }
@@ -283,9 +284,9 @@ impl Overlaps {
         let mut slope = 0i64;
         let mut count = 0i64;
         for i in 0..len {
-            let d = out[i];
+            let delta = out[i];
             out[i] = count;
-            slope += d;
+            slope += delta;
             count += slope;
         }
         out.truncate(len);
@@ -296,8 +297,8 @@ impl Overlaps {
 struct Rng(u32);
 
 impl Rng {
-    fn new(k: u64) -> Rng {
-        Rng(((k as u32).wrapping_add(1)).wrapping_mul(0x9e37_79b1) ^ 0x5bd1_e995)
+    fn new(seed: u64) -> Rng {
+        Rng(((seed as u32).wrapping_add(1)).wrapping_mul(0x9e37_79b1) ^ 0x5bd1_e995)
     }
     fn next(&mut self) -> f64 {
         self.0 = self.0.wrapping_add(0x6d2b_79f5);
@@ -321,7 +322,7 @@ struct State {
     /// Shapes each part may take.
     choices: Vec<Vec<usize>>,
     /// Pairwise overlap in cells, n x n, symmetric.
-    ov: Vec<u32>,
+    overlap: Vec<u32>,
     total: u64,
     /// Guided local search: how much each pair's overlap counts.
     weight: Vec<f64>,
@@ -346,79 +347,79 @@ struct Search {
 }
 
 impl Search {
-    fn max_x(&self, s: usize) -> i64 {
-        (self.inner_w_px - self.shapes[s].w_px + PX_EPS).floor() as i64
+    fn max_x(&self, shape: usize) -> i64 {
+        (self.inner_w_px - self.shapes[shape].w_px + PX_EPS).floor() as i64
     }
 
-    fn max_y(&self, s: usize, len: f64) -> i64 {
-        (len - self.shapes[s].h_px + PX_EPS).floor() as i64
+    fn max_y(&self, shape: usize, len: f64) -> i64 {
+        (len - self.shapes[shape].h_px + PX_EPS).floor() as i64
     }
 
-    /// What `v` shared cells between parts i and j cost before weighting:
+    /// What `shared` shared cells between parts i and j cost before weighting:
     /// the cells plus the floor, or (`root`) the square root of the cells
     /// times the pair's size, as sparrow does with its overlap proxy, so that
     /// a sliver of overlap counts for much more than its area.
     #[inline]
-    fn pen(&self, v: u32, i: usize, j: usize) -> f64 {
+    fn penalty(&self, shared: u32, i: usize, j: usize) -> f64 {
         if self.root {
-            (v as f64).sqrt() * self.scale[i * self.n + j]
+            (shared as f64).sqrt() * self.scale[i * self.n + j]
         } else {
-            v as f64 + self.floor
+            shared as f64 + self.floor
         }
     }
 
     /// The unweighted cost of the whole layout.
-    fn objective(&self, st: &State) -> f64 {
-        let mut z = 0.0;
-        for i in 0..st.n {
-            for j in i + 1..st.n {
-                let v = st.ov[i * st.n + j];
-                if v > 0 {
-                    z += self.pen(v, i, j);
+    fn objective(&self, state: &State) -> f64 {
+        let mut sum = 0.0;
+        for i in 0..state.n {
+            for j in i + 1..state.n {
+                let shared = state.overlap[i * state.n + j];
+                if shared > 0 {
+                    sum += self.penalty(shared, i, j);
                 }
             }
         }
-        z
+        sum
     }
 
     /// Recompute part i's row of the overlap matrix.
-    fn refresh(&mut self, st: &mut State, i: usize) {
-        for j in 0..st.n {
+    fn refresh(&mut self, state: &mut State, i: usize) {
+        for j in 0..state.n {
             if j == i {
                 continue;
             }
-            let v = self.maps.get(&self.shapes, st.shape[i], st.shape[j], st.x[j] - st.x[i], st.y[j] - st.y[i]);
-            let old = st.ov[i * st.n + j];
-            st.total = st.total + v as u64 - old as u64;
-            st.ov[i * st.n + j] = v;
-            st.ov[j * st.n + i] = v;
+            let shared = self.maps.get(&self.shapes, state.shape[i], state.shape[j], state.x[j] - state.x[i], state.y[j] - state.y[i]);
+            let old = state.overlap[i * state.n + j];
+            state.total = state.total + shared as u64 - old as u64;
+            state.overlap[i * state.n + j] = shared;
+            state.overlap[j * state.n + i] = shared;
         }
     }
 
-    /// Weighted overlap of part i as shape s at every position of a line:
+    /// Weighted overlap of part i as shape `shape` at every position of a line:
     /// along x at row `at` (across the strip) or along y at column `at`, up to
     /// `max`. Returns the best position and its cost: the lowest, and of
     /// equals the one nearest `near`.
-    fn line(&mut self, st: &State, i: usize, s: usize, across: bool, at: i64, max: i64, near: i64) -> (i64, f64) {
+    fn line(&mut self, state: &State, i: usize, shape: usize, across: bool, at: i64, max: i64, near: i64) -> (i64, f64) {
         let len = (max + 1) as usize;
         if self.cost.len() < len {
             self.cost.resize(len, 0.0);
         }
         self.cost[..len].iter_mut().for_each(|c| *c = 0.0);
-        let g = self.maps.g;
-        let (sw, sh) = (self.shapes[s].w as i64, self.shapes[s].h as i64);
-        for j in 0..st.n {
+        let gap_cells = self.maps.gap_cells;
+        let (shape_w, shape_h) = (self.shapes[shape].w as i64, self.shapes[shape].h as i64);
+        for j in 0..state.n {
             if j == i {
                 continue;
             }
-            let sj = st.shape[j];
-            let (bw, bh) = (self.shapes[sj].w as i64, self.shapes[sj].h as i64);
-            let wgt = st.weight[i * st.n + j];
+            let other_shape = state.shape[j];
+            let (b_w, b_h) = (self.shapes[other_shape].w as i64, self.shapes[other_shape].h as i64);
+            let weight = state.weight[i * state.n + j];
             // Where the two can meet at all: b's dilated mask in the fixed
             // direction must reach a's lines, and along the line p runs over
             // b's support, from where a's far side touches b's near side.
             let (fixed, a_len, b_len, a_cross, b_cross, b_at) =
-                if across { (st.y[j] - g - at, sh, bh + 2 * g, sw, bw + 2 * g, st.x[j] - g) } else { (st.x[j] - g - at, sw, bw + 2 * g, sh, bh + 2 * g, st.y[j] - g) };
+                if across { (state.y[j] - gap_cells - at, shape_h, b_h + 2 * gap_cells, shape_w, b_w + 2 * gap_cells, state.x[j] - gap_cells) } else { (state.x[j] - gap_cells - at, shape_w, b_w + 2 * gap_cells, shape_h, b_h + 2 * gap_cells, state.y[j] - gap_cells) };
             if fixed >= a_len || fixed + b_len <= 0 {
                 continue;
             }
@@ -432,101 +433,101 @@ impl Search {
             let mut buf = std::mem::take(&mut self.buf);
             buf.clear();
             buf.resize((p1 - p0 + 1) as usize, 0);
-            self.maps.line(&self.shapes, s, sj, across, at, st.x[j], st.y[j], p0, &mut buf);
+            self.maps.line(&self.shapes, shape, other_shape, across, at, state.x[j], state.y[j], p0, &mut buf);
             for p in lo..=hi {
-                let v = buf[(p - p0) as usize];
-                if v > 0 {
-                    self.cost[p as usize] += wgt * self.pen(v as u32, i, j);
+                let shared = buf[(p - p0) as usize];
+                if shared > 0 {
+                    self.cost[p as usize] += weight * self.penalty(shared as u32, i, j);
                 }
             }
             self.buf = buf;
         }
         let mut best = (0i64, f64::INFINITY);
         for p in 0..len as i64 {
-            let c = self.cost[p as usize];
-            if c < best.1 - 1e-9 || (c <= best.1 + 1e-9 && (p - near).abs() < (best.0 - near).abs()) {
-                best = (p, c);
+            let cost = self.cost[p as usize];
+            if cost < best.1 - 1e-9 || (cost <= best.1 + 1e-9 && (p - near).abs() < (best.0 - near).abs()) {
+                best = (p, cost);
             }
         }
         best
     }
 
-    /// Part i's weighted overlap as shape s at (x, y).
-    fn cost_at(&mut self, st: &State, i: usize, s: usize, x: i64, y: i64) -> f64 {
-        let mut c = 0.0;
-        for j in 0..st.n {
+    /// Part i's weighted overlap as shape `shape` at (x, y).
+    fn cost_at(&mut self, state: &State, i: usize, shape: usize, x: i64, y: i64) -> f64 {
+        let mut cost = 0.0;
+        for j in 0..state.n {
             if j == i {
                 continue;
             }
-            let v = self.maps.get(&self.shapes, s, st.shape[j], st.x[j] - x, st.y[j] - y);
-            if v > 0 {
-                c += st.weight[i * st.n + j] * self.pen(v, i, j);
+            let shared = self.maps.get(&self.shapes, shape, state.shape[j], state.x[j] - x, state.y[j] - y);
+            if shared > 0 {
+                cost += state.weight[i * state.n + j] * self.penalty(shared, i, j);
             }
         }
-        c
+        cost
     }
 
     /// Part i's weighted overlap where it is.
-    fn weighted(&self, st: &State, i: usize) -> f64 {
-        let mut c = 0.0;
-        for j in 0..st.n {
-            let v = st.ov[i * st.n + j];
-            if v > 0 {
-                c += st.weight[i * st.n + j] * self.pen(v, i, j);
+    fn weighted(&self, state: &State, i: usize) -> f64 {
+        let mut cost = 0.0;
+        for j in 0..state.n {
+            let shared = state.overlap[i * state.n + j];
+            if shared > 0 {
+                cost += state.weight[i * state.n + j] * self.penalty(shared, i, j);
             }
         }
-        c
+        cost
     }
 
     /// One move: part i to the position, along either line through where it
     /// is and in any of its orientations, where it overlaps least. Returns
     /// whether it moved.
-    fn improve(&mut self, st: &mut State, i: usize, len: f64) -> bool {
-        let current = self.weighted(st, i);
+    fn improve(&mut self, state: &mut State, i: usize, len: f64) -> bool {
+        let current = self.weighted(state, i);
         if current <= 0.0 {
             return false;
         }
         let mut best: Option<(usize, i64, i64, f64)> = None;
         let mut best_cost = current;
-        let choices = st.choices[i].clone();
-        for &s in &choices {
-            let (mx, my) = (self.max_x(s), self.max_y(s, len));
-            if mx < 0 || my < 0 {
+        let choices = state.choices[i].clone();
+        for &shape in &choices {
+            let (max_x, max_y) = (self.max_x(shape), self.max_y(shape, len));
+            if max_x < 0 || max_y < 0 {
                 continue;
             }
-            let (x0, y0) = (st.x[i].min(mx), st.y[i].min(my));
-            let (bx, cx) = self.line(st, i, s, true, y0, mx, st.x[i]);
-            if cx < best_cost - 1e-9 {
-                best_cost = cx;
-                best = Some((s, bx, y0, cx));
+            let (x0, y0) = (state.x[i].min(max_x), state.y[i].min(max_y));
+            let (across_x, across_cost) = self.line(state, i, shape, true, y0, max_x, state.x[i]);
+            if across_cost < best_cost - 1e-9 {
+                best_cost = across_cost;
+                best = Some((shape, across_x, y0, across_cost));
             }
-            let (by, cy) = self.line(st, i, s, false, x0, my, st.y[i]);
-            if cy < best_cost - 1e-9 {
-                best_cost = cy;
-                best = Some((s, x0, by, cy));
+            let (along_y, along_cost) = self.line(state, i, shape, false, x0, max_y, state.y[i]);
+            if along_cost < best_cost - 1e-9 {
+                best_cost = along_cost;
+                best = Some((shape, x0, along_y, along_cost));
             }
             // And every position a few cells away, diagonals included: on a
             // grid two parts that touch along a slanted edge are often only
             // parted by a step across it.
-            let r = self.reach;
-            for y in (y0 - r).max(0)..=(y0 + r).min(my) {
-                for x in (x0 - r).max(0)..=(x0 + r).min(mx) {
+            let reach = self.reach;
+            for y in (y0 - reach).max(0)..=(y0 + reach).min(max_y) {
+                for x in (x0 - reach).max(0)..=(x0 + reach).min(max_x) {
                     if x == x0 || y == y0 {
                         continue;
                     }
-                    let c = self.cost_at(st, i, s, x, y);
-                    if c < best_cost - 1e-9 {
-                        best_cost = c;
-                        best = Some((s, x, y, c));
+                    let cost = self.cost_at(state, i, shape, x, y);
+                    if cost < best_cost - 1e-9 {
+                        best_cost = cost;
+                        best = Some((shape, x, y, cost));
                     }
                 }
             }
         }
-        let Some((s, x, y, _)) = best else { return false };
-        st.shape[i] = s;
-        st.x[i] = x;
-        st.y[i] = y;
-        self.refresh(st, i);
+        let Some((shape, x, y, _)) = best else { return false };
+        state.shape[i] = shape;
+        state.x[i] = x;
+        state.y[i] = y;
+        self.refresh(state, i);
         true
     }
 }
@@ -538,28 +539,28 @@ enum Outcome {
 }
 
 /// The coarse length a layout takes up, in cells.
-fn used_len(shapes: &[Shape], st: &State) -> f64 {
-    let mut l = 0.0f64;
-    for i in 0..st.n {
-        l = l.max(st.y[i] as f64 + shapes[st.shape[i]].h_px);
+fn used_len(shapes: &[Shape], state: &State) -> f64 {
+    let mut len = 0.0f64;
+    for i in 0..state.n {
+        len = len.max(state.y[i] as f64 + shapes[state.shape[i]].h_px);
     }
-    l
+    len
 }
 
 /// The layout in drawing units, slid together on the real outlines; and its
 /// strip length.
-fn exact_layout(ctx: &NestContext, shapes: &[Shape], st: &State, ids: &[i32], res: f64) -> (Vec<Placement>, Vec<(f64, f64)>) {
+fn exact_layout(ctx: &NestContext, shapes: &[Shape], state: &State, ids: &[i32], resolution: f64) -> (Vec<Placement>, Vec<(f64, f64)>) {
     let margin = ctx.margin;
-    let placements: Vec<Placement> = (0..st.n)
+    let placements: Vec<Placement> = (0..state.n)
         .map(|i| {
-            let s = &shapes[st.shape[i]];
+            let shape = &shapes[state.shape[i]];
             Placement {
                 part_id: ids[i],
                 sheet: 0,
-                theta: s.theta,
-                mirror: s.mirror,
-                tx: margin + st.x[i] as f64 * res - s.off_x,
-                ty: margin + st.y[i] as f64 * res - s.off_y,
+                theta: shape.theta,
+                mirror: shape.mirror,
+                tx: margin + state.x[i] as f64 * resolution - shape.off_x,
+                ty: margin + state.y[i] as f64 * resolution - shape.off_y,
             }
         })
         .collect();
@@ -569,12 +570,12 @@ fn exact_layout(ctx: &NestContext, shapes: &[Shape], st: &State, ids: &[i32], re
 
 fn result_of(ctx: &NestContext, input: &NestResult, placements: Vec<Placement>, extents: &[(f64, f64)]) -> NestResult {
     let margin = ctx.margin;
-    let (ew, eh) = extents.first().copied().unwrap_or((0.0, 0.0));
-    let sheets = vec![SheetInfo { used_w: ew + margin, used_h: eh + margin, placed: placements.len() as u32 }];
+    let (extent_w, extent_h) = extents.first().copied().unwrap_or((0.0, 0.0));
+    let sheets = vec![SheetInfo { used_w: extent_w + margin, used_h: extent_h + margin, placed: placements.len() as u32 }];
     let mut placed_area = 0.0;
-    for pl in &placements {
-        if let Some(p) = ctx.parts.iter().find(|p| p.id == pl.part_id) {
-            placed_area += p.area;
+    for placement in &placements {
+        if let Some(part) = ctx.parts.iter().find(|p| p.id == placement.part_id) {
+            placed_area += part.area;
         }
     }
     let stock = stock_of(ctx, sheets[0].used_w, sheets[0].used_h);
@@ -606,13 +607,13 @@ pub const TIGHTEN_WORK: u64 = 400_000;
 pub fn tighten_moves(ctx: &NestContext, result: &NestResult) -> u64 {
     let mut sum = 0.0;
     let mut count = 0usize;
-    for pl in &result.placements {
-        let Some(pi) = ctx.parts.iter().position(|p| p.id == pl.part_id) else { continue };
-        sum += (ctx.rotations_for(pi).len() * ctx.mirrors.len()) as f64;
+    for placement in &result.placements {
+        let Some(part_index) = ctx.parts.iter().position(|p| p.id == placement.part_id) else { continue };
+        sum += (ctx.rotations_for(part_index).len() * ctx.mirrors.len()) as f64;
         count += 1;
     }
-    let per = if count > 0 { sum / count as f64 } else { 1.0 };
-    (TIGHTEN_WORK as f64 / per.max(1.0)).round() as u64
+    let per_part = if count > 0 { sum / count as f64 } else { 1.0 };
+    (TIGHTEN_WORK as f64 / per_part.max(1.0)).round() as u64
 }
 
 /// tighten_recommended() says yes below this density (the share of the used
@@ -656,8 +657,8 @@ pub fn tighten_recommended(ctx: &NestContext, result: &NestResult) -> bool {
         return false;
     }
     let mut area = 0.0;
-    for pl in &result.placements {
-        if let Some(part) = ctx.parts.iter().find(|p| p.id == pl.part_id) {
+    for placement in &result.placements {
+        if let Some(part) = ctx.parts.iter().find(|p| p.id == placement.part_id) {
             area += part.area;
         }
     }
@@ -724,10 +725,10 @@ pub struct Squeeze {
 /// What the search works on and where it is.
 struct Run {
     search: Search,
-    st: State,
+    state: State,
     ids: Vec<i32>,
     /// Drawing units per cell.
-    res: f64,
+    resolution: f64,
     total_cells: f64,
     /// No strip is shorter than its tallest part in its flattest orientation.
     floor_len: f64,
@@ -745,7 +746,7 @@ struct Run {
     /// The length being separated, if one is, and how far that has got.
     len: f64,
     active: bool,
-    sep: Option<Sep>,
+    separation: Option<Separation>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -817,39 +818,39 @@ impl Run {
         // As many cells as a square of `cells` x `cells` over the strip's area,
         // so that a short strip is not short of cells along its length.
         let scale = cfg.cells / (inner_w_u * (start_len - ctx.margin).max(1e-9)).sqrt();
-        let res = 1.0 / scale;
-        report.resolution = res;
-        let g = (ctx.opts.gap.max(0.0) * scale - 1e-9).ceil().max(0.0) as usize;
+        let resolution = 1.0 / scale;
+        report.resolution = resolution;
+        let gap_cells = (ctx.opts.gap.max(0.0) * scale - 1e-9).ceil().max(0.0) as usize;
         let inner_w_px = inner_w_u * scale;
 
         // Every orientation of every part, as a shape on the search grid.
         let mut shapes: Vec<Shape> = Vec::new();
         let mut of_part: Vec<Vec<usize>> = vec![Vec::new(); ctx.parts.len()];
-        for (pi, part) in ctx.parts.iter().enumerate() {
+        for (part_index, part) in ctx.parts.iter().enumerate() {
             if !result.placements.iter().any(|pl| pl.part_id == part.id) {
                 continue;
             }
-            for &mir in &ctx.mirrors {
-                for rot in ctx.rotations_for(pi) {
-                    let Some(sh) = build_shape(part, (rot * PI) / 180.0, mir, scale, g) else { continue };
-                    if sh.w_px > inner_w_px + PX_EPS {
+            for &mirrored in &ctx.mirrors {
+                for rot in ctx.rotations_for(part_index) {
+                    let Some(shape) = build_shape(part, (rot * PI) / 180.0, mirrored, scale, gap_cells) else { continue };
+                    if shape.w_px > inner_w_px + PX_EPS {
                         continue;
                     }
-                    of_part[pi].push(shapes.len());
-                    shapes.push(sh);
+                    of_part[part_index].push(shapes.len());
+                    shapes.push(shape);
                 }
             }
         }
         // The nest handed in, on the search grid. Its parts touch exactly, so
         // here they will overlap a little at first.
         let n = result.placements.len();
-        let mut st = State {
+        let mut state = State {
             n,
             shape: vec![0; n],
             x: vec![0; n],
             y: vec![0; n],
             choices: vec![Vec::new(); n],
-            ov: vec![0; n * n],
+            overlap: vec![0; n * n],
             total: 0,
             weight: vec![1.0; n * n],
         };
@@ -857,7 +858,7 @@ impl Run {
         let floor = cfg.floor * shapes.iter().map(|s| s.cells).max().unwrap_or(0) as f64;
         let mut search = Search {
             shapes,
-            maps: Overlaps { g: g as i64 },
+            maps: Overlaps { gap_cells: gap_cells as i64 },
             inner_w_px,
             cost: Vec::new(),
             buf: Vec::new(),
@@ -868,37 +869,37 @@ impl Run {
             root: cfg.root,
         };
         let shapes = &search.shapes;
-        for (i, pl) in result.placements.iter().enumerate() {
-            let pi = ctx.parts.iter().position(|p| p.id == pl.part_id)?;
-            let &s = of_part[pi].iter().find(|&&s| shapes[s].mirror == pl.mirror && (shapes[s].theta - pl.theta).abs() < 1e-9)?;
-            ids[i] = pl.part_id;
-            st.choices[i] = of_part[pi].clone();
-            st.shape[i] = s;
-            let px = snap_px((pl.tx + shapes[s].off_x - ctx.margin) * scale).round() as i64;
-            let py = snap_px((pl.ty + shapes[s].off_y - ctx.margin) * scale).round() as i64;
-            st.x[i] = px.clamp(0, search.max_x(s).max(0));
-            st.y[i] = py.max(0);
+        for (i, placement) in result.placements.iter().enumerate() {
+            let part_index = ctx.parts.iter().position(|p| p.id == placement.part_id)?;
+            let &shape = of_part[part_index].iter().find(|&&s| shapes[s].mirror == placement.mirror && (shapes[s].theta - placement.theta).abs() < 1e-9)?;
+            ids[i] = placement.part_id;
+            state.choices[i] = of_part[part_index].clone();
+            state.shape[i] = shape;
+            let cell_x = snap_px((placement.tx + shapes[shape].off_x - ctx.margin) * scale).round() as i64;
+            let cell_y = snap_px((placement.ty + shapes[shape].off_y - ctx.margin) * scale).round() as i64;
+            state.x[i] = cell_x.clamp(0, search.max_x(shape).max(0));
+            state.y[i] = cell_y.max(0);
         }
         for i in 0..n {
             for j in 0..n {
-                let (a, b) = (shapes[st.shape[i]].cells as f64, shapes[st.shape[j]].cells as f64);
-                search.scale[i * n + j] = (a * b).sqrt().sqrt();
+                let (cells_i, cells_j) = (shapes[state.shape[i]].cells as f64, shapes[state.shape[j]].cells as f64);
+                search.scale[i * n + j] = (cells_i * cells_j).sqrt().sqrt();
             }
         }
-        let total_cells: f64 = (0..n).map(|i| shapes[st.shape[i]].cells as f64).sum();
-        let floor_len = (0..n).map(|i| st.choices[i].iter().map(|&s| shapes[s].h_px).fold(f64::INFINITY, f64::min)).fold(0.0, f64::max);
+        let total_cells: f64 = (0..n).map(|i| shapes[state.shape[i]].cells as f64).sum();
+        let floor_len = (0..n).map(|i| state.choices[i].iter().map(|&s| shapes[s].h_px).fold(f64::INFINITY, f64::min)).fold(0.0, f64::max);
         for i in 0..n {
-            search.refresh(&mut st, i);
+            search.refresh(&mut state, i);
         }
-        let incumbent = Snapshot::of(&st);
+        let incumbent = Snapshot::of(&state);
         // First the nest as handed in, without overlap on this grid.
-        let len = used_len(&search.shapes, &st);
+        let len = used_len(&search.shapes, &state);
         report.lengths_tried += 1;
         Some(Run {
             search,
-            st,
+            state,
             ids,
-            res,
+            resolution,
             total_cells,
             floor_len,
             moves_at_length: 0,
@@ -910,14 +911,14 @@ impl Run {
             fails: 0,
             len,
             active: true,
-            sep: None,
+            separation: None,
         })
     }
 
     /// Go on until the next move would be move number `limit + 1`, or the
     /// strip is as short as it gets.
     fn advance(&mut self, ctx: &NestContext, cfg: &SqueezeConfig, limit: u64, report: &mut SqueezeReport, input: &NestResult, best: &mut NestResult) {
-        let n = self.st.n;
+        let n = self.state.n;
         loop {
             match self.stage {
                 Stage::Done => return,
@@ -930,7 +931,7 @@ impl Run {
                         report.lengths_tried += 1;
                     }
                     Some(Outcome::Resolved) => {
-                        report.start_cells = used_len(&self.search.shapes, &self.st);
+                        report.start_cells = used_len(&self.search.shapes, &self.state);
                         self.record(ctx, report, input, best);
                         self.active = false;
                         self.stage = Stage::Shorter;
@@ -952,40 +953,40 @@ impl Run {
                             self.stage = Stage::Done;
                             return;
                         }
-                        let (search, st) = (&mut self.search, &mut self.st);
+                        let (search, state) = (&mut self.search, &mut self.state);
                         if self.fails == 0 || self.fails >= cfg.restart {
-                            self.incumbent.restore(st);
+                            self.incumbent.restore(state);
                             for i in 0..n {
-                                search.refresh(st, i);
+                                search.refresh(state, i);
                             }
                             let cut = self.rng.next() * self.best_coarse;
                             let drop = step.ceil() as i64;
                             for i in 0..n {
-                                let s = st.shape[i];
-                                if st.y[i] as f64 + search.shapes[s].h_px / 2.0 >= cut {
-                                    st.y[i] = (st.y[i] - drop).max(0);
+                                let shape = state.shape[i];
+                                if state.y[i] as f64 + search.shapes[shape].h_px / 2.0 >= cut {
+                                    state.y[i] = (state.y[i] - drop).max(0);
                                 }
-                                st.y[i] = st.y[i].min(search.max_y(s, target).max(0));
+                                state.y[i] = state.y[i].min(search.max_y(shape, target).max(0));
                             }
                             for i in 0..n {
-                                search.refresh(st, i);
+                                search.refresh(state, i);
                             }
                             self.fails = 0;
                         } else {
-                            swap_large(search, st, target, &mut self.rng);
+                            swap_large(search, state, target, &mut self.rng);
                         }
                         // A part taller than the length in the orientation it
                         // has turns to its flattest (separate() would leave it
                         // sticking out, overlapping nothing, and call that
                         // resolved at a length that is no shorter).
                         for i in 0..n {
-                            if search.max_y(st.shape[i], target) < 0 {
-                                let flattest = st.choices[i].iter().copied().filter(|&s| search.max_y(s, target) >= 0).min_by(|&a, &b| search.shapes[a].h_px.total_cmp(&search.shapes[b].h_px));
-                                if let Some(s) = flattest {
-                                    st.shape[i] = s;
-                                    st.x[i] = st.x[i].min(search.max_x(s).max(0));
-                                    st.y[i] = 0;
-                                    search.refresh(st, i);
+                            if search.max_y(state.shape[i], target) < 0 {
+                                let flattest = state.choices[i].iter().copied().filter(|&s| search.max_y(s, target) >= 0).min_by(|&a, &b| search.shapes[a].h_px.total_cmp(&search.shapes[b].h_px));
+                                if let Some(shape) = flattest {
+                                    state.shape[i] = shape;
+                                    state.x[i] = state.x[i].min(search.max_x(shape).max(0));
+                                    state.y[i] = 0;
+                                    search.refresh(state, i);
                                 }
                             }
                         }
@@ -1002,7 +1003,7 @@ impl Run {
                         report.moves += 1;
                     }
                     if cfg.trace {
-                        eprintln!("len {:.1} -> {:.1} {} moves {} overlap {}", self.best_coarse, self.len, matches!(outcome, Outcome::Resolved), report.moves, self.st.total);
+                        eprintln!("len {:.1} -> {:.1} {} moves {} overlap {}", self.best_coarse, self.len, matches!(outcome, Outcome::Resolved), report.moves, self.state.total);
                     }
                     match outcome {
                         Outcome::Resolved => {
@@ -1011,9 +1012,9 @@ impl Run {
                         }
                         Outcome::Stalled => {
                             self.fails += 1;
-                            let st = &self.st;
-                            let pairs = (0..n).flat_map(|i| (i + 1..n).map(move |j| (i, j))).filter(|&(i, j)| st.ov[i * n + j] > 0).count();
-                            report.stalls.push((self.len, st.total as f64 / self.total_cells, pairs));
+                            let state = &self.state;
+                            let pairs = (0..n).flat_map(|i| (i + 1..n).map(move |j| (i, j))).filter(|&(i, j)| state.overlap[i * n + j] > 0).count();
+                            report.stalls.push((self.len, state.total as f64 / self.total_cells, pairs));
                         }
                     }
                 }
@@ -1026,12 +1027,12 @@ impl Run {
     fn record(&mut self, ctx: &NestContext, report: &mut SqueezeReport, input: &NestResult, best: &mut NestResult) {
         report.lengths_resolved += 1;
         let shapes = &self.search.shapes;
-        let used = used_len(shapes, &self.st);
+        let used = used_len(shapes, &self.state);
         if used < self.best_coarse {
             self.best_coarse = used;
-            self.incumbent = Snapshot::of(&self.st);
+            self.incumbent = Snapshot::of(&self.state);
         }
-        let (placements, extents) = exact_layout(ctx, shapes, &self.st, &self.ids, self.res);
+        let (placements, extents) = exact_layout(ctx, shapes, &self.state, &self.ids, self.resolution);
         let exact_len = extents.first().map_or(f64::INFINITY, |e| measure_of(ctx, e.0 + ctx.margin, e.1 + ctx.margin));
         report.resolved.push((report.moves, used, exact_len));
         if exact_len < self.best_len - 1e-9 {
@@ -1052,107 +1053,107 @@ impl Run {
     /// overlap. Ends early without overlap. Returns None, to be called again
     /// with the same length, where the next move would be past `limit`.
     fn separate(&mut self, cfg: &SqueezeConfig, len: f64, limit: u64, report: &mut SqueezeReport) -> Option<Outcome> {
-        let Run { search, st, rng, sep, .. } = self;
-        let n = st.n;
-        if sep.is_none() {
-            st.weight.iter_mut().for_each(|w| *w = 1.0);
+        let Run { search, state, rng, separation, .. } = self;
+        let n = state.n;
+        if separation.is_none() {
+            state.weight.iter_mut().for_each(|w| *w = 1.0);
             // Parts the strip no longer holds are pushed inside first.
             for i in 0..n {
-                let s = st.shape[i];
-                let (mx, my) = (search.max_x(s), search.max_y(s, len));
-                if st.x[i] > mx.max(0) || st.y[i] > my.max(0) {
-                    st.x[i] = st.x[i].min(mx.max(0));
-                    st.y[i] = st.y[i].min(my.max(0));
-                    search.refresh(st, i);
+                let shape = state.shape[i];
+                let (max_x, max_y) = (search.max_x(shape), search.max_y(shape, len));
+                if state.x[i] > max_x.max(0) || state.y[i] > max_y.max(0) {
+                    state.x[i] = state.x[i].min(max_x.max(0));
+                    state.y[i] = state.y[i].min(max_y.max(0));
+                    search.refresh(state, i);
                 }
             }
-            if st.total == 0 {
+            if state.total == 0 {
                 return Some(Outcome::Resolved);
             }
-            *sep = Some(Sep { least: search.objective(st), least_at: Snapshot::of(st), strikes: 0, found: false, idle: 0, order: Vec::with_capacity(n), next: 0, sweeping: false });
+            *separation = Some(Separation { least: search.objective(state), least_at: Snapshot::of(state), strikes: 0, found: false, idle: 0, order: Vec::with_capacity(n), next: 0, sweeping: false });
         }
         let outcome = loop {
-            let sp = sep.as_mut().expect("a separation under way");
+            let under_way = separation.as_mut().expect("a separation under way");
             // The sweep under way: one move per part that still overlaps.
-            while sp.next < sp.order.len() {
-                let i = sp.order[sp.next];
-                if (0..n).all(|j| st.ov[i * n + j] == 0) {
-                    sp.next += 1;
+            while under_way.next < under_way.order.len() {
+                let i = under_way.order[under_way.next];
+                if (0..n).all(|j| state.overlap[i * n + j] == 0) {
+                    under_way.next += 1;
                     continue;
                 }
                 if report.moves >= limit {
                     return None;
                 }
                 report.moves += 1;
-                sp.next += 1;
-                search.improve(st, i, len);
+                under_way.next += 1;
+                search.improve(state, i, len);
             }
-            if sp.sweeping {
-                sp.sweeping = false;
+            if under_way.sweeping {
+                under_way.sweeping = false;
                 report.local_minima += 1;
-                if st.total == 0 {
+                if state.total == 0 {
                     break Outcome::Resolved;
                 }
-                let z = search.objective(st);
-                if z < sp.least - 1e-9 {
-                    sp.least = z;
-                    sp.least_at = Snapshot::of(st);
-                    sp.idle = 0;
-                    sp.found = true;
+                let objective = search.objective(state);
+                if objective < under_way.least - 1e-9 {
+                    under_way.least = objective;
+                    under_way.least_at = Snapshot::of(state);
+                    under_way.idle = 0;
+                    under_way.found = true;
                 } else {
-                    sp.idle += 1;
+                    under_way.idle += 1;
                 }
                 // Weights: up for pairs that overlap, by more for the worse;
                 // down towards 1 for the rest.
                 let mut worst = 0.0f64;
                 for i in 0..n {
                     for j in i + 1..n {
-                        let v = st.ov[i * n + j];
-                        if v > 0 {
-                            worst = worst.max(search.pen(v, i, j));
+                        let shared = state.overlap[i * n + j];
+                        if shared > 0 {
+                            worst = worst.max(search.penalty(shared, i, j));
                         }
                     }
                 }
                 for i in 0..n {
                     for j in i + 1..n {
-                        let v = st.ov[i * n + j];
-                        let m = if v > 0 { 1.2 + 0.8 * search.pen(v, i, j) / worst } else { 0.95 };
-                        let w = (st.weight[i * n + j] * m).max(1.0);
-                        st.weight[i * n + j] = w;
-                        st.weight[j * n + i] = w;
+                        let shared = state.overlap[i * n + j];
+                        let factor = if shared > 0 { 1.2 + 0.8 * search.penalty(shared, i, j) / worst } else { 0.95 };
+                        let weight = (state.weight[i * n + j] * factor).max(1.0);
+                        state.weight[i * n + j] = weight;
+                        state.weight[j * n + i] = weight;
                     }
                 }
             }
             // An attempt ends: back to the least overlap it reached.
-            if sp.idle >= cfg.max_stall {
-                sp.strikes = if sp.found { 0 } else { sp.strikes + 1 };
-                sp.least_at.restore(st);
+            if under_way.idle >= cfg.max_stall {
+                under_way.strikes = if under_way.found { 0 } else { under_way.strikes + 1 };
+                under_way.least_at.restore(state);
                 for i in 0..n {
-                    search.refresh(st, i);
+                    search.refresh(state, i);
                 }
-                sp.found = false;
-                sp.idle = 0;
+                under_way.found = false;
+                under_way.idle = 0;
             }
-            if sp.strikes >= cfg.strikes {
+            if under_way.strikes >= cfg.strikes {
                 break Outcome::Stalled;
             }
             // The next sweep, in random order.
-            sp.order.clear();
-            sp.order.extend((0..n).filter(|&i| (0..n).any(|j| st.ov[i * n + j] > 0)));
-            for k in (1..sp.order.len()).rev() {
-                sp.order.swap(k, rng.below(k + 1));
+            under_way.order.clear();
+            under_way.order.extend((0..n).filter(|&i| (0..n).any(|j| state.overlap[i * n + j] > 0)));
+            for k in (1..under_way.order.len()).rev() {
+                under_way.order.swap(k, rng.below(k + 1));
             }
-            sp.next = 0;
-            sp.sweeping = true;
+            under_way.next = 0;
+            under_way.sweeping = true;
         };
-        *sep = None;
+        *separation = None;
         Some(outcome)
     }
 }
 
 /// A separation under way at one length: where its sweep has got to and
 /// the least overlap so far.
-struct Sep {
+struct Separation {
     least: f64,
     least_at: Snapshot,
     /// Attempts in a row that found nothing better.
@@ -1175,39 +1176,39 @@ struct Snapshot {
 }
 
 impl Snapshot {
-    fn of(st: &State) -> Snapshot {
-        Snapshot { shape: st.shape.clone(), x: st.x.clone(), y: st.y.clone() }
+    fn of(state: &State) -> Snapshot {
+        Snapshot { shape: state.shape.clone(), x: state.x.clone(), y: state.y.clone() }
     }
     /// Put the parts back; the overlap matrix needs refreshing after.
-    fn restore(&self, st: &mut State) {
-        st.shape.clone_from(&self.shape);
-        st.x.clone_from(&self.x);
-        st.y.clone_from(&self.y);
+    fn restore(&self, state: &mut State) {
+        state.shape.clone_from(&self.shape);
+        state.x.clone_from(&self.x);
+        state.y.clone_from(&self.y);
     }
 }
 
 /// Two parts of the larger half, of different kinds, trade places (centre
 /// for centre, each keeping its orientation, kept inside the strip).
-fn swap_large(search: &mut Search, st: &mut State, len: f64, rng: &mut Rng) {
-    let n = st.n;
+fn swap_large(search: &mut Search, state: &mut State, len: f64, rng: &mut Rng) {
+    let n = state.n;
     let mut by_size: Vec<usize> = (0..n).collect();
-    by_size.sort_by(|&a, &b| search.shapes[st.shape[b]].cells.cmp(&search.shapes[st.shape[a]].cells).then(a.cmp(&b)));
+    by_size.sort_by(|&a, &b| search.shapes[state.shape[b]].cells.cmp(&search.shapes[state.shape[a]].cells).then(a.cmp(&b)));
     let large = &by_size[..(n / 2).max(2).min(n)];
     for _ in 0..16 {
         let (a, b) = (large[rng.below(large.len())], large[rng.below(large.len())]);
-        if a == b || st.choices[a] == st.choices[b] {
+        if a == b || state.choices[a] == state.choices[b] {
             continue;
         }
-        let (sa, sb) = (&search.shapes[st.shape[a]], &search.shapes[st.shape[b]]);
-        let (ca, cb) = ((st.x[a] * 2 + sa.w as i64, st.y[a] * 2 + sa.h as i64), (st.x[b] * 2 + sb.w as i64, st.y[b] * 2 + sb.h as i64));
-        let (wa, ha, wb, hb) = (sa.w as i64, sa.h as i64, sb.w as i64, sb.h as i64);
-        let (mxa, mya, mxb, myb) = (search.max_x(st.shape[a]).max(0), search.max_y(st.shape[a], len).max(0), search.max_x(st.shape[b]).max(0), search.max_y(st.shape[b], len).max(0));
-        st.x[a] = ((cb.0 - wa) / 2).clamp(0, mxa);
-        st.y[a] = ((cb.1 - ha) / 2).clamp(0, mya);
-        st.x[b] = ((ca.0 - wb) / 2).clamp(0, mxb);
-        st.y[b] = ((ca.1 - hb) / 2).clamp(0, myb);
-        search.refresh(st, a);
-        search.refresh(st, b);
+        let (shape_a, shape_b) = (&search.shapes[state.shape[a]], &search.shapes[state.shape[b]]);
+        let (centre_a, centre_b) = ((state.x[a] * 2 + shape_a.w as i64, state.y[a] * 2 + shape_a.h as i64), (state.x[b] * 2 + shape_b.w as i64, state.y[b] * 2 + shape_b.h as i64));
+        let (wa, ha, wb, hb) = (shape_a.w as i64, shape_a.h as i64, shape_b.w as i64, shape_b.h as i64);
+        let (max_x_a, max_y_a, max_x_b, max_y_b) = (search.max_x(state.shape[a]).max(0), search.max_y(state.shape[a], len).max(0), search.max_x(state.shape[b]).max(0), search.max_y(state.shape[b], len).max(0));
+        state.x[a] = ((centre_b.0 - wa) / 2).clamp(0, max_x_a);
+        state.y[a] = ((centre_b.1 - ha) / 2).clamp(0, max_y_a);
+        state.x[b] = ((centre_a.0 - wb) / 2).clamp(0, max_x_b);
+        state.y[b] = ((centre_a.1 - hb) / 2).clamp(0, max_y_b);
+        search.refresh(state, a);
+        search.refresh(state, b);
         return;
     }
 }
@@ -1218,8 +1219,8 @@ mod tests {
     use super::*;
     use crate::nest::Pt;
 
-    fn bit(g: &BitGrid, x: i64, y: i64) -> bool {
-        g.get(x, y) == 1
+    fn bit(grid: &BitGrid, x: i64, y: i64) -> bool {
+        grid.get(x, y) == 1
     }
 
     /// Overlap counts, at one offset and along lines, are the cells the two
@@ -1240,30 +1241,30 @@ mod tests {
             vec![],
             1,
         );
-        for g in [0usize, 2] {
+        for gap_cells in [0usize, 2] {
             let parts = [&tri, &ell];
-            let shapes: Vec<Shape> = (0..2).map(|k| build_shape(parts[k], 0.3 + k as f64, k == 1, 3.7, g).unwrap()).collect();
+            let shapes: Vec<Shape> = (0..2).map(|k| build_shape(parts[k], 0.3 + k as f64, k == 1, 3.7, gap_cells).unwrap()).collect();
             let grids: Vec<(BitGrid, BitGrid)> = (0..2)
                 .map(|k| {
                     // Rebuild the masks from the runs, to count against.
-                    let sh = &shapes[k];
-                    let mut m = BitGrid::new(sh.w, sh.h);
-                    for (r, row) in sh.rows.iter().enumerate() {
-                        for &(a0, a1) in row {
-                            m.fill_span(r, a0 as i64, a1 as i64 - 1);
+                    let shape = &shapes[k];
+                    let mut mask = BitGrid::new(shape.w, shape.h);
+                    for (y, runs) in shape.rows.iter().enumerate() {
+                        for &(a0, a1) in runs {
+                            mask.fill_span(y, a0 as i64, a1 as i64 - 1);
                         }
                     }
-                    let d = dilate(&m, g);
-                    (m, d)
+                    let dilated = dilate(&mask, gap_cells);
+                    (mask, dilated)
                 })
                 .collect();
-            let maps = Overlaps { g: g as i64 };
-            let gi = g as i64;
+            let maps = Overlaps { gap_cells: gap_cells as i64 };
+            let gap = gap_cells as i64;
             let brute = |a: usize, b: usize, rx: i64, ry: i64| -> u32 {
                 let mut want = 0u32;
                 for y in 0..shapes[a].h as i64 {
                     for x in 0..shapes[a].w as i64 {
-                        if bit(&grids[a].0, x, y) && bit(&grids[b].1, x - rx + gi, y - ry + gi) {
+                        if bit(&grids[a].0, x, y) && bit(&grids[b].1, x - rx + gap, y - ry + gap) {
                             want += 1;
                         }
                     }
@@ -1274,7 +1275,7 @@ mod tests {
                 for b in 0..2 {
                     for ry in -30i64..30 {
                         for rx in -30i64..30 {
-                            assert_eq!(maps.get(&shapes, a, b, rx, ry), brute(a, b, rx, ry), "a {a} b {b} at ({rx}, {ry}) gap {g}");
+                            assert_eq!(maps.get(&shapes, a, b, rx, ry), brute(a, b, rx, ry), "a {a} b {b} at ({rx}, {ry}) gap {gap_cells}");
                         }
                     }
                     // Lines: b at (40, 50); a across at row `at`, or along at column `at`.
@@ -1283,10 +1284,10 @@ mod tests {
                             let p0 = -10;
                             let mut out = vec![0i64; 120];
                             maps.line(&shapes, a, b, across, at, 40, 50, p0, &mut out);
-                            for (k, &v) in out.iter().enumerate() {
+                            for (k, &count) in out.iter().enumerate() {
                                 let p = p0 + k as i64;
                                 let (ax, ay) = if across { (p, at) } else { (at, p) };
-                                assert_eq!(v as u32, brute(a, b, 40 - ax, 50 - ay), "line a {a} b {b} across {across} at {at} p {p} gap {g}");
+                                assert_eq!(count as u32, brute(a, b, 40 - ax, 50 - ay), "line a {a} b {b} across {across} at {at} p {p} gap {gap_cells}");
                             }
                         }
                     }

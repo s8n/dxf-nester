@@ -77,27 +77,27 @@ impl Phase {
     /// Up to `work` more units of work; whether the phase is finished.
     fn run(&mut self, ctx: &nest::NestContext, work: u64) -> bool {
         match self {
-            Phase::Tighten(s) => s.run(ctx, work),
+            Phase::Tighten(tighten) => tighten.run(ctx, work),
         }
     }
 
     /// Work done and the budget.
     fn progress(&self) -> (u64, u64) {
         match self {
-            Phase::Tighten(s) => s.progress(),
+            Phase::Tighten(tighten) => tighten.progress(),
         }
     }
 
     /// Changes whenever best() does.
     fn improvements(&self) -> usize {
         match self {
-            Phase::Tighten(s) => s.improvements(),
+            Phase::Tighten(tighten) => tighten.improvements(),
         }
     }
 
     fn best(&self) -> &NestResult {
         match self {
-            Phase::Tighten(s) => s.best(),
+            Phase::Tighten(tighten) => tighten.best(),
         }
     }
 }
@@ -164,8 +164,8 @@ impl NestSession {
     pub fn run_pass(&mut self, spec_json: &str, progress: Option<js_sys::Function>) -> Result<String, JsError> {
         let spec: nest::PassSpec = serde_json::from_str(spec_json).map_err(|e| JsError::new(&format!("bad spec: {e}")))?;
         let pass = driver::run_pass(&mut self.ctx, &spec, |done, total| {
-            if let Some(f) = &progress {
-                let _ = f.call2(&JsValue::NULL, &JsValue::from(done as u32), &JsValue::from(total as u32));
+            if let Some(callback) = &progress {
+                let _ = callback.call2(&JsValue::NULL, &JsValue::from(done as u32), &JsValue::from(total as u32));
             }
         });
         Ok(serde_json::to_string(&pass).unwrap_or_default())
@@ -306,18 +306,18 @@ impl NestSession {
         let target = if target < 0 { None } else { Some(target as usize) };
         match self.ctx.place(instance, target, overhang) {
             None => Vec::new(),
-            Some(f) => vec![
-                f.sheet as f64,
-                f.mask as f64,
-                f.x as f64,
-                f.y as f64,
-                f.part_id as f64,
-                f.theta,
-                if f.mirror { 1.0 } else { 0.0 },
-                f.off_x,
-                f.off_y,
-                f.w_u,
-                f.h_u,
+            Some(fit) => vec![
+                fit.sheet as f64,
+                fit.mask as f64,
+                fit.x as f64,
+                fit.y as f64,
+                fit.part_id as f64,
+                fit.theta,
+                if fit.mirror { 1.0 } else { 0.0 },
+                fit.off_x,
+                fit.off_y,
+                fit.w_u,
+                fit.h_u,
             ],
         }
     }
@@ -366,10 +366,10 @@ pub fn compact_placements(parts_json: &str, placements_json: &str, margin: f64, 
         serde_json::from_str(parts_json).map_err(|e| JsError::new(&format!("bad parts: {e}")))?;
     let placements: Vec<nest::Placement> =
         serde_json::from_str(placements_json).map_err(|e| JsError::new(&format!("bad placements: {e}")))?;
-    let r = compact::compact_placements(&parts, &placements, margin, gap);
+    let compacted = compact::compact_placements(&parts, &placements, margin, gap);
     let extents: Vec<serde_json::Value> =
-        r.extents.iter().map(|e| serde_json::json!({ "maxX": e.0, "maxY": e.1 })).collect();
-    Ok(serde_json::json!({ "placements": r.placements, "extents": extents }).to_string())
+        compacted.extents.iter().map(|extent| serde_json::json!({ "maxX": extent.0, "maxY": extent.1 })).collect();
+    Ok(serde_json::json!({ "placements": compacted.placements, "extents": extents }).to_string())
 }
 
 /// Whether pass `a` is better than pass `b` (driver::better_pass); both PassResult JSON.
