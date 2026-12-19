@@ -263,9 +263,9 @@ No knee: per job the curve is a staircase, long flat stretches and then a jump
 to a million moves. The real jobs are different: what they gain mostly comes in
 the first 4k to 16k moves (opentrons-ot1 +7.4 in 100 moves, mendel90-frame +5.1 in
 1.4k, lifetrac-plates +2.2 in 14k: a part left sticking out of the end of the
-strip that a single move tucks in) and little after. Six of the 14 gain nothing
+strip that a single move tucks in) and little after. Five of the 14 gain nothing
 in 2M moves (voron0-panels, jpl-rover-body, skylark-wall, skylark-roof, reprappro-
-fisher; itopie-plates +1.2 only after 790k).
+fisher), and itopie-plates gains 1.2 only after 790k.
 
 **What a move costs.** 13 to 120 µs natively, and that spread is mostly the
 number of orientations a part may take: a move tries each. Per move and
@@ -298,8 +298,9 @@ A budget divided by the mean
 number of orientations per part does better than a constant at the same mean
 time and has half the worst case: it gives single-orientation jobs, whose moves
 are cheap, more of them. Scaling by the number of parts does worse than a
-constant. An early stop ("no shorter strip for N moves") is no better than a
-fixed budget of the same mean time: the staircases have long flat steps before a
+constant. An early stop ("no shorter strip for N moves") is little better than a
+fixed budget of the same mean time (at about 5.5 s: 81.15 / 73.56 against 81.13 /
+73.42): the staircases have long flat steps before a
 jump, so an N small enough to save time on jobs that are done also gives up on
 jobs about to jump; it only pays on jobs that never gain, which the rule below
 leaves out anyway. Counting new bests on the search grid instead of exact ones
