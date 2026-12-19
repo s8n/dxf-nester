@@ -27,6 +27,21 @@ export class NestSession {
         }
     }
     /**
+     * Start tightening a finished nest (a NestResult as JSON) on this
+     * session, with `moves` moves in all (squeeze::Squeeze). It replaces any
+     * phase in progress and lives in the session: run it with runPhase().
+     * @param {string} result_json
+     * @param {number} moves
+     */
+    beginTighten(result_json, moves) {
+        const ptr0 = passStringToWasm0(result_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.nestsession_beginTighten(this.__wbg_ptr, ptr0, len0, moves);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
      * Mark a rectangle of pixels as taken.
      * @param {number} sheet
      * @param {number} x0
@@ -36,6 +51,12 @@ export class NestSession {
      */
     block(sheet, x0, y0, x1, y1) {
         wasm.nestsession_block(this.__wbg_ptr, sheet, x0, y0, x1, y1);
+    }
+    /**
+     * Drop the phase in progress, if any.
+     */
+    endPhase() {
+        wasm.nestsession_endPhase(this.__wbg_ptr);
     }
     /**
      * The finished nest from the winning pass, tidied and compacted
@@ -190,6 +211,36 @@ export class NestSession {
         return this;
     }
     /**
+     * The phase's best nest so far, a NestResult as JSON.
+     * @returns {string}
+     */
+    phaseBest() {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const ret = wasm.nestsession_phaseBest(this.__wbg_ptr);
+            var ptr1 = ret[0];
+            var len1 = ret[1];
+            if (ret[3]) {
+                ptr1 = 0; len1 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred2_0 = ptr1;
+            deferred2_1 = len1;
+            return getStringFromWasm0(ptr1, len1);
+        } finally {
+            wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
+     * Whether the phase in progress is finished (true if there is none).
+     * @returns {boolean}
+     */
+    phaseFinished() {
+        const ret = wasm.nestsession_phaseFinished(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
      * Best free position for an instance (target < 0: no preferred sheet).
      * Returns [sheet, mask, x, y, partId, theta, mirror, offX, offY, wU, hU],
      * or an empty array if the part fits no sheet. Does not stamp.
@@ -325,6 +376,32 @@ export class NestSession {
         }
     }
     /**
+     * Up to `work` more units of the phase in progress. JSON { done, total,
+     * finished, better }: work done and the budget, whether it is finished,
+     * and whether its best nest changed in this chunk (read it with
+     * phaseBest()).
+     * @param {number} work
+     * @returns {string}
+     */
+    runPhase(work) {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const ret = wasm.nestsession_runPhase(this.__wbg_ptr, work);
+            var ptr1 = ret[0];
+            var len1 = ret[1];
+            if (ret[3]) {
+                ptr1 = 0; len1 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred2_0 = ptr1;
+            deferred2_1 = len1;
+            return getStringFromWasm0(ptr1, len1);
+        } finally {
+            wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
      * @returns {number}
      */
     sheetCount() {
@@ -386,6 +463,21 @@ export class NestSession {
         } finally {
             wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
         }
+    }
+    /**
+     * Whether the app's "automatic" setting tightens this finished nest
+     * (squeeze::tighten_recommended). result_json: a NestResult.
+     * @param {string} result_json
+     * @returns {boolean}
+     */
+    tightenRecommended(result_json) {
+        const ptr0 = passStringToWasm0(result_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.nestsession_tightenRecommended(this.__wbg_ptr, ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] !== 0;
     }
 }
 if (Symbol.dispose) NestSession.prototype[Symbol.dispose] = NestSession.prototype.free;
@@ -494,6 +586,15 @@ export function nest(parts_json, opts_json, improve) {
     } finally {
         wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
     }
+}
+
+/**
+ * The default budget of tightening, in moves (squeeze::TIGHTEN_MOVES).
+ * @returns {number}
+ */
+export function tightenMoves() {
+    const ret = wasm.tightenMoves();
+    return ret;
 }
 function __wbg_get_imports() {
     const import0 = {

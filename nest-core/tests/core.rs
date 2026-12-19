@@ -246,3 +246,93 @@ fn squeeze_is_off_by_default_and_keeps_strips_valid() {
     let via = nest(parts, NestOptions { squeeze: Some(20_000), ..o }, 20, |_, _| {});
     assert_eq!(serde_json::to_string(&a).unwrap(), serde_json::to_string(&via).unwrap());
 }
+
+/// Parts that interlock: right triangles, L-brackets and a notched plate,
+/// the kind push-apart (squeeze.rs) finds fits for that the search misses.
+fn interlocking_parts() -> Vec<NestPart> {
+    let poly = |pts: &[(f64, f64)]| pts.iter().map(|&(x, y)| Pt { x, y }).collect::<Vec<Pt>>();
+    vec![
+        NestPart::new(1, vec![poly(&[(0.0, 0.0), (23.0, 0.0), (0.0, 17.0)])], vec![], 5),
+        NestPart::new(2, vec![poly(&[(0.0, 0.0), (21.0, 0.0), (21.0, 6.0), (6.0, 6.0), (6.0, 15.0), (0.0, 15.0)])], vec![], 4),
+        NestPart::new(3, vec![poly(&[(0.0, 0.0), (18.0, 0.0), (18.0, 12.0), (12.0, 12.0), (12.0, 5.0), (6.0, 5.0), (6.0, 12.0), (0.0, 12.0)])], vec![], 3),
+    ]
+}
+
+fn strip_opts(gap: f64) -> NestOptions {
+    NestOptions { gap, margin: 1.5, resolution: None, sheet_width: Some(60.0), sheet_height: None, rotation_step: 90.0, mirror: false, ..Default::default() }
+}
+
+/// Tightening run in chunks, on a context of its own (as the app runs it on
+/// a worker), gives the nest that nest() gives with the option set, however
+/// the budget is cut up; and that nest is shorter than the one it started from.
+#[test]
+fn tightening_in_chunks_gives_the_same_nest() {
+    use nest_core::driver::nest_in;
+    use nest_core::squeeze::{Squeeze, SqueezeConfig};
+    let budget = 2000;
+    let direct = nest(interlocking_parts(), NestOptions { squeeze: Some(budget), ..strip_opts(1.0) }, 8, |_, _| {});
+    let mut planning = NestContext::with_own_rotations(interlocking_parts(), strip_opts(1.0)).unwrap();
+    let start = nest_in(&mut planning, 8, &mut |_, _| {});
+    assert!(direct.sheets[0].used_h < start.sheets[0].used_h - 1e-6, "tightening shortened nothing: {} from {}", direct.sheets[0].used_h, start.sheets[0].used_h);
+    for chunk in [1u64, 7, 250, 1023, budget] {
+        let worker = NestContext::with_own_rotations(interlocking_parts(), strip_opts(1.0)).unwrap();
+        let mut run = Squeeze::new(&worker, &start, budget, SqueezeConfig::default());
+        let mut calls = 0;
+        while !run.run(&worker, chunk) {
+            calls += 1;
+            assert!(calls <= budget, "a chunk made no progress");
+        }
+        assert_eq!(run.progress().0, budget, "chunks of {chunk}: stopped early");
+        assert_eq!(run.best(), &direct, "chunks of {chunk}");
+    }
+}
+
+/// After tightening no two parts overlap (by area and by edges), none is
+/// closer than the spacing, all are inside the strip and all are placed;
+/// with spacing and without.
+#[test]
+fn tightened_nests_are_valid() {
+    use nest_core::check::layout_faults;
+    let mut shortened = 0;
+    for gap in [0.0, 1.0, 2.5] {
+        let o = NestOptions { squeeze: Some(3000), ..strip_opts(gap) };
+        let ctx = NestContext::with_own_rotations(interlocking_parts(), o.clone()).unwrap();
+        let plain = nest(interlocking_parts(), strip_opts(gap), 8, |_, _| {});
+        let tight = nest(interlocking_parts(), o, 8, |_, _| {});
+        assert_eq!(tight.placements.len(), 12);
+        assert!(tight.sheets[0].used_h <= plain.sheets[0].used_h);
+        if tight.sheets[0].used_h < plain.sheets[0].used_h - 1e-6 {
+            shortened += 1;
+        }
+        let faults = layout_faults(&ctx, &tight, 4000.0);
+        assert!(faults.is_empty(), "gap {gap}: {faults:?}");
+    }
+    // Else the test would test nothing.
+    assert!(shortened >= 2, "tightening shortened {shortened} of 3");
+}
+
+/// On fixed sheets, and with no sheet at all, tightening leaves the nest as it is.
+#[test]
+fn tightening_leaves_other_jobs_alone() {
+    for (w, h) in [(Some(60.0), Some(60.0)), (None, None)] {
+        let o = NestOptions { sheet_width: w, sheet_height: h, ..strip_opts(1.0) };
+        let plain = nest(interlocking_parts(), o.clone(), 4, |_, _| {});
+        let tight = nest(interlocking_parts(), NestOptions { squeeze: Some(4000), ..o }, 4, |_, _| {});
+        assert_eq!(plain, tight);
+    }
+}
+
+/// The "automatic" rule says no to rectangles and to anything but a strip.
+#[test]
+fn tightening_is_recommended_only_for_strips_of_awkward_parts() {
+    use nest_core::squeeze::tighten_recommended;
+    let poly = |pts: &[(f64, f64)]| pts.iter().map(|&(x, y)| Pt { x, y }).collect::<Vec<Pt>>();
+    let combs = vec![NestPart::new(1, vec![poly(&[(0.0, 0.0), (20.0, 0.0), (20.0, 12.0), (16.0, 12.0), (16.0, 3.0), (12.0, 3.0), (12.0, 12.0), (8.0, 12.0), (8.0, 3.0), (4.0, 3.0), (4.0, 12.0), (0.0, 12.0)])], vec![], 6)];
+    let rects = vec![rect_part(1, 20.0, 10.0, 6)];
+    let fixed = NestOptions { sheet_height: Some(200.0), ..strip_opts(1.0) };
+    for (parts, o, want) in [(combs.clone(), strip_opts(1.0), true), (rects, strip_opts(1.0), false), (combs, fixed, false)] {
+        let mut ctx = NestContext::with_own_rotations(parts, o).unwrap();
+        let result = nest_core::driver::nest_in(&mut ctx, 0, &mut |_, _| {});
+        assert_eq!(tighten_recommended(&ctx, &result), want);
+    }
+}

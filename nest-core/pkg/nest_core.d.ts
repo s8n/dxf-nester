@@ -10,9 +10,19 @@ export class NestSession {
      */
     beginPass(policy: string, pool: number, fill: number): void;
     /**
+     * Start tightening a finished nest (a NestResult as JSON) on this
+     * session, with `moves` moves in all (squeeze::Squeeze). It replaces any
+     * phase in progress and lives in the session: run it with runPhase().
+     */
+    beginTighten(result_json: string, moves: number): void;
+    /**
      * Mark a rectangle of pixels as taken.
      */
     block(sheet: number, x0: number, y0: number, x1: number, y1: number): void;
+    /**
+     * Drop the phase in progress, if any.
+     */
+    endPhase(): void;
     /**
      * The finished nest from the winning pass, tidied and compacted
      * (driver::finalize): a NestResult as JSON.
@@ -50,6 +60,14 @@ export class NestSession {
      */
     constructor(parts_json: string, opts_json: string, rotations_json: string);
     /**
+     * The phase's best nest so far, a NestResult as JSON.
+     */
+    phaseBest(): string;
+    /**
+     * Whether the phase in progress is finished (true if there is none).
+     */
+    phaseFinished(): boolean;
+    /**
      * Best free position for an instance (target < 0: no preferred sheet).
      * Returns [sheet, mask, x, y, partId, theta, mirror, offX, offY, wU, hU],
      * or an empty array if the part fits no sheet. Does not stamp.
@@ -83,6 +101,13 @@ export class NestSession {
      * PassResult as JSON. `progress`, if given, is called with (done, total).
      */
     runPass(spec_json: string, progress?: Function | null): string;
+    /**
+     * Up to `work` more units of the phase in progress. JSON { done, total,
+     * finished, better }: work done and the budget, whether it is finished,
+     * and whether its best nest changed in this chunk (read it with
+     * phaseBest()).
+     */
+    runPhase(work: number): string;
     sheetCount(): number;
     /**
      * The leftover pieces of one sheet, [x, y, w, h, weight] each; placements
@@ -98,6 +123,11 @@ export class NestSession {
      * (driver::tidy_small_parts): PassResult JSON, or "" if nothing came of it.
      */
     tidy(pass_json: string): string;
+    /**
+     * Whether the app's "automatic" setting tightens this finished nest
+     * (squeeze::tighten_recommended). result_json: a NestResult.
+     */
+    tightenRecommended(result_json: string): boolean;
 }
 
 /**
@@ -132,6 +162,11 @@ export function maxBalanceRounds(): number;
  */
 export function nest(parts_json: string, opts_json: string, improve: number): string;
 
+/**
+ * The default budget of tightening, in moves (squeeze::TIGHTEN_MOVES).
+ */
+export function tightenMoves(): number;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
@@ -143,7 +178,9 @@ export interface InitOutput {
     readonly maxBalanceRounds: () => number;
     readonly nest: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly nestsession_beginPass: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+    readonly nestsession_beginTighten: (a: number, b: number, c: number, d: number) => [number, number];
     readonly nestsession_block: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly nestsession_endPhase: (a: number) => void;
     readonly nestsession_finalize: (a: number, b: number, c: number) => [number, number, number, number];
     readonly nestsession_gridPass: (a: number, b: number, c: number) => [number, number, number, number];
     readonly nestsession_instanceCount: (a: number) => number;
@@ -152,6 +189,8 @@ export interface InitOutput {
     readonly nestsession_maskOf: (a: number, b: number, c: number, d: number) => [number, number];
     readonly nestsession_nest: (a: number, b: number) => [number, number];
     readonly nestsession_new: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
+    readonly nestsession_phaseBest: (a: number) => [number, number, number, number];
+    readonly nestsession_phaseFinished: (a: number) => number;
     readonly nestsession_place: (a: number, b: number, c: number, d: number) => [number, number];
     readonly nestsession_planBalanced: (a: number, b: number, c: number) => [number, number, number, number];
     readonly nestsession_planImprove: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];
@@ -159,10 +198,13 @@ export interface InitOutput {
     readonly nestsession_resolution: (a: number) => number;
     readonly nestsession_rotationsOf: (a: number, b: number) => [number, number];
     readonly nestsession_runPass: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly nestsession_runPhase: (a: number, b: number) => [number, number, number, number];
     readonly nestsession_sheetCount: (a: number) => number;
     readonly nestsession_sheetLeftover: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly nestsession_stamp: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly nestsession_tidy: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly nestsession_tightenRecommended: (a: number, b: number, c: number) => [number, number, number];
+    readonly tightenMoves: () => number;
     readonly __wbindgen_exn_store: (a: number) => void;
     readonly __externref_table_alloc: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;

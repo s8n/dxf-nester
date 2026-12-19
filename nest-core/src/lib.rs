@@ -59,6 +59,53 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 pub struct NestSession {
     ctx: nest::NestContext,
+    /// The sequential phase in progress on this session, if any.
+    phase: Option<Phase>,
+}
+
+/// A sequential phase: work on one finished nest that runs on one thread,
+/// started from that nest, run in chunks of work (so that it can show
+/// progress and be stopped between chunks), its best nest read at any time.
+/// The nest it ends with does not depend on the size of the chunks. Each
+/// kind has its own begin method on NestSession and shares the rest.
+enum Phase {
+    /// Push-apart (squeeze.rs); work is counted in moves.
+    Tighten(squeeze::Squeeze),
+}
+
+impl Phase {
+    /// Up to `work` more units of work; whether the phase is finished.
+    fn run(&mut self, ctx: &nest::NestContext, work: u64) -> bool {
+        match self {
+            Phase::Tighten(s) => s.run(ctx, work),
+        }
+    }
+
+    /// Work done and the budget.
+    fn progress(&self) -> (u64, u64) {
+        match self {
+            Phase::Tighten(s) => s.progress(),
+        }
+    }
+
+    fn finished(&self) -> bool {
+        match self {
+            Phase::Tighten(s) => s.finished(),
+        }
+    }
+
+    /// Changes whenever best() does.
+    fn improvements(&self) -> usize {
+        match self {
+            Phase::Tighten(s) => s.improvements(),
+        }
+    }
+
+    fn best(&self) -> &NestResult {
+        match self {
+            Phase::Tighten(s) => s.best(),
+        }
+    }
 }
 
 #[wasm_bindgen]
@@ -75,7 +122,7 @@ impl NestSession {
             serde_json::from_str(opts_json).map_err(|e| JsError::new(&format!("bad options: {e}")))?;
         if rotations_json.is_empty() {
             let ctx = nest::NestContext::with_own_rotations(parts, opts).ok_or_else(|| JsError::new("nothing to nest"))?;
-            return Ok(NestSession { ctx });
+            return Ok(NestSession { ctx, phase: None });
         }
         let by_id: std::collections::HashMap<String, Vec<f64>> =
             serde_json::from_str(rotations_json).map_err(|e| JsError::new(&format!("bad rotations: {e}")))?;
@@ -86,7 +133,7 @@ impl NestSession {
         }
         let ctx =
             nest::NestContext::new(parts, opts, rotations).ok_or_else(|| JsError::new("nothing to nest"))?;
-        Ok(NestSession { ctx })
+        Ok(NestSession { ctx, phase: None })
     }
 
     /// The planned first passes, as PassSpec[] JSON (driver::plan_stage1).
@@ -141,6 +188,58 @@ impl NestSession {
     /// layouts, tidy and finalize (driver::nest_in). A NestResult as JSON.
     pub fn nest(&mut self, improve: usize) -> String {
         serde_json::to_string(&driver::nest_in(&mut self.ctx, improve, &mut |_, _| {})).unwrap_or_default()
+    }
+
+    /// Whether the app's "automatic" setting tightens this finished nest
+    /// (squeeze::tighten_recommended). result_json: a NestResult.
+    #[wasm_bindgen(js_name = tightenRecommended)]
+    pub fn tighten_recommended(&self, result_json: &str) -> Result<bool, JsError> {
+        let result: NestResult = serde_json::from_str(result_json).map_err(|e| JsError::new(&format!("bad result: {e}")))?;
+        Ok(squeeze::tighten_recommended(&self.ctx, &result))
+    }
+
+    /// Start tightening a finished nest (a NestResult as JSON) on this
+    /// session, with `moves` moves in all (squeeze::Squeeze). It replaces any
+    /// phase in progress and lives in the session: run it with runPhase().
+    #[wasm_bindgen(js_name = beginTighten)]
+    pub fn begin_tighten(&mut self, result_json: &str, moves: f64) -> Result<(), JsError> {
+        let result: NestResult = serde_json::from_str(result_json).map_err(|e| JsError::new(&format!("bad result: {e}")))?;
+        let run = squeeze::Squeeze::new(&self.ctx, &result, moves.max(0.0) as u64, squeeze::SqueezeConfig::default());
+        self.phase = Some(Phase::Tighten(run));
+        Ok(())
+    }
+
+    /// Up to `work` more units of the phase in progress. JSON { done, total,
+    /// finished, better }: work done and the budget, whether it is finished,
+    /// and whether its best nest changed in this chunk (read it with
+    /// phaseBest()).
+    #[wasm_bindgen(js_name = runPhase)]
+    pub fn run_phase(&mut self, work: f64) -> Result<String, JsError> {
+        let phase = self.phase.as_mut().ok_or_else(|| JsError::new("no phase begun"))?;
+        let before = phase.improvements();
+        let finished = phase.run(&self.ctx, work.max(0.0) as u64);
+        let (done, total) = phase.progress();
+        let better = phase.improvements() > before;
+        Ok(serde_json::json!({ "done": done, "total": total, "finished": finished, "better": better }).to_string())
+    }
+
+    /// The phase's best nest so far, a NestResult as JSON.
+    #[wasm_bindgen(js_name = phaseBest)]
+    pub fn phase_best(&self) -> Result<String, JsError> {
+        let phase = self.phase.as_ref().ok_or_else(|| JsError::new("no phase begun"))?;
+        Ok(serde_json::to_string(phase.best()).unwrap_or_default())
+    }
+
+    /// Whether the phase in progress is finished (true if there is none).
+    #[wasm_bindgen(js_name = phaseFinished)]
+    pub fn phase_finished(&self) -> bool {
+        self.phase.as_ref().map_or(true, |p| p.finished())
+    }
+
+    /// Drop the phase in progress, if any.
+    #[wasm_bindgen(js_name = endPhase)]
+    pub fn end_phase(&mut self) {
+        self.phase = None;
     }
 
     /// A pass on the pixel grid alone (driver::grid_pass): Placement[] JSON.
@@ -295,6 +394,12 @@ pub fn nest_json(parts_json: &str, opts_json: &str, improve: usize) -> Result<St
     let opts: nest::NestOptions =
         serde_json::from_str(opts_json).map_err(|e| JsError::new(&format!("bad options: {e}")))?;
     Ok(serde_json::to_string(&driver::nest(parts, opts, improve, |_, _| {})).unwrap_or_default())
+}
+
+/// The default budget of tightening, in moves (squeeze::TIGHTEN_MOVES).
+#[wasm_bindgen(js_name = tightenMoves)]
+pub fn tighten_moves() -> f64 {
+    squeeze::TIGHTEN_MOVES as f64
 }
 
 /// Whether improvement layout number `start` of `attempts` climbs from the

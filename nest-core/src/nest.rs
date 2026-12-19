@@ -117,7 +117,8 @@ pub struct NestOptions {
     #[serde(default)]
     pub prefer: Option<String>,
     /// Strips only, off by default: after the search, this many moves of
-    /// push-apart (squeeze.rs), a slow mode that shortens the strip further.
+    /// push-apart (squeeze.rs), a slow mode that shortens the strip further
+    /// ("Tighten the nest" in the app, which runs it in chunks on a worker).
     #[serde(default)]
     pub squeeze: Option<u64>,
 }
@@ -647,27 +648,7 @@ fn min_box_angle(p: &NestPart) -> (f64, f64) {
     if pts.len() < 3 {
         return (0.0, p.width * p.height);
     }
-    // Convex hull (Andrew's monotone chain).
-    let mut sorted = pts.clone();
-    sorted.sort_by(|a, b| {
-        let d = if a.x - b.x != 0.0 { a.x - b.x } else { a.y - b.y };
-        d.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal)
-    });
-    let cross = |o: Pt, a: Pt, b: Pt| (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-    let half = |list: &[Pt]| -> Vec<Pt> {
-        let mut out: Vec<Pt> = Vec::new();
-        for &q in list {
-            while out.len() >= 2 && cross(out[out.len() - 2], out[out.len() - 1], q) <= 0.0 {
-                out.pop();
-            }
-            out.push(q);
-        }
-        out.pop();
-        out
-    };
-    let mut hull = half(&sorted);
-    sorted.reverse();
-    hull.extend(half(&sorted));
+    let hull = convex_hull(&pts);
     let mut best_area = f64::INFINITY;
     let mut best = 0.0;
     for i in 0..hull.len() {
@@ -700,6 +681,31 @@ fn min_box_angle(p: &NestPart) -> (f64, f64) {
         }
     }
     (best, best_area)
+}
+
+/// The convex hull of points (Andrew's monotone chain), anticlockwise.
+pub(crate) fn convex_hull(pts: &[Pt]) -> Vec<Pt> {
+    let mut sorted = pts.to_vec();
+    sorted.sort_by(|a, b| {
+        let d = if a.x - b.x != 0.0 { a.x - b.x } else { a.y - b.y };
+        d.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let cross = |o: Pt, a: Pt, b: Pt| (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    let half = |list: &[Pt]| -> Vec<Pt> {
+        let mut out: Vec<Pt> = Vec::new();
+        for &q in list {
+            while out.len() >= 2 && cross(out[out.len() - 2], out[out.len() - 1], q) <= 0.0 {
+                out.pop();
+            }
+            out.push(q);
+        }
+        out.pop();
+        out
+    };
+    let mut hull = half(&sorted);
+    sorted.reverse();
+    hull.extend(half(&sorted));
+    hull
 }
 
 fn same_mask(a: &Mask, b: &Mask) -> bool {

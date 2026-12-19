@@ -22,7 +22,11 @@
 //!
 //! The budget is a number of moves (one part tried at every position along
 //! both lines, in each of its orientations), not time, so the same input gives
-//! the same nest. Everything is deterministic.
+//! the same nest. Everything is deterministic. A run can be made in chunks
+//! (Squeeze): it stops before a move and goes on from there, so the nest
+//! does not depend on how the budget is cut up. The web app calls this
+//! "Tighten the nest"; tighten_recommended() is its "automatic" setting and
+//! TIGHTEN_MOVES its default budget.
 
 use crate::compact::compact_placements;
 use crate::driver::{measure_layout, NestResult};
@@ -317,8 +321,8 @@ struct State {
     weight: Vec<f64>,
 }
 
-struct Search<'a> {
-    shapes: &'a [Shape],
+struct Search {
+    shapes: Vec<Shape>,
     maps: Overlaps,
     inner_w_px: f64,
     /// Line search scratch: cost per position, and one pair's counts.
@@ -335,7 +339,7 @@ struct Search<'a> {
     root: bool,
 }
 
-impl<'a> Search<'a> {
+impl Search {
     fn max_x(&self, s: usize) -> i64 {
         (self.inner_w_px - self.shapes[s].w_px + PX_EPS).floor() as i64
     }
@@ -377,7 +381,7 @@ impl<'a> Search<'a> {
             if j == i {
                 continue;
             }
-            let v = self.maps.get(self.shapes, st.shape[i], st.shape[j], st.x[j] - st.x[i], st.y[j] - st.y[i]);
+            let v = self.maps.get(&self.shapes, st.shape[i], st.shape[j], st.x[j] - st.x[i], st.y[j] - st.y[i]);
             let old = st.ov[i * st.n + j];
             st.total = st.total + v as u64 - old as u64;
             st.ov[i * st.n + j] = v;
@@ -422,7 +426,7 @@ impl<'a> Search<'a> {
             let mut buf = std::mem::take(&mut self.buf);
             buf.clear();
             buf.resize((p1 - p0 + 1) as usize, 0);
-            self.maps.line(self.shapes, s, sj, across, at, st.x[j], st.y[j], p0, &mut buf);
+            self.maps.line(&self.shapes, s, sj, across, at, st.x[j], st.y[j], p0, &mut buf);
             for p in lo..=hi {
                 let v = buf[(p - p0) as usize];
                 if v > 0 {
@@ -448,7 +452,7 @@ impl<'a> Search<'a> {
             if j == i {
                 continue;
             }
-            let v = self.maps.get(self.shapes, s, st.shape[j], st.x[j] - x, st.y[j] - y);
+            let v = self.maps.get(&self.shapes, s, st.shape[j], st.x[j] - x, st.y[j] - y);
             if v > 0 {
                 c += st.weight[i * st.n + j] * self.pen(v, i, j);
             }
@@ -525,7 +529,6 @@ impl<'a> Search<'a> {
 enum Outcome {
     Resolved,
     Stalled,
-    OutOfBudget,
 }
 
 /// The coarse length a layout takes up, in cells.
@@ -583,11 +586,60 @@ fn result_of(ctx: &NestContext, input: &NestResult, placements: Vec<Placement>, 
     }
 }
 
+/// The budget the app offers by default, in moves. PROVISIONAL: about 10
+/// seconds on the slowest academic job measured (jakobs2, natively); to be
+/// replaced by a value derived from measurements.
+pub const TIGHTEN_MOVES: u64 = 120_000;
+
+/// PROVISIONAL: below this average convex-hull fill, tighten_recommended()
+/// says yes. On the academic strips at 0.9 that is 7 of 16 jobs (blaz, han,
+/// jakobs2, marques, shapes0, shapes1, swim); it misses dighe1, dighe2 and
+/// fu, whose parts are convex and which gain a lot.
+const TIGHTEN_HULL_FILL: f64 = 0.9;
+
+/// Whether push-apart can work on a nest at all: a strip (a width and no
+/// height), one sheet, every part placed, at least two of them.
+pub fn can_squeeze(ctx: &NestContext, result: &NestResult) -> bool {
+    ctx.sheet_h.is_none() && ctx.opts.sheet_width.is_some() && result.placements.len() >= 2 && result.sheets.len() == 1 && result.failures.is_empty()
+}
+
+/// How much of its convex hull a placed part fills, on average over the
+/// placed parts (1 for rectangles and other convex parts).
+pub fn mean_hull_fill(ctx: &NestContext, result: &NestResult) -> f64 {
+    let mut sum = 0.0;
+    let mut count = 0usize;
+    for pl in &result.placements {
+        let Some(part) = ctx.parts.iter().find(|p| p.id == pl.part_id) else { continue };
+        let pts: Vec<crate::nest::Pt> = part.rings.iter().flatten().copied().collect();
+        let hull = crate::nest::convex_hull(&pts);
+        let mut hull_area = 0.0;
+        for i in 0..hull.len() {
+            let (a, b) = (hull[i], hull[(i + 1) % hull.len()]);
+            hull_area += a.x * b.y - b.x * a.y;
+        }
+        hull_area = hull_area.abs() / 2.0;
+        sum += if hull_area > 0.0 { (part.area / hull_area).min(1.0) } else { 1.0 };
+        count += 1;
+    }
+    if count > 0 { sum / count as f64 } else { 1.0 }
+}
+
+/// Whether the app's "automatic" setting runs push-apart on a finished nest.
+/// PROVISIONAL rule, to be replaced by one derived from measurements: a
+/// strip whose parts fill their convex hulls poorly on average (parts that
+/// interlock, where overlap minimisation has the most room to find fits the
+/// constructive search misses).
+pub fn tighten_recommended(ctx: &NestContext, result: &NestResult) -> bool {
+    can_squeeze(ctx, result) && mean_hull_fill(ctx, result) < TIGHTEN_HULL_FILL
+}
+
 /// Push-apart with the default settings and `budget` moves. Strips only (a
 /// width and no height); anything else, or a nest that left parts out, comes
 /// back unchanged, as does a nest the search does not shorten.
 pub fn squeeze(ctx: &NestContext, result: &NestResult, budget: u64) -> NestResult {
-    squeeze_with(ctx, result, budget, &SqueezeConfig::default(), &mut |_, _| false).0
+    let mut run = Squeeze::new(ctx, result, budget, SqueezeConfig::default());
+    run.run(ctx, budget);
+    run.best().clone()
 }
 
 /// squeeze() with settings, and a report. `observe` is called with the best
@@ -601,193 +653,456 @@ pub fn squeeze_with<F: FnMut(&SqueezeReport, &NestResult) -> bool>(
     cfg: &SqueezeConfig,
     observe: &mut F,
 ) -> (NestResult, SqueezeReport) {
-    let mut report = SqueezeReport::default();
-    let strip = ctx.sheet_h.is_none() && ctx.opts.sheet_width.is_some();
-    let start_len = result.sheets.first().map_or(0.0, |s| s.used_h);
-    report.start_length = start_len;
-    report.best_length = start_len;
-    if !strip || budget == 0 || result.placements.len() < 2 || result.sheets.len() != 1 || !result.failures.is_empty() {
-        return (result.clone(), report);
-    }
-    // As many cells as a square of `cells` x `cells` over the strip's area,
-    // so that a short strip is not short of cells along its length.
-    let scale = cfg.cells / (ctx.inner_w_u * (start_len - ctx.margin).max(1e-9)).sqrt();
-    let res = 1.0 / scale;
-    report.resolution = res;
-    let g = (ctx.opts.gap.max(0.0) * scale - 1e-9).ceil().max(0.0) as usize;
-    let inner_w_px = ctx.inner_w_u * scale;
-
-    // Every orientation of every part, as a shape on the search grid.
-    let mut shapes: Vec<Shape> = Vec::new();
-    let mut of_part: Vec<Vec<usize>> = vec![Vec::new(); ctx.parts.len()];
-    for (pi, part) in ctx.parts.iter().enumerate() {
-        if !result.placements.iter().any(|pl| pl.part_id == part.id) {
-            continue;
+    let mut run = Squeeze::new(ctx, result, budget, cfg.clone());
+    let mut seen = 0;
+    loop {
+        let finished = run.run(ctx, 1);
+        let better = run.improvements() > seen;
+        seen = run.improvements();
+        if (better || (!finished && run.report.moves % 1024 == 0)) && observe(&run.report, &run.best) {
+            break;
         }
-        for &mir in &ctx.mirrors {
-            for rot in ctx.rotations_for(pi) {
-                let Some(sh) = build_shape(part, (rot * PI) / 180.0, mir, scale, g) else { continue };
-                if sh.w_px > inner_w_px + PX_EPS {
-                    continue;
+        if finished {
+            break;
+        }
+    }
+    (run.best, run.report)
+}
+
+/// Push-apart in progress, resumable: it starts from a finished nest, runs
+/// in chunks of moves (run()), and holds everything it needs in between. The
+/// nest it ends with is the same however its budget is cut up, since a chunk
+/// ends only where the next move would be made and carries on from there.
+/// Every call must be given the context the run was started with, or one
+/// built from the same parts and options.
+pub struct Squeeze {
+    cfg: SqueezeConfig,
+    budget: u64,
+    report: SqueezeReport,
+    /// The nest handed in, and the shortest found so far (the nest handed
+    /// in until something shorter is found).
+    input: NestResult,
+    best: NestResult,
+    /// The search proper; None when there is nothing to do (not a strip, no
+    /// budget, parts left out), and then the run is finished from the start.
+    work: Option<Box<Run>>,
+}
+
+/// What the search works on and where it is.
+struct Run {
+    search: Search,
+    st: State,
+    ids: Vec<i32>,
+    /// Drawing units per cell.
+    res: f64,
+    total_cells: f64,
+    /// No strip is shorter than its tallest part in its flattest orientation.
+    floor_len: f64,
+    /// The shortest layout without overlap on the search grid, its length
+    /// there, and its exact length (the answer's).
+    best_coarse: f64,
+    incumbent: Snapshot,
+    best_len: f64,
+    rng: Rng,
+    stage: Stage,
+    /// Shorter lengths given up on in a row.
+    fails: usize,
+    /// The length being separated, if one is, and how far that has got.
+    len: f64,
+    active: bool,
+    sep: Option<Sep>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Stage {
+    /// Putting the nest handed in on the grid without overlap, growing the
+    /// strip until that works.
+    Start,
+    /// Shorter and shorter.
+    Shorter,
+    /// As short as it gets.
+    Done,
+}
+
+impl Squeeze {
+    /// Start from a finished nest, with `budget` moves to spend in all.
+    pub fn new(ctx: &NestContext, result: &NestResult, budget: u64, cfg: SqueezeConfig) -> Squeeze {
+        let mut report = SqueezeReport::default();
+        let start_len = result.sheets.first().map_or(0.0, |s| s.used_h);
+        report.start_length = start_len;
+        report.best_length = start_len;
+        let work = Run::new(ctx, result, budget, &cfg, &mut report).map(Box::new);
+        Squeeze { cfg, budget, report, input: result.clone(), best: result.clone(), work }
+    }
+
+    /// Up to `moves` more moves, never past the budget. Returns whether the
+    /// run is finished: the budget spent, or the strip as short as it gets.
+    pub fn run(&mut self, ctx: &NestContext, moves: u64) -> bool {
+        let limit = self.report.moves.saturating_add(moves).min(self.budget);
+        if let Some(run) = self.work.as_mut() {
+            run.advance(ctx, &self.cfg, limit, &mut self.report, &self.input, &mut self.best);
+        }
+        self.finished()
+    }
+
+    pub fn finished(&self) -> bool {
+        self.report.moves >= self.budget || self.work.as_ref().map_or(true, |r| r.stage == Stage::Done)
+    }
+
+    /// The shortest nest so far: the one handed in until something shorter is found.
+    pub fn best(&self) -> &NestResult {
+        &self.best
+    }
+
+    /// Moves made, and the budget.
+    pub fn progress(&self) -> (u64, u64) {
+        (self.report.moves, self.budget)
+    }
+
+    /// How many times a shorter nest has been found; a change means best() did.
+    pub fn improvements(&self) -> usize {
+        self.report.history.len()
+    }
+
+    pub fn report(&self) -> &SqueezeReport {
+        &self.report
+    }
+}
+
+impl Run {
+    fn new(ctx: &NestContext, result: &NestResult, budget: u64, cfg: &SqueezeConfig, report: &mut SqueezeReport) -> Option<Run> {
+        let start_len = report.start_length;
+        if budget == 0 || !can_squeeze(ctx, result) {
+            return None;
+        }
+        // As many cells as a square of `cells` x `cells` over the strip's area,
+        // so that a short strip is not short of cells along its length.
+        let scale = cfg.cells / (ctx.inner_w_u * (start_len - ctx.margin).max(1e-9)).sqrt();
+        let res = 1.0 / scale;
+        report.resolution = res;
+        let g = (ctx.opts.gap.max(0.0) * scale - 1e-9).ceil().max(0.0) as usize;
+        let inner_w_px = ctx.inner_w_u * scale;
+
+        // Every orientation of every part, as a shape on the search grid.
+        let mut shapes: Vec<Shape> = Vec::new();
+        let mut of_part: Vec<Vec<usize>> = vec![Vec::new(); ctx.parts.len()];
+        for (pi, part) in ctx.parts.iter().enumerate() {
+            if !result.placements.iter().any(|pl| pl.part_id == part.id) {
+                continue;
+            }
+            for &mir in &ctx.mirrors {
+                for rot in ctx.rotations_for(pi) {
+                    let Some(sh) = build_shape(part, (rot * PI) / 180.0, mir, scale, g) else { continue };
+                    if sh.w_px > inner_w_px + PX_EPS {
+                        continue;
+                    }
+                    of_part[pi].push(shapes.len());
+                    shapes.push(sh);
                 }
-                of_part[pi].push(shapes.len());
-                shapes.push(sh);
+            }
+        }
+        // The nest handed in, on the search grid. Its parts touch exactly, so
+        // here they will overlap a little at first.
+        let n = result.placements.len();
+        let mut st = State {
+            n,
+            shape: vec![0; n],
+            x: vec![0; n],
+            y: vec![0; n],
+            choices: vec![Vec::new(); n],
+            ov: vec![0; n * n],
+            total: 0,
+            weight: vec![1.0; n * n],
+        };
+        let mut ids = vec![0i32; n];
+        let floor = cfg.floor * shapes.iter().map(|s| s.cells).max().unwrap_or(0) as f64;
+        let mut search = Search {
+            shapes,
+            maps: Overlaps { g: g as i64 },
+            inner_w_px,
+            cost: Vec::new(),
+            buf: Vec::new(),
+            floor,
+            reach: cfg.reach as i64,
+            scale: vec![0.0; n * n],
+            n,
+            root: cfg.root,
+        };
+        let shapes = &search.shapes;
+        for (i, pl) in result.placements.iter().enumerate() {
+            let pi = ctx.parts.iter().position(|p| p.id == pl.part_id)?;
+            let &s = of_part[pi].iter().find(|&&s| shapes[s].mirror == pl.mirror && (shapes[s].theta - pl.theta).abs() < 1e-9)?;
+            ids[i] = pl.part_id;
+            st.choices[i] = of_part[pi].clone();
+            st.shape[i] = s;
+            let px = snap_px((pl.tx + shapes[s].off_x - ctx.margin) * scale).round() as i64;
+            let py = snap_px((pl.ty + shapes[s].off_y - ctx.margin) * scale).round() as i64;
+            st.x[i] = px.clamp(0, search.max_x(s).max(0));
+            st.y[i] = py.max(0);
+        }
+        for i in 0..n {
+            for j in 0..n {
+                let (a, b) = (shapes[st.shape[i]].cells as f64, shapes[st.shape[j]].cells as f64);
+                search.scale[i * n + j] = (a * b).sqrt().sqrt();
+            }
+        }
+        let total_cells: f64 = (0..n).map(|i| shapes[st.shape[i]].cells as f64).sum();
+        let floor_len = (0..n).map(|i| st.choices[i].iter().map(|&s| shapes[s].h_px).fold(f64::INFINITY, f64::min)).fold(0.0, f64::max);
+        for i in 0..n {
+            search.refresh(&mut st, i);
+        }
+        let incumbent = Snapshot::of(&st);
+        // First the nest as handed in, without overlap on this grid.
+        let len = used_len(&search.shapes, &st);
+        report.lengths_tried += 1;
+        Some(Run {
+            search,
+            st,
+            ids,
+            res,
+            total_cells,
+            floor_len,
+            best_coarse: f64::INFINITY,
+            incumbent,
+            best_len: start_len,
+            rng: Rng::new(0),
+            stage: Stage::Start,
+            fails: 0,
+            len,
+            active: true,
+            sep: None,
+        })
+    }
+
+    /// Go on until the next move would be move number `limit + 1`, or the
+    /// strip is as short as it gets.
+    fn advance(&mut self, ctx: &NestContext, cfg: &SqueezeConfig, limit: u64, report: &mut SqueezeReport, input: &NestResult, best: &mut NestResult) {
+        let n = self.st.n;
+        loop {
+            match self.stage {
+                Stage::Done => return,
+                // The nest as handed in, without overlap: the strip grows
+                // until that works.
+                Stage::Start => match self.separate(cfg, self.len, limit, report) {
+                    None => return,
+                    Some(Outcome::Stalled) => {
+                        self.len *= 1.0 + cfg.grow;
+                        report.lengths_tried += 1;
+                    }
+                    Some(Outcome::Resolved) => {
+                        report.start_cells = used_len(&self.search.shapes, &self.st);
+                        self.record(ctx, report, input, best);
+                        self.active = false;
+                        self.stage = Stage::Shorter;
+                    }
+                },
+                // Then shorter and shorter (sparrow's exploration): cut the
+                // strip back by a step from the shortest resolved, sliding
+                // everything beyond a random line down by that much, and
+                // separate. Where that fails, go on from the least overlap it
+                // reached with two large parts swapped.
+                Stage::Shorter => {
+                    if !self.active {
+                        if report.moves >= limit {
+                            return;
+                        }
+                        let step = (cfg.shrink * self.best_coarse).max(1.0);
+                        let target = (self.best_coarse - step).max(self.floor_len);
+                        if target >= self.best_coarse - 1e-9 {
+                            self.stage = Stage::Done;
+                            return;
+                        }
+                        let (search, st) = (&mut self.search, &mut self.st);
+                        if self.fails == 0 || self.fails >= cfg.restart {
+                            self.incumbent.restore(st);
+                            for i in 0..n {
+                                search.refresh(st, i);
+                            }
+                            let cut = self.rng.next() * self.best_coarse;
+                            let drop = step.ceil() as i64;
+                            for i in 0..n {
+                                let s = st.shape[i];
+                                if st.y[i] as f64 + search.shapes[s].h_px / 2.0 >= cut {
+                                    st.y[i] = (st.y[i] - drop).max(0);
+                                }
+                                st.y[i] = st.y[i].min(search.max_y(s, target).max(0));
+                            }
+                            for i in 0..n {
+                                search.refresh(st, i);
+                            }
+                            self.fails = 0;
+                        } else {
+                            swap_large(search, st, target, &mut self.rng);
+                        }
+                        report.lengths_tried += 1;
+                        self.len = target;
+                        self.active = true;
+                    }
+                    let Some(outcome) = self.separate(cfg, self.len, limit, report) else { return };
+                    self.active = false;
+                    if cfg.trace {
+                        eprintln!("len {:.1} -> {:.1} {} moves {} overlap {}", self.best_coarse, self.len, matches!(outcome, Outcome::Resolved), report.moves, self.st.total);
+                    }
+                    match outcome {
+                        Outcome::Resolved => {
+                            self.fails = 0;
+                            self.record(ctx, report, input, best);
+                        }
+                        Outcome::Stalled => {
+                            self.fails += 1;
+                            let st = &self.st;
+                            let pairs = (0..n).flat_map(|i| (i + 1..n).map(move |j| (i, j))).filter(|&(i, j)| st.ov[i * n + j] > 0).count();
+                            report.stalls.push((self.len, st.total as f64 / self.total_cells, pairs));
+                        }
+                    }
+                }
             }
         }
     }
-    // The nest handed in, on the search grid. Its parts touch exactly, so
-    // here they will overlap a little at first.
-    let n = result.placements.len();
-    let mut st = State {
-        n,
-        shape: vec![0; n],
-        x: vec![0; n],
-        y: vec![0; n],
-        choices: vec![Vec::new(); n],
-        ov: vec![0; n * n],
-        total: 0,
-        weight: vec![1.0; n * n],
-    };
-    let mut ids = vec![0i32; n];
-    let mut search = Search {
-        shapes: &shapes,
-        maps: Overlaps { g: g as i64 },
-        inner_w_px,
-        cost: Vec::new(),
-        buf: Vec::new(),
-        floor: 0.0,
-        reach: cfg.reach as i64,
-        scale: vec![0.0; n * n],
-        n,
-        root: cfg.root,
-    };
-    search.floor = cfg.floor * shapes.iter().map(|s| s.cells).max().unwrap_or(0) as f64;
-    for (i, pl) in result.placements.iter().enumerate() {
-        let Some(pi) = ctx.parts.iter().position(|p| p.id == pl.part_id) else { return (result.clone(), report) };
-        let Some(&s) = of_part[pi].iter().find(|&&s| shapes[s].mirror == pl.mirror && (shapes[s].theta - pl.theta).abs() < 1e-9) else {
-            return (result.clone(), report);
-        };
-        ids[i] = pl.part_id;
-        st.choices[i] = of_part[pi].clone();
-        st.shape[i] = s;
-        let px = snap_px((pl.tx + shapes[s].off_x - ctx.margin) * scale).round() as i64;
-        let py = snap_px((pl.ty + shapes[s].off_y - ctx.margin) * scale).round() as i64;
-        st.x[i] = px.clamp(0, search.max_x(s).max(0));
-        st.y[i] = py.max(0);
-    }
-    for i in 0..n {
-        for j in 0..n {
-            let (a, b) = (shapes[st.shape[i]].cells as f64, shapes[st.shape[j]].cells as f64);
-            search.scale[i * n + j] = (a * b).sqrt().sqrt();
-        }
-    }
-    for i in 0..n {
-        search.refresh(&mut st, i);
-    }
-    let total_cells: f64 = (0..n).map(|i| shapes[st.shape[i]].cells as f64).sum();
-    // No strip is shorter than its tallest part in its flattest orientation.
-    let floor_len = (0..n).map(|i| st.choices[i].iter().map(|&s| shapes[s].h_px).fold(f64::INFINITY, f64::min)).fold(0.0, f64::max);
 
-    let mut best = result.clone();
-    let mut best_len = start_len;
-    // The shortest layout without overlap on the search grid, and its length there.
-    let mut best_coarse = f64::INFINITY;
-    let mut incumbent = Snapshot::of(&st);
-    let mut rng = Rng::new(0);
-    let mut stop = false;
-    // What a resolved layout is worth: shorter on the grid makes it the
-    // incumbent; shorter once exact and slid together makes it the answer.
-    // Returns whether it is the answer now.
-    let record = |st: &State, report: &mut SqueezeReport, best_coarse: &mut f64, incumbent: &mut Snapshot, best: &mut NestResult, best_len: &mut f64| -> bool {
+    /// What a resolved layout is worth: shorter on the grid makes it the
+    /// incumbent; shorter once exact and slid together makes it the answer.
+    fn record(&mut self, ctx: &NestContext, report: &mut SqueezeReport, input: &NestResult, best: &mut NestResult) {
         report.lengths_resolved += 1;
-        let used = used_len(&shapes, st);
-        if used < *best_coarse {
-            *best_coarse = used;
-            *incumbent = Snapshot::of(st);
+        let shapes = &self.search.shapes;
+        let used = used_len(shapes, &self.st);
+        if used < self.best_coarse {
+            self.best_coarse = used;
+            self.incumbent = Snapshot::of(&self.st);
         }
-        let (placements, extents) = exact_layout(ctx, &shapes, st, &ids, res);
+        let (placements, extents) = exact_layout(ctx, shapes, &self.st, &self.ids, self.res);
         let exact_len = extents.first().map_or(f64::INFINITY, |e| e.1 + ctx.margin);
         report.resolved.push((report.moves, used, exact_len));
-        if exact_len < *best_len - 1e-9 {
-            *best_len = exact_len;
-            *best = result_of(ctx, result, placements, &extents);
+        if exact_len < self.best_len - 1e-9 {
+            self.best_len = exact_len;
+            *best = result_of(ctx, input, placements, &extents);
             report.best_length = exact_len;
             report.history.push((report.moves, exact_len));
-            return true;
-        }
-        false
-    };
-
-    // First the nest as handed in, without overlap on this grid: the strip
-    // grows until that works.
-    let mut len = used_len(&shapes, &st);
-    loop {
-        report.lengths_tried += 1;
-        match separate(&mut search, &mut st, len, cfg, budget, &mut report, &mut rng, &mut stop, &mut |r: &SqueezeReport| observe(r, &best)) {
-            Outcome::Resolved => break,
-            Outcome::Stalled => len *= 1.0 + cfg.grow,
-            Outcome::OutOfBudget => return (result.clone(), report),
         }
     }
-    report.start_cells = used_len(&shapes, &st);
-    if record(&st, &mut report, &mut best_coarse, &mut incumbent, &mut best, &mut best_len) && observe(&report, &best) {
-        stop = true;
-    }
 
-    // Then shorter and shorter (sparrow's exploration): cut the strip back by
-    // a step from the shortest resolved, sliding everything beyond a random
-    // line down by that much, and separate. Where that fails, go on from the
-    // least overlap it reached with two large parts swapped.
-    let mut fails = 0usize;
-    while report.moves < budget && !stop {
-        let step = (cfg.shrink * best_coarse).max(1.0);
-        let target = (best_coarse - step).max(floor_len);
-        if target >= best_coarse - 1e-9 {
-            break; // as short as it gets
-        }
-        if fails == 0 || fails >= cfg.restart {
-            incumbent.restore(&mut st);
-            for i in 0..n {
-                search.refresh(&mut st, i);
-            }
-            let cut = rng.next() * best_coarse;
-            let drop = step.ceil() as i64;
+    /// Separate at one strip length (sparrow's `separate`): in each sweep
+    /// every overlapping part, in random order, makes one move, then the
+    /// weights of pairs that still overlap grow (the more, the worse their
+    /// overlap) and the others decay towards 1. An attempt ends after
+    /// `max_stall` sweeps without a new least overlap and starts again from
+    /// the least; after `strikes` attempts in a row that found nothing
+    /// better, the length is given up on, with the state left at the least
+    /// overlap. Ends early without overlap. Returns None, to be called again
+    /// with the same length, where the next move would be past `limit`.
+    fn separate(&mut self, cfg: &SqueezeConfig, len: f64, limit: u64, report: &mut SqueezeReport) -> Option<Outcome> {
+        let Run { search, st, rng, sep, .. } = self;
+        let n = st.n;
+        if sep.is_none() {
+            st.weight.iter_mut().for_each(|w| *w = 1.0);
+            // Parts the strip no longer holds are pushed inside first.
             for i in 0..n {
                 let s = st.shape[i];
-                if st.y[i] as f64 + shapes[s].h_px / 2.0 >= cut {
-                    st.y[i] = (st.y[i] - drop).max(0);
-                }
-                st.y[i] = st.y[i].min(search.max_y(s, target).max(0));
-            }
-            for i in 0..n {
-                search.refresh(&mut st, i);
-            }
-            fails = 0;
-        } else {
-            swap_large(&mut search, &mut st, target, &mut rng);
-        }
-        report.lengths_tried += 1;
-        let outcome = separate(&mut search, &mut st, target, cfg, budget, &mut report, &mut rng, &mut stop, &mut |r: &SqueezeReport| observe(r, &best));
-        if cfg.trace {
-            eprintln!("len {:.1} -> {:.1} {} moves {} overlap {}", best_coarse, target, matches!(outcome, Outcome::Resolved), report.moves, st.total);
-        }
-        match outcome {
-            Outcome::Resolved => {
-                fails = 0;
-                if record(&st, &mut report, &mut best_coarse, &mut incumbent, &mut best, &mut best_len) && observe(&report, &best) {
-                    break;
+                let (mx, my) = (search.max_x(s), search.max_y(s, len));
+                if st.x[i] > mx.max(0) || st.y[i] > my.max(0) {
+                    st.x[i] = st.x[i].min(mx.max(0));
+                    st.y[i] = st.y[i].min(my.max(0));
+                    search.refresh(st, i);
                 }
             }
-            Outcome::Stalled => {
-                fails += 1;
-                let pairs = (0..n).flat_map(|i| (i + 1..n).map(move |j| (i, j))).filter(|&(i, j)| st.ov[i * n + j] > 0).count();
-                report.stalls.push((target, st.total as f64 / total_cells, pairs));
+            if st.total == 0 {
+                return Some(Outcome::Resolved);
             }
-            Outcome::OutOfBudget => break,
+            *sep = Some(Sep { least: search.objective(st), least_at: Snapshot::of(st), strikes: 0, found: false, idle: 0, order: Vec::with_capacity(n), next: 0, sweeping: false });
         }
+        let outcome = loop {
+            let sp = sep.as_mut().expect("a separation under way");
+            // The sweep under way: one move per part that still overlaps.
+            while sp.next < sp.order.len() {
+                let i = sp.order[sp.next];
+                if (0..n).all(|j| st.ov[i * n + j] == 0) {
+                    sp.next += 1;
+                    continue;
+                }
+                if report.moves >= limit {
+                    return None;
+                }
+                report.moves += 1;
+                sp.next += 1;
+                search.improve(st, i, len);
+            }
+            if sp.sweeping {
+                sp.sweeping = false;
+                report.local_minima += 1;
+                if st.total == 0 {
+                    break Outcome::Resolved;
+                }
+                let z = search.objective(st);
+                if z < sp.least - 1e-9 {
+                    sp.least = z;
+                    sp.least_at = Snapshot::of(st);
+                    sp.idle = 0;
+                    sp.found = true;
+                } else {
+                    sp.idle += 1;
+                }
+                // Weights: up for pairs that overlap, by more for the worse;
+                // down towards 1 for the rest.
+                let mut worst = 0.0f64;
+                for i in 0..n {
+                    for j in i + 1..n {
+                        let v = st.ov[i * n + j];
+                        if v > 0 {
+                            worst = worst.max(search.pen(v, i, j));
+                        }
+                    }
+                }
+                for i in 0..n {
+                    for j in i + 1..n {
+                        let v = st.ov[i * n + j];
+                        let m = if v > 0 { 1.2 + 0.8 * search.pen(v, i, j) / worst } else { 0.95 };
+                        let w = (st.weight[i * n + j] * m).max(1.0);
+                        st.weight[i * n + j] = w;
+                        st.weight[j * n + i] = w;
+                    }
+                }
+            }
+            // An attempt ends: back to the least overlap it reached.
+            if sp.idle >= cfg.max_stall {
+                sp.strikes = if sp.found { 0 } else { sp.strikes + 1 };
+                sp.least_at.restore(st);
+                for i in 0..n {
+                    search.refresh(st, i);
+                }
+                sp.found = false;
+                sp.idle = 0;
+            }
+            if sp.strikes >= cfg.strikes {
+                break Outcome::Stalled;
+            }
+            // The next sweep, in random order.
+            sp.order.clear();
+            sp.order.extend((0..n).filter(|&i| (0..n).any(|j| st.ov[i * n + j] > 0)));
+            for k in (1..sp.order.len()).rev() {
+                sp.order.swap(k, rng.below(k + 1));
+            }
+            sp.next = 0;
+            sp.sweeping = true;
+        };
+        *sep = None;
+        Some(outcome)
     }
-    report.best_length = best_len;
-    (best, report)
+}
+
+/// A separation under way at one length: where its sweep has got to and
+/// the least overlap so far.
+struct Sep {
+    least: f64,
+    least_at: Snapshot,
+    /// Attempts in a row that found nothing better.
+    strikes: usize,
+    /// Whether this attempt has found a new least, and its sweeps since the last one.
+    found: bool,
+    idle: usize,
+    /// The parts of the sweep under way, and the next of them to move.
+    order: Vec<usize>,
+    next: usize,
+    sweeping: bool,
 }
 
 /// Where every part is, to go back to.
@@ -836,109 +1151,6 @@ fn swap_large(search: &mut Search, st: &mut State, len: f64, rng: &mut Rng) {
     }
 }
 
-/// Separate at one strip length (sparrow's `separate`): in each iteration
-/// every overlapping part, in random order, makes one move, then the weights
-/// of pairs that still overlap grow (the more, the worse their overlap) and
-/// the others decay towards 1. An attempt ends after `max_stall` iterations
-/// without a new least overlap and starts again from the least; after
-/// `strikes` attempts in a row that found nothing better, the length is
-/// given up on, with the state left at the least overlap. Ends early without
-/// overlap, or out of moves.
-#[allow(clippy::too_many_arguments)]
-fn separate(
-    search: &mut Search,
-    st: &mut State,
-    len: f64,
-    cfg: &SqueezeConfig,
-    budget: u64,
-    report: &mut SqueezeReport,
-    rng: &mut Rng,
-    stop: &mut bool,
-    tick: &mut dyn FnMut(&SqueezeReport) -> bool,
-) -> Outcome {
-    let n = st.n;
-    st.weight.iter_mut().for_each(|w| *w = 1.0);
-    // Parts the strip no longer holds are pushed inside first.
-    for i in 0..n {
-        let s = st.shape[i];
-        let (mx, my) = (search.max_x(s), search.max_y(s, len));
-        if st.x[i] > mx.max(0) || st.y[i] > my.max(0) {
-            st.x[i] = st.x[i].min(mx.max(0));
-            st.y[i] = st.y[i].min(my.max(0));
-            search.refresh(st, i);
-        }
-    }
-    if st.total == 0 {
-        return Outcome::Resolved;
-    }
-    let mut least = search.objective(st);
-    let mut least_at = Snapshot::of(st);
-    let mut strikes = 0usize;
-    let mut order: Vec<usize> = Vec::with_capacity(n);
-    while strikes < cfg.strikes {
-        let mut found = false;
-        let mut idle = 0usize;
-        while idle < cfg.max_stall {
-            order.clear();
-            order.extend((0..n).filter(|&i| (0..n).any(|j| st.ov[i * n + j] > 0)));
-            for k in (1..order.len()).rev() {
-                order.swap(k, rng.below(k + 1));
-            }
-            for &i in &order {
-                if (0..n).all(|j| st.ov[i * n + j] == 0) {
-                    continue;
-                }
-                if report.moves >= budget || *stop {
-                    return Outcome::OutOfBudget;
-                }
-                report.moves += 1;
-                if report.moves % 1024 == 0 && tick(report) {
-                    *stop = true;
-                }
-                search.improve(st, i, len);
-            }
-            report.local_minima += 1;
-            if st.total == 0 {
-                return Outcome::Resolved;
-            }
-            let z = search.objective(st);
-            if z < least - 1e-9 {
-                least = z;
-                least_at = Snapshot::of(st);
-                idle = 0;
-                found = true;
-            } else {
-                idle += 1;
-            }
-            // Weights: up for pairs that overlap, by more for the worse; down
-            // towards 1 for the rest.
-            let mut worst = 0.0f64;
-            for i in 0..n {
-                for j in i + 1..n {
-                    let v = st.ov[i * n + j];
-                    if v > 0 {
-                        worst = worst.max(search.pen(v, i, j));
-                    }
-                }
-            }
-            for i in 0..n {
-                for j in i + 1..n {
-                    let v = st.ov[i * n + j];
-                    let m = if v > 0 { 1.2 + 0.8 * search.pen(v, i, j) / worst } else { 0.95 };
-                    let w = (st.weight[i * n + j] * m).max(1.0);
-                    st.weight[i * n + j] = w;
-                    st.weight[j * n + i] = w;
-                }
-            }
-        }
-        strikes = if found { 0 } else { strikes + 1 };
-        least_at.restore(st);
-        for i in 0..n {
-            search.refresh(st, i);
-        }
-    }
-    Outcome::Stalled
-}
 
 #[cfg(test)]
 mod tests {
