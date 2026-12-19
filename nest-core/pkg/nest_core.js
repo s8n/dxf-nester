@@ -457,6 +457,21 @@ export class NestSession {
         }
     }
     /**
+     * The default budget of tightening for this finished nest, in moves
+     * (squeeze::tighten_moves). result_json: a NestResult.
+     * @param {string} result_json
+     * @returns {number}
+     */
+    tightenMoves(result_json) {
+        const ptr0 = passStringToWasm0(result_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.nestsession_tightenMoves(this.__wbg_ptr, ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0];
+    }
+    /**
      * Whether the app's "automatic" setting tightens this finished nest
      * (squeeze::tighten_recommended). result_json: a NestResult.
      * @param {string} result_json
@@ -578,15 +593,6 @@ export function nest(parts_json, opts_json, improve) {
     } finally {
         wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
     }
-}
-
-/**
- * The default budget of tightening, in moves (squeeze::TIGHTEN_MOVES).
- * @returns {number}
- */
-export function tightenMoves() {
-    const ret = wasm.tightenMoves();
-    return ret;
 }
 function __wbg_get_imports() {
     const import0 = {

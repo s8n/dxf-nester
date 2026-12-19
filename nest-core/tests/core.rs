@@ -322,17 +322,29 @@ fn tightening_leaves_other_jobs_alone() {
     }
 }
 
-/// The "automatic" rule says no to rectangles and to anything but a strip.
+/// The "automatic" rule says yes to a loosely packed strip, no to a tight one
+/// and to anything but a strip; the default budget follows the orientations.
 #[test]
-fn tightening_is_recommended_only_for_strips_of_awkward_parts() {
-    use nest_core::squeeze::tighten_recommended;
+fn tightening_is_recommended_only_for_loosely_packed_strips() {
+    use nest_core::squeeze::{tighten_moves, tighten_recommended};
     let poly = |pts: &[(f64, f64)]| pts.iter().map(|&(x, y)| Pt { x, y }).collect::<Vec<Pt>>();
     let combs = vec![NestPart::new(1, vec![poly(&[(0.0, 0.0), (20.0, 0.0), (20.0, 12.0), (16.0, 12.0), (16.0, 3.0), (12.0, 3.0), (12.0, 12.0), (8.0, 12.0), (8.0, 3.0), (4.0, 3.0), (4.0, 12.0), (0.0, 12.0)])], vec![], 6)];
     let rects = vec![rect_part(1, 20.0, 10.0, 6)];
     let fixed = NestOptions { sheet_height: Some(200.0), ..strip_opts(1.0) };
-    for (parts, o, want) in [(combs.clone(), strip_opts(1.0), true), (rects, strip_opts(1.0), false), (combs, fixed, false)] {
+    // Six 20 x 10 rectangles tile a 60-wide strip with nothing to spare.
+    let tight = NestOptions { gap: 0.0, margin: 0.0, ..strip_opts(0.0) };
+    for (parts, o, want) in [(combs.clone(), strip_opts(1.0), true), (rects, tight, false), (combs, fixed, false)] {
         let mut ctx = NestContext::with_own_rotations(parts, o).unwrap();
         let result = nest_core::driver::nest_in(&mut ctx, 0, &mut |_, _| {});
         assert_eq!(tighten_recommended(&ctx, &result), want);
     }
+    // Quarter turns: a rectangle looks the same at 0 and 180 degrees, but may
+    // take four orientations, so a quarter of the work goes to each move.
+    let mut ctx = NestContext::with_own_rotations(vec![rect_part(1, 20.0, 10.0, 6)], strip_opts(1.0)).unwrap();
+    let result = nest_core::driver::nest_in(&mut ctx, 0, &mut |_, _| {});
+    assert_eq!(tighten_moves(&ctx, &result), 100_000);
+    let none = NestOptions { rotation_step: 0.0, ..strip_opts(1.0) };
+    let mut ctx = NestContext::with_own_rotations(vec![rect_part(1, 20.0, 10.0, 6)], none).unwrap();
+    let result = nest_core::driver::nest_in(&mut ctx, 0, &mut |_, _| {});
+    assert_eq!(tighten_moves(&ctx, &result), 400_000);
 }

@@ -17,7 +17,6 @@ import {
   runPassSpec,
   runPhase,
   tidySmallParts,
-  tightenRecommended,
 } from '../src/nest/core'
 import type { NestPart, PassResult, Placement } from '../src/nest/core'
 import type { Pt } from '../src/geom'
@@ -291,7 +290,6 @@ describe('nest', () => {
     }
     const start = finalizeNest(createNestContext(parts, opts)!, best)
     expect(direct.sheets[0].usedH).toBeLessThan(start.sheets[0].usedH - 1e-6)
-    expect(tightenRecommended(planning, start)).toBe(false) // triangles and rectangles are convex
 
     for (const chunk of [1, 37, 500, moves]) {
       const worker = createNestContext(parts, opts)!

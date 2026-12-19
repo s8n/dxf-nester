@@ -26,7 +26,7 @@
 //! (Squeeze): it stops before a move and goes on from there, so the nest
 //! does not depend on how the budget is cut up. The web app calls this
 //! "Tighten the nest"; tighten_recommended() is its "automatic" setting and
-//! TIGHTEN_MOVES its default budget.
+//! tighten_moves() its default budget.
 
 use crate::compact::compact_placements;
 use crate::driver::{measure_layout, NestResult};
@@ -586,16 +586,34 @@ fn result_of(ctx: &NestContext, input: &NestResult, placements: Vec<Placement>, 
     }
 }
 
-/// The budget the app offers by default, in moves. PROVISIONAL: about 10
-/// seconds on the slowest academic job measured (jakobs2, natively); to be
-/// replaced by a value derived from measurements.
-pub const TIGHTEN_MOVES: u64 = 120_000;
+/// The default amount of work: moves times the orientations a part can take.
+/// A move tries a part in each of its orientations, so that product, not the
+/// number of moves, is what a job costs: about 7 seconds natively across the
+/// strip jobs measured (4 to 12), for some 70 % of what two million moves
+/// reach. See tighten_moves().
+pub const TIGHTEN_WORK: u64 = 400_000;
 
-/// PROVISIONAL: below this average convex-hull fill, tighten_recommended()
-/// says yes. On the academic strips at 0.9 that is 7 of 16 jobs (blaz, han,
-/// jakobs2, marques, shapes0, shapes1, swim); it misses dighe1, dighe2 and
-/// fu, whose parts are convex and which gain a lot.
-const TIGHTEN_HULL_FILL: f64 = 0.9;
+/// The default budget for a finished nest, in moves: TIGHTEN_WORK shared out
+/// over the orientations its parts can take, on average over the placed parts
+/// and counting mirror images. 100 000 moves with quarter turns, 400 000 with
+/// no rotation.
+pub fn tighten_moves(ctx: &NestContext, result: &NestResult) -> u64 {
+    let mut sum = 0.0;
+    let mut count = 0usize;
+    for pl in &result.placements {
+        let Some(pi) = ctx.parts.iter().position(|p| p.id == pl.part_id) else { continue };
+        sum += (ctx.rotations_for(pi).len() * ctx.mirrors.len()) as f64;
+        count += 1;
+    }
+    let per = if count > 0 { sum / count as f64 } else { 1.0 };
+    (TIGHTEN_WORK as f64 / per.max(1.0)).round() as u64
+}
+
+/// tighten_recommended() says yes below this density (the share of the used
+/// strip that parts cover) ...
+const TIGHTEN_DENSITY: f64 = 0.83;
+/// ... and below this many different parts.
+const TIGHTEN_KINDS: usize = 30;
 
 /// Whether push-apart can work on a nest at all: a strip (a width and no
 /// height), one sheet, every part placed, at least two of them.
@@ -603,34 +621,25 @@ pub fn can_squeeze(ctx: &NestContext, result: &NestResult) -> bool {
     ctx.sheet_h.is_none() && ctx.opts.sheet_width.is_some() && result.placements.len() >= 2 && result.sheets.len() == 1 && result.failures.is_empty()
 }
 
-/// How much of its convex hull a placed part fills, on average over the
-/// placed parts (1 for rectangles and other convex parts).
-pub fn mean_hull_fill(ctx: &NestContext, result: &NestResult) -> f64 {
-    let mut sum = 0.0;
-    let mut count = 0usize;
-    for pl in &result.placements {
-        let Some(part) = ctx.parts.iter().find(|p| p.id == pl.part_id) else { continue };
-        let pts: Vec<crate::nest::Pt> = part.rings.iter().flatten().copied().collect();
-        let hull = crate::nest::convex_hull(&pts);
-        let mut hull_area = 0.0;
-        for i in 0..hull.len() {
-            let (a, b) = (hull[i], hull[(i + 1) % hull.len()]);
-            hull_area += a.x * b.y - b.x * a.y;
-        }
-        hull_area = hull_area.abs() / 2.0;
-        sum += if hull_area > 0.0 { (part.area / hull_area).min(1.0) } else { 1.0 };
-        count += 1;
-    }
-    if count > 0 { sum / count as f64 } else { 1.0 }
-}
-
-/// Whether the app's "automatic" setting runs push-apart on a finished nest.
-/// PROVISIONAL rule, to be replaced by one derived from measurements: a
-/// strip whose parts fill their convex hulls poorly on average (parts that
-/// interlock, where overlap minimisation has the most room to find fits the
-/// constructive search misses).
+/// Whether the app's "automatic" setting runs push-apart on a finished nest:
+/// a strip that the ordinary search left loosely packed, of not too many
+/// different parts. Derived from 30 strip jobs (16 academic, 14 real) at the
+/// default budget: the jobs it picks gained 5.2 points of density on average,
+/// the ones it leaves out 0.5, and it is wrong on two of the thirty (expect
+/// about one job in six). How irregular the parts are, and how many there are,
+/// were tested and do not predict the gain; no single measure does.
 pub fn tighten_recommended(ctx: &NestContext, result: &NestResult) -> bool {
-    can_squeeze(ctx, result) && mean_hull_fill(ctx, result) < TIGHTEN_HULL_FILL
+    if !can_squeeze(ctx, result) {
+        return false;
+    }
+    let mut area = 0.0;
+    for pl in &result.placements {
+        if let Some(part) = ctx.parts.iter().find(|p| p.id == pl.part_id) {
+            area += part.area;
+        }
+    }
+    let strip = ctx.sheet_w * result.sheets[0].used_h;
+    strip > 0.0 && area / strip < TIGHTEN_DENSITY && ctx.parts.len() < TIGHTEN_KINDS
 }
 
 /// Push-apart with the default settings and `budget` moves. Strips only (a

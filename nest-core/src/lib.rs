@@ -192,6 +192,14 @@ impl NestSession {
         Ok(squeeze::tighten_recommended(&self.ctx, &result))
     }
 
+    /// The default budget of tightening for this finished nest, in moves
+    /// (squeeze::tighten_moves). result_json: a NestResult.
+    #[wasm_bindgen(js_name = tightenMoves)]
+    pub fn tighten_moves(&self, result_json: &str) -> Result<f64, JsError> {
+        let result: NestResult = serde_json::from_str(result_json).map_err(|e| JsError::new(&format!("bad result: {e}")))?;
+        Ok(squeeze::tighten_moves(&self.ctx, &result) as f64)
+    }
+
     /// Start tightening a finished nest (a NestResult as JSON) on this
     /// session, with `moves` moves in all (squeeze::Squeeze). It replaces any
     /// phase in progress and lives in the session: run it with runPhase().
@@ -384,11 +392,6 @@ pub fn nest_json(parts_json: &str, opts_json: &str, improve: usize) -> Result<St
     Ok(serde_json::to_string(&driver::nest(parts, opts, improve, |_, _| {})).unwrap_or_default())
 }
 
-/// The default budget of tightening, in moves (squeeze::TIGHTEN_MOVES).
-#[wasm_bindgen(js_name = tightenMoves)]
-pub fn tighten_moves() -> f64 {
-    squeeze::TIGHTEN_MOVES as f64
-}
 
 /// Whether improvement layout number `start` of `attempts` climbs from the
 /// best pass so far (driver::improve_from).

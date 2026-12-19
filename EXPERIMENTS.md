@@ -137,26 +137,8 @@ however the budget is cut up, and the same on any machine. Every shorter strip i
 shown as it is found; Stop keeps the shortest so far. On fixed sheets and in Auto
 mode it does nothing, and the settings say so.
 
-**Still provisional**, each in one place in the crate so that measured values drop
-in without touching the app: the rule for *automatic* (`tighten_recommended()`:
-a strip whose parts fill their convex hulls less than 0.9 on average, which picks 7
-of the 16 academic jobs and misses dighe1, dighe2 and fu, convex parts that gain a
-lot) and the default budget (`TIGHTEN_MOVES`, 120 000 moves: about 10 s natively on
-jakobs2, the slowest job per move, and a second or two on the fastest).
-
-Directions not tried: sparrow's compression phase
-(smaller steps from the best at the end), sampling positions all over the strip
-instead of only along lines through the part, a coarse-to-fine schedule of grids,
-and starting from several layouts of the ordinary search instead of only the best.
-
-**Fixed sheets** (not built): the same machinery fits two goals there. To enlarge
-the offcut, treat the last sheet as a strip whose length is cut back along its
-long side, with the other sheets left alone; the leftover is then one rectangle
-across the sheet, which is the shape the leftover score favours. To save a whole
-sheet, put the last sheet's parts on the others overlapping and separate (Faroe et
-al.'s scheme for bin packing); the experiment with emptying the least-filled sheet
-suggests the sheet count is mostly set by a few large parts, so the first use is
-the likelier gain.
+The rule for *automatic* (`tighten_recommended()`) and the default budget
+(`tighten_moves()`) are the measured ones of the next section.
 
 ### Push-apart: how much work by default, and when to run it unasked
 

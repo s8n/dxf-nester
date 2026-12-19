@@ -120,6 +120,11 @@ export class NestSession {
      */
     tidy(pass_json: string): string;
     /**
+     * The default budget of tightening for this finished nest, in moves
+     * (squeeze::tighten_moves). result_json: a NestResult.
+     */
+    tightenMoves(result_json: string): number;
+    /**
      * Whether the app's "automatic" setting tightens this finished nest
      * (squeeze::tighten_recommended). result_json: a NestResult.
      */
@@ -158,11 +163,6 @@ export function maxBalanceRounds(): number;
  */
 export function nest(parts_json: string, opts_json: string, improve: number): string;
 
-/**
- * The default budget of tightening, in moves (squeeze::TIGHTEN_MOVES).
- */
-export function tightenMoves(): number;
-
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
@@ -198,8 +198,8 @@ export interface InitOutput {
     readonly nestsession_sheetLeftover: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly nestsession_stamp: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly nestsession_tidy: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly nestsession_tightenMoves: (a: number, b: number, c: number) => [number, number, number];
     readonly nestsession_tightenRecommended: (a: number, b: number, c: number) => [number, number, number];
-    readonly tightenMoves: () => number;
     readonly __wbindgen_exn_store: (a: number) => void;
     readonly __externref_table_alloc: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;

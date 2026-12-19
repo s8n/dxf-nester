@@ -60,11 +60,14 @@ drawing units of your DXF.
   the strip is made a little shorter than the nest, so that parts overlap, and parts
   are moved one at a time to where they overlap least until none do; each time that
   works, the strip is shortened again. It is slow but finds fits the search does not:
-  on the academic strip jobs about 10 seconds of it lifts the average density from
-  76.8 % to 81.5 %. *Always* runs it on every strip, *Automatic* only when the parts
-  suit it (for now: when they fill their convex hulls poorly on average). The amount
+  with the default amount of work, some 7 to 10 seconds, the average density goes
+  from 76.8 % to 81.3 % on the academic strip jobs and from 71.8 % to 73.4 % on real
+  jobs put on a strip, where some gain several points and others nothing. *Always*
+  runs it on every strip, *Automatic* only where it tends to pay: when the search left
+  the strip under 83 % dense and the job has fewer than 30 different parts. The amount
   of work is a number of moves, not seconds, so the same job gives the same nest on
-  any machine; every shorter strip is shown as it is found, **Stop** keeps the
+  any machine; left empty it is 400,000 divided by the number of orientations a part
+  can take (100,000 with quarter turns). Every shorter strip is shown as it is found, **Stop** keeps the
   shortest so far, and the result panel says how much shorter the strip got and how
   long it took. With the other sheet settings it does nothing, and the settings say so.
 - **Nesting inside parts** — parts are placed inside the holes, pockets and

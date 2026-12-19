@@ -738,7 +738,7 @@ async function tightenNest(
   if (ctx.opts.sheetWidth == null || ctx.opts.sheetHeight != null) return { skipped: 'not a strip' }
   if (mode === 'auto' && !tightenRecommended(ctx, from)) return { skipped: 'automatic' }
   const parts = state.parts
-  const budget = Math.max(1, Math.round(num(els.tightenMoves, tightenMoves())))
+  const budget = Math.max(1, Math.round(num(els.tightenMoves, tightenMoves(ctx, from))))
   const started = performance.now()
   const before = from.sheets[0]?.usedH ?? 0
   let after = before
@@ -1078,10 +1078,6 @@ els.advanced.addEventListener('toggle', saveSettings)
 els.resetSettings.addEventListener('click', resetSettings)
 
 document.getElementById('app-version')!.textContent = __APP_VERSION__
-// An empty amount of tightening means the crate's default, shown in its place.
-void coreReady.then(() => {
-  els.tightenMoves.placeholder = String(tightenMoves())
-})
 loadSettings()
 els.sheetMode.dispatchEvent(new Event('change'))
 

@@ -88,11 +88,11 @@ To show progress or stop part-way, run it yourself in chunks. A `Squeeze` holds 
 of its state; the nest it ends with is the same however the budget is cut up:
 
 ```rust
-use nest_core::squeeze::{tighten_recommended, Squeeze, SqueezeConfig, TIGHTEN_MOVES};
+use nest_core::squeeze::{tighten_moves, tighten_recommended, Squeeze, SqueezeConfig};
 
 let result = finalize(&mut ctx, &best);
 if tighten_recommended(&ctx, &result) {
-    let mut run = Squeeze::new(&ctx, &result, TIGHTEN_MOVES, SqueezeConfig::default());
+    let mut run = Squeeze::new(&ctx, &result, tighten_moves(&ctx, &result), SqueezeConfig::default());
     while !run.run(&ctx, 5_000) {
         let (done, budget) = run.progress();
         // run.best() is the shortest so far; run.improvements() changes with it.
@@ -103,7 +103,9 @@ if tighten_recommended(&ctx, &result) {
 
 Every call takes the context the run started with, or one built from the same parts
 and options (as on another thread). `tighten_recommended()` is the app's *Automatic*
-setting and `TIGHTEN_MOVES` its default budget; both are provisional. In the
+setting (a strip the search left under 83 % dense, of fewer than 30 different parts)
+and `tighten_moves()` its default budget (400 000 moves shared out over the
+orientations a part can take). In the
 WebAssembly interface the same run is `beginTighten`, `runPhase`, `phaseBest` and
 `endPhase` on `NestSession`.
 

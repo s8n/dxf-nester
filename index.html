@@ -105,8 +105,8 @@
               </select>
             </label>
             <label class="row">
-              <span>Tightening work <em class="hint">moves, not seconds, so that a job gives the same nest on any machine; empty = default</em></span>
-              <span class="unit-wrap"><input id="opt-tighten-moves" autocomplete="off" type="number" min="1" step="10000" /><i>moves</i></span>
+              <span>Tightening work <em class="hint">moves, not seconds, so that a job gives the same nest on any machine; empty = auto (100,000 with quarter turns, more with fewer rotations)</em></span>
+              <span class="unit-wrap"><input id="opt-tighten-moves" autocomplete="off" type="number" min="1" step="10000" placeholder="auto" /><i>moves</i></span>
             </label>
             <p id="tighten-note" class="hint note">Tightening works on a strip only (sheet: Fixed width, unlimited length); with this sheet setting it does nothing.</p>
             <label class="row">

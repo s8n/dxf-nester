@@ -14,7 +14,6 @@ import initCore, {
   initSync as initCoreSync,
   maxBalanceRounds as coreMaxBalanceRounds,
   nest as coreNest,
-  tightenMoves as coreTightenMoves,
 } from '../../nest-core/pkg/nest_core'
 import type { Pt } from '../geom'
 
@@ -242,15 +241,20 @@ export function runPassSpec(ctx: NestContext, spec: PassSpec, onProgress?: Progr
 
 /**
  * Whether the app's "automatic" tightening setting tightens this finished
- * nest. A provisional rule, decided in the crate (squeeze::tighten_recommended).
+ * nest: a strip left loosely packed, of not too many different parts. Decided
+ * in the crate (squeeze::tighten_recommended).
  */
 export function tightenRecommended(ctx: NestContext, result: NestResult): boolean {
   return ctx.session.tightenRecommended(JSON.stringify(result))
 }
 
-/** The default amount of tightening, in moves (squeeze::TIGHTEN_MOVES; provisional). */
-export function tightenMoves(): number {
-  return coreTightenMoves()
+/**
+ * The default amount of tightening for this finished nest, in moves: a fixed
+ * amount of work shared out over the orientations its parts can take
+ * (squeeze::tighten_moves).
+ */
+export function tightenMoves(ctx: NestContext, result: NestResult): number {
+  return ctx.session.tightenMoves(JSON.stringify(result))
 }
 
 /** Where a sequential phase has got to, after a chunk of it. */
