@@ -88,12 +88,6 @@ impl Phase {
         }
     }
 
-    fn finished(&self) -> bool {
-        match self {
-            Phase::Tighten(s) => s.finished(),
-        }
-    }
-
     /// Changes whenever best() does.
     fn improvements(&self) -> usize {
         match self {
@@ -228,12 +222,6 @@ impl NestSession {
     pub fn phase_best(&self) -> Result<String, JsError> {
         let phase = self.phase.as_ref().ok_or_else(|| JsError::new("no phase begun"))?;
         Ok(serde_json::to_string(phase.best()).unwrap_or_default())
-    }
-
-    /// Whether the phase in progress is finished (true if there is none).
-    #[wasm_bindgen(js_name = phaseFinished)]
-    pub fn phase_finished(&self) -> bool {
-        self.phase.as_ref().map_or(true, |p| p.finished())
     }
 
     /// Drop the phase in progress, if any.

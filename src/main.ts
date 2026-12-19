@@ -5,7 +5,19 @@ import { writeDxf } from './dxf/write'
 import type { PlacedGroup } from './dxf/write'
 import { buildParts, resetPartIds } from './parts'
 import type { GroupingMode, Part } from './parts'
-import { betterPass, createNestContext, finalizeNest, improveFrom, initCore, maxBalanceRounds, planBalanced, planImprove, planStage1 } from './nest/core'
+import {
+  betterPass,
+  createNestContext,
+  finalizeNest,
+  improveFrom,
+  initCore,
+  maxBalanceRounds,
+  planBalanced,
+  planImprove,
+  planStage1,
+  tightenMoves,
+  tightenRecommended,
+} from './nest/core'
 import type { NestContext, NestOptions, NestPart, NestResult, PassResult, PassSpec } from './nest/core'
 import wasmUrl from '../nest-core/pkg/nest_core_bg.wasm?url'
 import { CanvasView, drawPartShape, layoutSheets, partColor } from './render'
@@ -24,7 +36,7 @@ const state = {
   result: null as NestResult | null,
   tab: 'parts' as 'parts' | 'nested',
   pool: null as Worker[] | null,
-  /** Set while the keep-improving phase runs: call it to stop and keep the best result so far. */
+  /** Set while the keep-improving search or tightening runs: call it to stop and keep the best result so far. */
   stopImproving: null as (() => void) | null,
 }
 
@@ -51,6 +63,9 @@ const els = {
   margin: $<HTMLInputElement>('opt-margin'),
   resolution: $<HTMLInputElement>('opt-resolution'),
   attempts: $<HTMLInputElement>('opt-attempts'),
+  tighten: $<HTMLSelectElement>('opt-tighten'),
+  tightenMoves: $<HTMLInputElement>('opt-tighten-moves'),
+  tightenNote: $('tighten-note'),
   minOffcut: $<HTMLInputElement>('opt-min-offcut'),
   minOffcutWidth: $<HTMLInputElement>('opt-min-offcut-width'),
   offcuts: $<HTMLSelectElement>('opt-offcuts'),
@@ -109,6 +124,8 @@ const settingControls: Record<string, HTMLInputElement | HTMLSelectElement> = {
   margin: els.margin,
   resolution: els.resolution,
   attempts: els.attempts,
+  tighten: els.tighten,
+  tightenMoves: els.tightenMoves,
   // Renamed when its default went from 2 to 3, so a saved 2 does not stick.
   minOffcutPct: els.minOffcut,
   minOffcutWidth: els.minOffcutWidth,
@@ -549,13 +566,35 @@ async function orchestrateNest(
     const result = await finalizeOnWorker(pool[0], ctx, best)
     if (state.pool !== pool) return
     const attempts = Math.round(Math.max(0, num(els.attempts, 200)))
-    if (attempts <= 0 || ctx.instanceCount < 2) {
+    const improve = attempts > 0 && ctx.instanceCount >= 2
+    const tighten = els.tighten.value === 'auto' || els.tighten.value === 'always' ? els.tighten.value : 'off'
+    if (!improve && tighten === 'off') {
       finishNest(result, performance.now() - t0, ctx.opts.resolution)
       return
     }
     showResult(result, performance.now() - t0, true)
     reportProblems(result, ctx.opts.resolution)
-    await keepImproving(ctx, best, bestSpec, pool, growPool, t0, attempts, seq)
+    const parts = state.parts
+    let search: SearchStats | undefined
+    // Workers left mid-pass by Stop cannot be reused.
+    let busy = false
+    let stopped = false
+    if (improve) {
+      const ended = await keepImproving(ctx, best, bestSpec, pool, growPool, t0, attempts, seq)
+      if (!ended) return // cancelled outright
+      search = ended.stats
+      busy = ended.busy
+      stopped = ended.stopped
+    }
+    // Then tightening, on one worker; Stop during the search ends the whole nest.
+    let tightened: TightenStats | undefined
+    if (tighten !== 'off' && !stopped && state.result && state.parts === parts) {
+      const out = await tightenNest(ctx, state.result, pool[0], pool, t0, tighten)
+      if (out === null) return
+      tightened = out
+    }
+    stopPool(!busy)
+    if (state.result && state.parts === parts) showStats(state.result, performance.now() - t0, search, tightened)
   } catch (err) {
     if (state.pool !== pool) return
     message(`Nesting failed: ${err instanceof Error ? err.message : String(err)}`, 'error')
@@ -574,6 +613,22 @@ async function orchestrateNest(
  * the best result so far, so its size is part of what makes a run reproducible. */
 const IMPROVE_BATCH = 8
 
+/** What the keep-improving search did: layouts tried, how many times one beat
+ * the best so far, and what that added up to against the first result. */
+interface SearchStats {
+  tried: number
+  improved: number
+  seconds: number
+  sheetsSaved: number
+  morePlaced: number
+  smaller: number
+}
+
+/**
+ * Runs the search; returns what it did, whether the user stopped it, and
+ * whether that left workers mid-pass; null if the nest was cancelled
+ * meanwhile. The caller ends the nest.
+ */
 async function keepImproving(
   ctx: NestContext,
   best: PassResult,
@@ -583,7 +638,7 @@ async function keepImproving(
   t0: number,
   attempts: number,
   seq: number
-): Promise<void> {
+): Promise<{ stats: SearchStats; stopped: boolean; busy: boolean } | null> {
   const parts = state.parts
   const started = performance.now()
   growPool(maxWorkers())
@@ -642,18 +697,107 @@ async function keepImproving(
   } finally {
     state.stopImproving = null
   }
-  if (state.pool !== pool) return // cancelled outright, or the parts were replaced
-  stopPool(!busy)
-  if (state.result && state.parts === parts) {
-    showStats(state.result, performance.now() - t0, {
+  if (state.pool !== pool) return null // cancelled outright
+  return {
+    stats: {
       tried,
       improved,
       seconds: (performance.now() - started) / 1000,
       sheetsSaved: before.sheets - best.sheets.length,
       morePlaced: best.placements.length - before.placed,
       smaller: before.area > 0 ? 1 - best.usedArea / before.area : 0,
-    })
+    },
+    stopped,
+    busy,
   }
+}
+
+/** What tightening did, or why it did not run. */
+type TightenStats =
+  | { skipped: 'not a strip' | 'automatic' }
+  | { moves: number; budget: number; seconds: number; before: number; after: number; found: number; stopped: boolean }
+
+/** How long a chunk of tightening should take, so that Stop answers promptly. */
+const PHASE_CHUNK_MS = 150
+
+/**
+ * Tighten the nest on screen (push-apart, strips only) on one worker, in
+ * chunks of moves: the chunk size follows the machine's speed, which does not
+ * change the nest. Every shorter strip is shown as it is found. Stop ends it
+ * after the chunk in flight, keeping the best so far. Returns what it did;
+ * null if the nest was cancelled meanwhile.
+ */
+async function tightenNest(
+  ctx: NestContext,
+  from: NestResult,
+  w: Worker,
+  pool: Worker[],
+  t0: number,
+  mode: 'auto' | 'always'
+): Promise<TightenStats | null> {
+  if (ctx.opts.sheetWidth == null || ctx.opts.sheetHeight != null) return { skipped: 'not a strip' }
+  if (mode === 'auto' && !tightenRecommended(ctx, from)) return { skipped: 'automatic' }
+  const parts = state.parts
+  const budget = Math.max(1, Math.round(num(els.tightenMoves, tightenMoves())))
+  const started = performance.now()
+  const before = from.sheets[0]?.usedH ?? 0
+  let after = before
+  let found = 0
+  let stopped = false
+  state.stopImproving = () => {
+    stopped = true
+  }
+  els.cancelBtn.textContent = 'Stop'
+  const showProgress = (done: number): void => {
+    els.progress.value = budget > 0 ? done / budget : 1
+    const gain = after < before ? `, strip ${(((before - after) / before) * 100).toFixed(1)} % shorter` : ''
+    els.busyText.textContent = `tightening · ${done.toLocaleString('en-US')} / ${budget.toLocaleString('en-US')} moves${gain}`
+  }
+  showProgress(0)
+  let done = 0
+  try {
+    w.postMessage({ kind: 'phase-begin', phase: 'tighten', from, moves: budget } satisfies WorkerRequest)
+    let chunk = 200
+    for (;;) {
+      const t = performance.now()
+      const step = await runPhaseOnWorker(w, chunk)
+      if (state.pool !== pool) return null
+      if (state.parts !== parts) break
+      done = step.done
+      if (step.best) {
+        found++
+        after = step.best.sheets[0]?.usedH ?? after
+        showResult(step.best, performance.now() - t0, false, false)
+      }
+      showProgress(done)
+      if (step.finished || stopped) break
+      // Aim the next chunk at PHASE_CHUNK_MS.
+      const ms = Math.max(1, performance.now() - t)
+      chunk = Math.round(Math.min(100_000, Math.max(50, (chunk * PHASE_CHUNK_MS) / ms)))
+    }
+    w.postMessage({ kind: 'phase-end' } satisfies WorkerRequest)
+  } catch (err) {
+    if (state.pool !== pool) return null
+    // The worker may be dead or mid-chunk: not one to keep.
+    pool.splice(pool.indexOf(w), 1)
+    w.terminate()
+    message(`Tightening failed: ${err instanceof Error ? err.message : String(err)}. The nest shown is the best before it.`, 'warn')
+  } finally {
+    state.stopImproving = null
+  }
+  return { moves: done, budget, seconds: (performance.now() - started) / 1000, before, after, found, stopped }
+}
+
+/** One chunk of the phase begun on worker `w`. */
+function runPhaseOnWorker(w: Worker, work: number): Promise<Extract<WorkerResponse, { type: 'phase-step' }>> {
+  return new Promise((resolve, reject) => {
+    w.onmessage = (ev: MessageEvent<WorkerResponse>) => {
+      if (ev.data.type === 'phase-step') resolve(ev.data)
+      else if (ev.data.type === 'error') reject(new Error(ev.data.message))
+    }
+    w.onerror = (e) => reject(new Error(e.message || 'worker crashed'))
+    w.postMessage({ kind: 'phase-run', work } satisfies WorkerRequest)
+  })
 }
 
 function finalizeOnWorker(w: Worker, ctx: NestContext, best: PassResult): Promise<NestResult> {
@@ -760,13 +904,7 @@ function reportProblems(result: NestResult, askedResolution: number | null): voi
   }
 }
 
-function showStats(
-  r: NestResult,
-  elapsedMs: number,
-  /** What the keep-improving search did: layouts tried, how many times one beat
-   * the best so far, and what that added up to against the first result. */
-  search?: { tried: number; improved: number; seconds: number; sheetsSaved: number; morePlaced: number; smaller: number }
-): void {
+function showStats(r: NestResult, elapsedMs: number, search?: SearchStats, tightened?: TightenStats): void {
   const rows: [string, string][] = []
   const placed = r.placements.length
   const total = state.parts.reduce((s, p) => s + p.count, 0)
@@ -803,6 +941,20 @@ function showStats(
     else if (search.smaller > 0.0005) gains.push(`nest ${(search.smaller * 100).toFixed(1)} % smaller`)
     const times = `${search.improved} better layout${search.improved === 1 ? '' : 's'} found`
     rows.push(['Gain', search.improved === 0 ? 'none: the first nest was the best found' : `${gains.join(', ') || 'larger offcuts'} (${times})`])
+  }
+  if (tightened) {
+    let text: string
+    if ('skipped' in tightened) {
+      text = tightened.skipped === 'not a strip' ? 'only for a fixed width, unlimited length' : 'automatic: not run for these parts'
+    } else {
+      const work = `${tightened.moves.toLocaleString('en-US')} moves in ${tightened.seconds.toFixed(1)} s${tightened.stopped ? ', stopped' : ''}`
+      const shorter = tightened.before > 0 ? 1 - tightened.after / tightened.before : 0
+      text =
+        tightened.found > 0 && shorter > 0
+          ? `strip ${(shorter * 100).toFixed(1)} % shorter, ${fmt(tightened.before)} → ${fmt(tightened.after)} u (${work})`
+          : `no shorter strip found (${work})`
+    }
+    rows.push(['Tightening', text])
   }
   els.stats.innerHTML = ''
   for (const [k, v] of rows) {
@@ -914,6 +1066,8 @@ els.sheetMode.addEventListener('change', () => {
   els.sheetDims.style.display = mode === 'auto' ? 'none' : ''
   els.marginRow.style.display = mode === 'auto' ? 'none' : ''
   ;(els.sheetH.parentElement!.parentElement as HTMLElement).style.visibility = mode === 'wh' ? 'visible' : 'hidden'
+  // Tightening works on a strip only: say so rather than ignore the setting.
+  els.tightenNote.hidden = mode === 'width'
 })
 
 for (const el of Object.values(settingControls)) {
@@ -924,6 +1078,10 @@ els.advanced.addEventListener('toggle', saveSettings)
 els.resetSettings.addEventListener('click', resetSettings)
 
 document.getElementById('app-version')!.textContent = __APP_VERSION__
+// An empty amount of tightening means the crate's default, shown in its place.
+void coreReady.then(() => {
+  els.tightenMoves.placeholder = String(tightenMoves())
+})
 loadSettings()
 els.sheetMode.dispatchEvent(new Event('change'))
 

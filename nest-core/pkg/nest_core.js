@@ -233,14 +233,6 @@ export class NestSession {
         }
     }
     /**
-     * Whether the phase in progress is finished (true if there is none).
-     * @returns {boolean}
-     */
-    phaseFinished() {
-        const ret = wasm.nestsession_phaseFinished(this.__wbg_ptr);
-        return ret !== 0;
-    }
-    /**
      * Best free position for an instance (target < 0: no preferred sheet).
      * Returns [sheet, mask, x, y, partId, theta, mirror, offX, offY, wU, hU],
      * or an empty array if the part fits no sheet. Does not stamp.

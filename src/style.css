@@ -232,6 +232,21 @@ select {
   padding-right: 34px;
 }
 
+/* Room for the longer unit "moves". */
+.unit-wrap input#opt-tighten-moves {
+  padding-right: 52px;
+}
+
+/* A setting that does nothing with the others as they are. */
+.hint.note {
+  margin: -4px 0 10px;
+  color: #fbbf24;
+}
+
+.hint.note[hidden] {
+  display: none;
+}
+
 input:focus,
 select:focus {
   outline: 1px solid var(--accent);

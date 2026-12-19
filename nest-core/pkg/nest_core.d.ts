@@ -64,10 +64,6 @@ export class NestSession {
      */
     phaseBest(): string;
     /**
-     * Whether the phase in progress is finished (true if there is none).
-     */
-    phaseFinished(): boolean;
-    /**
      * Best free position for an instance (target < 0: no preferred sheet).
      * Returns [sheet, mask, x, y, partId, theta, mirror, offX, offY, wU, hU],
      * or an empty array if the part fits no sheet. Does not stamp.
@@ -190,7 +186,6 @@ export interface InitOutput {
     readonly nestsession_nest: (a: number, b: number) => [number, number];
     readonly nestsession_new: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly nestsession_phaseBest: (a: number) => [number, number, number, number];
-    readonly nestsession_phaseFinished: (a: number) => number;
     readonly nestsession_place: (a: number, b: number, c: number, d: number) => [number, number];
     readonly nestsession_planBalanced: (a: number, b: number, c: number) => [number, number, number, number];
     readonly nestsession_planImprove: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];

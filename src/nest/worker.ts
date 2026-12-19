@@ -1,23 +1,42 @@
-import { createNestContext, finalizeNest, initCore, runPassSpec } from './core'
+import { beginTighten, createNestContext, endPhase, finalizeNest, initCore, phaseBest, runPassSpec, runPhase } from './core'
 import type { NestContext, NestOptions, NestPart, NestResult, PassResult, PassSpec } from './core'
 import wasmUrl from '../../nest-core/pkg/nest_core_bg.wasm?url'
+
+/**
+ * A sequential phase: work on one finished nest that runs on one worker after
+ * the search, in chunks, so that progress shows and Stop works between them.
+ * Each kind says how it starts; running, reading the best and ending are the
+ * same for all ('phase-run', 'phase-end').
+ */
+export type PhaseStart = { phase: 'tighten'; from: NestResult; moves: number }
 
 export type WorkerRequest =
   | { kind: 'init'; parts: NestPart[]; opts: NestOptions }
   | { kind: 'pass'; seq: number; spec: PassSpec }
   | { kind: 'finalize'; pass: PassResult }
+  /** Start a phase on this worker; no reply (an error comes with the next run). */
+  | ({ kind: 'phase-begin' } & PhaseStart)
+  /** Up to `work` more units of the phase begun; replies 'phase-step'. */
+  | { kind: 'phase-run'; work: number }
+  /** Drop the phase; no reply. */
+  | { kind: 'phase-end' }
 
 export type WorkerResponse =
   | { type: 'ready' }
   | { type: 'pass-progress'; seq: number; done: number; total: number }
   | { type: 'pass-done'; seq: number; pass: PassResult }
   | { type: 'final'; result: NestResult }
+  /** After a chunk of a phase: work done and the budget, whether it is
+   * finished, and its best nest, finished and ready to show, if that changed
+   * in this chunk (else null). */
+  | { type: 'phase-step'; done: number; total: number; finished: boolean; best: NestResult | null }
   | { type: 'error'; message: string }
 
 const post = (msg: WorkerResponse): void => self.postMessage(msg)
 
-// One worker of the pool. It runs passes, and finalizes the chosen one, in the
-// Rust core (nest-core, compiled to WASM). The context (with its cache of
+// One worker of the pool. It runs passes, finalizes the chosen one, and runs
+// the phases that follow the search (tightening), in the Rust core (nest-core,
+// compiled to WASM). The context (with its cache of
 // rasterized masks) lives until the next 'init' and is shared across passes.
 // Workers are kept between nests: a later 'init' reuses the compiled module.
 let ctx: NestContext | null = null
@@ -42,6 +61,19 @@ async function handle(msg: WorkerRequest): Promise<void> {
     if (!ctx) throw new Error('nest worker has nothing to nest')
     if (msg.kind === 'finalize') {
       post({ type: 'final', result: finalizeNest(ctx, msg.pass) })
+      return
+    }
+    if (msg.kind === 'phase-begin') {
+      if (msg.phase === 'tighten') beginTighten(ctx, msg.from, msg.moves)
+      return
+    }
+    if (msg.kind === 'phase-run') {
+      const step = runPhase(ctx, msg.work)
+      post({ type: 'phase-step', done: step.done, total: step.total, finished: step.finished, best: step.better ? phaseBest(ctx) : null })
+      return
+    }
+    if (msg.kind === 'phase-end') {
+      endPhase(ctx)
       return
     }
     let lastPost = 0

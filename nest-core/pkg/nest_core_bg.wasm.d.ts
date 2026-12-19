@@ -20,7 +20,6 @@ export const nestsession_maskOf: (a: number, b: number, c: number, d: number) =>
 export const nestsession_nest: (a: number, b: number) => [number, number];
 export const nestsession_new: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
 export const nestsession_phaseBest: (a: number) => [number, number, number, number];
-export const nestsession_phaseFinished: (a: number) => number;
 export const nestsession_place: (a: number, b: number, c: number, d: number) => [number, number];
 export const nestsession_planBalanced: (a: number, b: number, c: number) => [number, number, number, number];
 export const nestsession_planImprove: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number, number];

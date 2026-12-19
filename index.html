@@ -97,6 +97,19 @@
           <details id="advanced">
             <summary>Advanced</summary>
             <label class="row">
+              <span>Tighten the nest <em class="hint">after the search, let parts overlap and push them apart to shorten a strip; slow. Automatic: when the parts suit it</em></span>
+              <select id="opt-tighten" autocomplete="off">
+                <option value="off" selected>Off</option>
+                <option value="auto">Automatic</option>
+                <option value="always">Always</option>
+              </select>
+            </label>
+            <label class="row">
+              <span>Tightening work <em class="hint">moves, not seconds, so that a job gives the same nest on any machine; empty = default</em></span>
+              <span class="unit-wrap"><input id="opt-tighten-moves" autocomplete="off" type="number" min="1" step="10000" /><i>moves</i></span>
+            </label>
+            <p id="tighten-note" class="hint note">Tightening works on a strip only (sheet: Fixed width, unlimited length); with this sheet setting it does nothing.</p>
+            <label class="row">
               <span>Smallest offcut worth keeping <em class="hint">share of a sheet (without one: of the nest's bounding box); smaller free pieces count as scrap</em></span>
               <span class="unit-wrap"><input id="opt-min-offcut" autocomplete="off" type="number" min="0" max="100" step="0.5" value="3" /><i>%</i></span>
             </label>

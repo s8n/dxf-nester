@@ -14,6 +14,7 @@ import initCore, {
   initSync as initCoreSync,
   maxBalanceRounds as coreMaxBalanceRounds,
   nest as coreNest,
+  tightenMoves as coreTightenMoves,
 } from '../../nest-core/pkg/nest_core'
 import type { Pt } from '../geom'
 
@@ -78,7 +79,9 @@ export interface NestOptions {
   /**
    * Strips only, off by default: after the search, this many moves of
    * push-apart (nest-core/src/squeeze.rs), a slow mode that lets parts
-   * overlap to shorten the strip further.
+   * overlap to shorten the strip further. The app calls it "Tighten the
+   * nest" and runs it in chunks with beginTighten() instead; nest() with
+   * this set gives the same nest.
    */
   squeeze?: number
 }
@@ -235,6 +238,55 @@ export function maxBalanceRounds(): number {
 /** Run one pass: grid search, exact positioning, scoring. */
 export function runPassSpec(ctx: NestContext, spec: PassSpec, onProgress?: ProgressFn): PassResult {
   return JSON.parse(ctx.session.runPass(JSON.stringify(spec), onProgress)) as PassResult
+}
+
+/**
+ * Whether the app's "automatic" tightening setting tightens this finished
+ * nest. A provisional rule, decided in the crate (squeeze::tighten_recommended).
+ */
+export function tightenRecommended(ctx: NestContext, result: NestResult): boolean {
+  return ctx.session.tightenRecommended(JSON.stringify(result))
+}
+
+/** The default amount of tightening, in moves (squeeze::TIGHTEN_MOVES; provisional). */
+export function tightenMoves(): number {
+  return coreTightenMoves()
+}
+
+/** Where a sequential phase has got to, after a chunk of it. */
+export interface PhaseProgress {
+  /** Work done and the budget, in the phase's unit (moves, for tightening). */
+  done: number
+  total: number
+  finished: boolean
+  /** The phase's best nest changed in this chunk: read it with phaseBest(). */
+  better: boolean
+}
+
+/**
+ * Start tightening a finished nest (push-apart: strips only; anything else is
+ * finished at once and left as it is) with `moves` moves in all. The phase
+ * lives in this context: run every chunk on the same one. The nest does not
+ * depend on how it is chunked, nor on which context of the same parts and
+ * options runs it.
+ */
+export function beginTighten(ctx: NestContext, result: NestResult, moves: number): void {
+  ctx.session.beginTighten(JSON.stringify(result), moves)
+}
+
+/** Up to `work` more units of the phase in progress. */
+export function runPhase(ctx: NestContext, work: number): PhaseProgress {
+  return JSON.parse(ctx.session.runPhase(work)) as PhaseProgress
+}
+
+/** The phase's best nest so far: the nest it started from until it finds a better one. */
+export function phaseBest(ctx: NestContext): NestResult {
+  return JSON.parse(ctx.session.phaseBest()) as NestResult
+}
+
+/** Drop the phase in progress, if any. */
+export function endPhase(ctx: NestContext): void {
+  ctx.session.endPhase()
 }
 
 /** A pass on the pixel grid alone: every part where the grid search puts it. */
