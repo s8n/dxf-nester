@@ -137,6 +137,9 @@ however the budget is cut up, and the same on any machine. Every shorter strip i
 shown as it is found; Stop keeps the shortest so far. On fixed sheets and in Auto
 mode it does nothing, and the settings say so.
 
+On fixed sheets the same machinery was tried for enlarging the offcut and not
+adopted: see "Push-apart on fixed sheets" under "After the search" below.
+
 The rule for *automatic* (`tighten_recommended()`) and the default budget
 (`tighten_moves()`) are the measured ones of the next section.
 
@@ -405,6 +408,140 @@ Each entry says what was measured and, where the code survives, where to find it
   plates three), not by free area; on `case-x3`, `fancase` and `risha` any two sheets
   hold more than one sheet's worth; where parts could move (Fisher, 21 of 23) the
   leftover got worse. Branch `idea/empty-last-sheet`, `280758b`.
+
+#### Push-apart on fixed sheets: cutting a sheet back to enlarge the offcut
+
+Branch `idea/push-apart-sheets`, `nest-core/src/squeeze/sheet.rs`, reached through
+the same option as on strips (`squeeze`, a budget in moves; on fixed sheets it now
+calls `squeeze_sheets`). Off by default; with it unset the benchmark is unchanged
+on all 39 jobs and the golden record passes, and with it set the 16 strips come
+out as on `main`.
+
+- **What it does.** Each sheet in turn (last first) is treated as a strip of its
+  own: its parts go on the push-apart grid, the region they may use is the whole
+  sheet across and a length that is cut back step by step from what they use now,
+  and overlap is resolved with the strip version's moves, weights and schedule
+  (`separate`, `swap_large`, `Search` reused as they are). The length runs along
+  the sheet's height, or, with every mask transposed (its runs by row and by
+  column swapped), along its width; both sides are tried, the budget shared
+  equally. Every layout without overlap is put back on exact positions, slid
+  together and ranked against the best so far with `better_pass`; the other
+  sheets are not touched. Only the sheet that changed is measured again. Runs
+  after `finalize`, so after the tidy step. A control mode keeps the length the
+  parts use and only moves them about (two large parts swapped, then pushed
+  apart, over and over).
+- **Two things the first version got wrong.** (1) Ranking with `better_pass`'s
+  last tie-breaks (the boxes' area) let a run of layouts each slightly worse in
+  leftover, too little to count, but in a smaller box, be taken one after another:
+  mendel90 ended below where it started. The tie-breaks are now left out, and a
+  result that does not rank above the nest handed in is not returned. (2) A part
+  taller than the cut-back length in its current orientation, overlapping nothing,
+  counted as resolved; the length never went down (the strip version can do the
+  same, rarely). Such a part now turns to an orientation that fits.
+
+Measured natively (`nest-core/examples/squeeze_sheets.rs`, jobs dumped by
+`bench/dump.ts`), 12 jobs at a time on 16 cores with nothing else running. Per
+job: A = 200 layouts; B = A, then push-apart for T seconds (split equally over
+the sheet sides, a side that ends early leaving its time to the rest); C = the
+control for as long; D = the ordinary search for A's and B's time together (N
+layouts, corrected from the time it took; 0.85 to 1.15 of the target on all but a
+few). Two figures per nest: "consumed" (the benchmark's: sheets minus leftover
+worth keeping, by area; lower is better) and the engine's ranking (`better_pass`,
+the leftover score of share^1.5, at spacing 0 shared cut line first). Jobs where
+anything moved, at 60 s, consumed / leftover score, then the ranking of B against
+A, C against A and B against D:
+
+| job | A (200) | B push-apart | C control | D ordinary | B:A C:A B:D |
+|---|---|---|---|---|---|
+| case-skewed (spacing 0) | 0.824 / 0.675 | 0.803 / 0.842 | 0.824 / 0.675 | 0.824 / 0.675 | + = + |
+| itopie-plates | 1.262 / 0.567 | 1.251 / 0.570 | 1.231 / 0.576 | 1.274 / 0.567 | + + + |
+| jpl-rover-body | 2.439 / 0.352 | 2.481 / 0.363 | 2.439 / 0.352 | 2.439 / 0.352 | + = + |
+| lasersaur-parts-skewed | 0.468 / 0.388 | 0.453 / 0.404 | 0.456 / 0.401 | 0.480 / 0.375 | + + + |
+| lasersaur-parts | 0.468 / 0.388 | 0.445 / 0.413 | 0.456 / 0.401 | 0.456 / 0.401 | + + + |
+| lifetrac-plates | 2.878 / 0.696 | 2.909 / 0.708 | 2.787 / 0.755 | 2.862 / 0.775 | + + − |
+| mearm-v2 | 1.789 / 0.097 | 1.754 / 0.122 | 1.766 / 0.113 | 1.772 / 0.109 | + + + |
+| mendel90-frame (and -skewed) | 0.773 / 0.088 | 0.773 / 0.088 | 0.773 / 0.088 | 0.748 / 0.091 | = = − |
+| openrov-2.7 | 1.000 / 0.000 | 1.000 / 0.000 | 1.000 / 0.000 | 0.961 / 0.008 | = = − |
+| reprappro-mendel | 0.736 / 0.135 | 0.702 / 0.163 | 0.736 / 0.135 | 0.736 / 0.135 | + = + |
+| skylark-floor | 1.847 / 0.904 | 1.847 / 0.904 | 1.839 / 0.907 | 1.807 / 0.922 | = + − |
+| skylark-kit | 6.418 / 1.448 | 6.418 / 1.448 | 6.350 / 1.469 | 6.359 / 1.491 | = + − |
+| skylark-roof | 3.021 / 1.134 | 3.005 / 1.142 | 2.996 / 1.139 | 2.978 / 1.234 | + + − |
+| voron0-panels | 1.603 / 0.912 | 1.605 / 0.932 | 1.605 / 0.932 | 1.608 / 0.932 | + + = |
+| voron0-panels-skewed | 1.608 / 0.958 | 1.608 / 0.958 | 1.608 / 0.958 | 1.604 / 0.963 | = = − |
+
+Counts over the 23 jobs (better / worse / unchanged):
+
+| | 10 s | 60 s |
+|---|---|---|
+| B against A, ranking | 9 / 0 / 14 | 10 / 0 / 13 |
+| B against A, consumed | 5 / 4 / 14 | 7 / 3 / 13 |
+| control C against A, ranking | 7 / 0 / 16 | 9 / 0 / 14 |
+| B against C, ranking | 7 / 3 / 13 | 7 / 4 / 12 |
+| B against D (equal time), ranking | 7 / 10 / 6 | 7 / 8 / 8 |
+| B against D, consumed | 7 / 11 / 5 | 10 / 9 / 4 |
+
+- **The control explains most of it.** Moving the parts about without cutting
+  anything back ranks above A on 9 jobs at 60 s against B's 10; on itopie,
+  lifetrac and the Skylark jobs the control does better than cutting back. The
+  ordinary search given the same time wins at least as often as push-apart. What
+  is left for the cutting back: single dense sheets and half-empty last sheets
+  (both Lasersaur jobs, mearm, reprappro-mendel, jpl-rover's last sheet,
+  case-skewed), where B beats both C and D.
+- **Which sheet, which side.** Of the 15 sheet sides that gained at 60 s, 9 were
+  on the last sheet (5 cut along the height, 4 along the width), 6 on the other
+  sheets (equally split). Of 56 sheets, 9 hold a single part, and on 9 of the 23
+  jobs the last sheet is one of them, so "last sheet only" does nothing on those:
+  at 10 s it ranks above A on 6 jobs (control 3), against D 6 better / 4 worse.
+  The parts of 6 of the 56 sheets reach both far edges.
+- **How often it cannot cut a sheet back.** Of the 94 sheet sides with two or
+  more parts, at 60 s: 35 never resolved a single step shorter than the start, 44
+  resolved shorter lengths that did not rank higher, 15 gained. Putting a sheet's
+  parts on the search grid without overlap (the nest as it is, before any
+  cutting back) cost a median of about 70 moves and a median of 0 % more length,
+  but on full sheets with many kinds of parts it is the obstacle: skylark-kit's
+  full sheets needed 1 to 4 % more length than they use (so more than the sheet
+  has, and no cut-back is possible) after 44 000 to 93 000 moves, openrov 0.9 %
+  after 31 000, skylark-wall 1 % after 14 000; one half-empty voron0-skewed sheet
+  needed 31 % more but had the room. At 10 s, 7 sides (5 on skylark-kit, one each
+  on lifetrac and voron0-skewed) ran out of time before the start was on the grid
+  at all. This matches what the strip measurements found on real jobs: the grid's
+  conservative masks cost a crowded sheet more than it has to spare.
+- **Spacing 0.** case and case-x3: nothing moves (no layout ranks higher; their
+  shared cut line is already long). case-skewed: shared cut line 1720 → 2028 and
+  leftover score 0.675 → 0.842 at 60 s; at 10 s the ranking improved the same way
+  but consumed got worse (0.824 → 0.883), the disagreement the lessons warn about.
+- **The drawings** show it doing what it was meant to: Lasersaur's parts packed
+  into the left two thirds of the sheet with one full-height offcut where there
+  was a full-width one; jpl-rover's last sheet with its three plates stood up as
+  columns and one large offcut where there were two (higher score, more consumed
+  stock); reprappro-mendel's brackets moved from the right edge to the left so
+  that the top strip runs the full width.
+- **Cost.** A move costs 5 to 220 µs natively, as on strips, but ranking a
+  resolved layout (sliding together, leftover, and at spacing 0 the shared cut
+  line) costs up to several hundred ms on large or spacing-0 sheets, and a sheet
+  with room resolves many steps in a row. A budget in moves is therefore a poor
+  measure of time here: a budget calibrated from a 1 s sample ran from 0.6 to 8
+  times its target (case-skewed: 82 s for "10 s"). The measurements above are by
+  time; the option still counts moves (each round counts at least one), so a
+  wiring into the app would need its own time check.
+- **Validity.** `check.rs` now also checks that every part is on a sheet the
+  nest has and that each sheet's count of parts is right; with that, every new
+  best of B and C and every final nest was checked (area on a grid of 4000 across
+  the sheet, edges, spacing, margin, orientations): no faults. A unit test runs it
+  at spacing 0 and 2 and checks that the result is valid, never ranks lower, and
+  is deterministic.
+- **Saving a sheet** (the parts of the emptiest sheet put on the others,
+  overlapping, then separated) was not tried: cutting back did not clear the bar
+  that would have justified it, and the earlier experiment with emptying the
+  least-filled sheet already found that the sheet count is set by a few large
+  parts.
+
+Not adopted: the gain over the ordinary search given the same time is no better
+than even, and most of it is the search landing somewhere else. If push-apart
+goes into the app for strips anyway, the narrow case where it helps (a single
+dense sheet, or a last sheet with several parts and room) could ride along
+behind the same switch at little extra code; it should then be measured by time,
+not moves.
 
 ### Speed
 
