@@ -7,7 +7,7 @@
 //   npx vite-node bench/run.ts -- --improve 100         with 100 extra "keep improving" passes per job
 //   npx vite-node bench/run.ts -- --out file.json       also write the figures to a file
 //   npx vite-node bench/run.ts -- --parallel 8          nest up to 8 jobs at a time, each in its own process
-//   npx vite-node bench/run.ts -- --squeeze 100000      then push-apart for 100000 moves (strip jobs; see nest-core/src/squeeze.rs)
+//   npx vite-node bench/run.ts -- --squeeze 100000      then push-apart for 100000 moves (strip jobs and jobs without a sheet; see nest-core/src/squeeze.rs)
 //
 // Every job is nested with nest(): the same passes the app runs, one after the
 // other, on the Rust core as built into nest-core/pkg (run `npm run
@@ -17,7 +17,8 @@
 // vary more: use it to compare stock, and a plain run to compare times.
 //
 // The figure compared is "stock consumed" (see measure() in lib.ts): sheets
-// minus the leftover worth keeping, or strip length.
+// minus the leftover worth keeping, or strip length, or (a job without a sheet)
+// the area of the nest's bounding box.
 // Lower is better. Strip jobs with a published result also show their density
 // (percent of the used strip covered) next to the best published one.
 
@@ -126,9 +127,9 @@ function printJob(job: Job, { row, m }: Outcome): void {
   const vsBase = !base ? '' : !comparable ? `placed ${row.placed - base.placed > 0 ? '+' : ''}${row.placed - base.placed}` : Math.abs(ratio! - 1) < 1e-9 ? '=' : signed(ratio! - 1)
   // Density, as the literature reports it, next to the best published one.
   // (Strip jobs without one, the real jobs on a strip, show their density alone.)
-  const vsBest = m.length != null ? `${(m.utilization * 100).toFixed(1)} / ${job.reference ? job.reference.best.toFixed(1) : '–'}` : ''
+  const vsBest = m.mode !== 'sheets' ? `${(m.utilization * 100).toFixed(1)} / ${job.reference ? job.reference.best.toFixed(1) : '–'}` : ''
   console.log(
-    `${pad(job.id, 26)}${lead(`${m.placed}/${m.pieces}`, 10)}${lead(m.length != null ? '-' : String(m.sheets), 8)}${lead(fig(m.consumed), 11)}${lead(vsBase, 9)}${lead(fig(m.ideal), 10)}${lead(vsBest, 15)}${lead(seconds.toFixed(2) + 's', 8)}`
+    `${pad(job.id, 26)}${lead(`${m.placed}/${m.pieces}`, 10)}${lead(m.mode !== 'sheets' ? '-' : String(m.sheets), 8)}${lead(fig(m.consumed), 11)}${lead(vsBase, 9)}${lead(fig(m.ideal), 10)}${lead(vsBest, 15)}${lead(seconds.toFixed(2) + 's', 8)}`
   )
 }
 

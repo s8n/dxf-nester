@@ -51,6 +51,8 @@ export interface Job {
   skew?: number
   /** Sheet: width, and height for fixed-size sheets (omit for an endless strip). */
   sheet?: { width: number; height?: number; margin?: number }
+  /** No sheet at all (the app's Auto mode): the nest's bounding box is what counts. */
+  auto?: boolean
   gap?: number
   rotationStep?: number
   note?: string
@@ -119,7 +121,7 @@ export function loadJob(job: Job): LoadedJob {
     }
   }
   if (job.skew != null) parts = parts.map((p) => skewed(p, job.skew!))
-  if (!sheet) throw new Error(`job ${job.id}: no sheet given`)
+  if (!sheet && !job.auto) throw new Error(`job ${job.id}: no sheet given`)
   return {
     job,
     parts,
@@ -127,10 +129,10 @@ export function loadJob(job: Job): LoadedJob {
     warnings,
     opts: {
       gap: job.gap ?? 0,
-      margin: sheet.margin ?? 0,
+      margin: job.auto ? 0 : (sheet!.margin ?? 0),
       resolution: null,
-      sheetWidth: sheet.width,
-      sheetHeight: sheet.height ?? null,
+      sheetWidth: job.auto ? null : sheet!.width,
+      sheetHeight: job.auto ? null : (sheet!.height ?? null),
       rotationStep,
       mirror: false,
       // An instance's allowed angles are part of the problem; do not add to them.
@@ -203,7 +205,11 @@ export interface Measured {
   pieces: number
   placed: number
   sheets: number
-  /** Used length of a strip; null for fixed sheets. */
+  /** Fixed-size sheets, a strip of fixed width, or no sheet at all (Auto). */
+  mode: 'sheets' | 'strip' | 'auto'
+  /** The nest's bounding box, for a job without a sheet; else null. */
+  box: [number, number] | null
+  /** Used length of a strip; null otherwise. */
   length: number | null
   /**
    * Stock consumed, as an absolute figure that does not jump when a job spills
@@ -211,10 +217,10 @@ export interface Measured {
    * keeping at the default rules: free rectangles of at least 3 % of a sheet,
    * narrow ones counted in part or not at all, the drop from a frame's window
    * included. So 8.15 means eight sheets and a
-   * bit. A strip: its used length.
+   * bit. A strip: its used length. No sheet: the area of the nest's bounding box.
    */
   consumed: number
-  /** The same unit with no waste at all: part area in sheets, or part area over strip width. */
+  /** The same unit with no waste at all: part area in sheets, part area over strip width, or part area. */
   ideal: number
   /** Share of the consumed stock covered by parts (a strip counts up to its used length). */
   utilization: number
@@ -223,22 +229,26 @@ export interface Measured {
 export function measure(loaded: LoadedJob, res: NestResult): Measured {
   const areaOf = new Map(loaded.parts.map((p) => [p.id, p.area]))
   const placedArea = res.placements.reduce((s, pl) => s + areaOf.get(pl.partId)!, 0)
-  const strip = res.sheetH == null
+  const auto = loaded.opts.sheetWidth == null
+  const strip = !auto && res.sheetH == null
   const length = strip ? Math.max(0, ...res.sheets.map((s) => s.usedH)) : null
+  const box: [number, number] | null = auto ? [res.sheets[0]?.usedW ?? 0, res.sheets[0]?.usedH ?? 0] : null
   // Fixed sheets: the sheets used, minus the leftover worth keeping, as the
   // nester measures it (the jobs leave the leftover rules at their defaults).
   const sheetArea = res.sheetW * (res.sheetH ?? 1)
-  const kept = strip ? 0 : res.leftover.worth / sheetArea
+  const kept = strip || auto ? 0 : res.leftover.worth / sheetArea
   return {
     pieces: loaded.parts.reduce((s, p) => s + p.count, 0),
     placed: res.placements.length,
     sheets: res.sheets.length,
+    mode: auto ? 'auto' : strip ? 'strip' : 'sheets',
+    box,
     length,
-    consumed: strip ? length! : res.sheets.length - kept,
-    ideal: strip ? placedArea / res.sheetW : placedArea / (res.sheetW * res.sheetH!),
+    consumed: box ? box[0] * box[1] : strip ? length! : res.sheets.length - kept,
+    ideal: box ? placedArea : strip ? placedArea / res.sheetW : placedArea / (res.sheetW * res.sheetH!),
     // For a strip the nester's own figure is against its bounding box; the
     // benchmark convention is parts over (strip width x used length).
-    utilization: strip ? placedArea / (res.sheetW * length!) : res.utilization,
+    utilization: box ? placedArea / Math.max(box[0] * box[1], 1e-9) : strip ? placedArea / (res.sheetW * length!) : res.utilization,
   }
 }
 

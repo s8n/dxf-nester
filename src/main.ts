@@ -714,16 +714,28 @@ async function keepImproving(
 
 /** What tightening did, or why it did not run. */
 type TightenStats =
-  | { skipped: 'not a strip' | 'automatic' }
-  | { moves: number; budget: number; seconds: number; before: number; after: number; found: number; stopped: boolean }
+  | { skipped: 'fixed sheets' | 'automatic' }
+  | {
+      moves: number
+      budget: number
+      seconds: number
+      /** A strip (its length is what shrinks) or no sheet (the bounding box's area is). */
+      strip: boolean
+      /** The nest's width and length before and after. */
+      before: [number, number]
+      after: [number, number]
+      found: number
+      stopped: boolean
+    }
 
 /** How long a chunk of tightening should take, so that Stop answers promptly. */
 const PHASE_CHUNK_MS = 150
 
 /**
- * Tighten the nest on screen (push-apart, strips only) on one worker, in
+ * Tighten the nest on screen (push-apart: a strip gets shorter, a nest
+ * without a sheet a smaller bounding box) on one worker, in
  * chunks of moves: the chunk size follows the machine's speed, which does not
- * change the nest. Every shorter strip is shown as it is found. Stop ends it
+ * change the nest. Every smaller nest is shown as it is found. Stop ends it
  * after the chunk in flight, keeping the best so far. Returns what it did;
  * null if the nest was cancelled meanwhile.
  */
@@ -735,12 +747,14 @@ async function tightenNest(
   t0: number,
   mode: 'auto' | 'always'
 ): Promise<TightenStats | null> {
-  if (ctx.opts.sheetWidth == null || ctx.opts.sheetHeight != null) return { skipped: 'not a strip' }
+  if (ctx.opts.sheetHeight != null) return { skipped: 'fixed sheets' }
   if (mode === 'auto' && !tightenRecommended(ctx, from)) return { skipped: 'automatic' }
   const parts = state.parts
   const budget = Math.max(1, Math.round(num(els.tightenMoves, tightenMoves(ctx, from))))
   const started = performance.now()
-  const before = from.sheets[0]?.usedH ?? 0
+  const strip = ctx.opts.sheetWidth != null
+  const dims = (r: NestResult): [number, number] => [r.sheets[0]?.usedW ?? 0, r.sheets[0]?.usedH ?? 0]
+  const before = dims(from)
   let after = before
   let found = 0
   let stopped = false
@@ -750,8 +764,9 @@ async function tightenNest(
   els.cancelBtn.textContent = 'Stop'
   const showProgress = (done: number): void => {
     els.progress.value = budget > 0 ? done / budget : 1
-    const gain = after < before ? `, strip ${(((before - after) / before) * 100).toFixed(1)} % shorter` : ''
-    els.busyText.textContent = `tightening · ${done.toLocaleString('en-US')} / ${budget.toLocaleString('en-US')} moves${gain}`
+    const gain = tightenGain(strip, before, after)
+    const gainText = gain > 0 ? `, ${strip ? 'strip' : 'nest'} ${(gain * 100).toFixed(1)} % ${strip ? 'shorter' : 'smaller'}` : ''
+    els.busyText.textContent = `tightening · ${done.toLocaleString('en-US')} / ${budget.toLocaleString('en-US')} moves${gainText}`
   }
   showProgress(0)
   let done = 0
@@ -766,7 +781,7 @@ async function tightenNest(
       done = step.done
       if (step.best) {
         found++
-        after = step.best.sheets[0]?.usedH ?? after
+        after = dims(step.best)
         showResult(step.best, performance.now() - t0, false, false)
       }
       showProgress(done)
@@ -785,7 +800,13 @@ async function tightenNest(
   } finally {
     state.stopImproving = null
   }
-  return { moves: done, budget, seconds: (performance.now() - started) / 1000, before, after, found, stopped }
+  return { moves: done, budget, seconds: (performance.now() - started) / 1000, strip, before, after, found, stopped }
+}
+
+/** How much smaller tightening made a nest: a strip by length, a nest without a sheet by bounding area. */
+function tightenGain(strip: boolean, before: [number, number], after: [number, number]): number {
+  const size = (d: [number, number]): number => (strip ? d[1] : d[0] * d[1])
+  return size(before) > 0 ? 1 - size(after) / size(before) : 0
 }
 
 /** One chunk of the phase begun on worker `w`. */
@@ -945,14 +966,16 @@ function showStats(r: NestResult, elapsedMs: number, search?: SearchStats, tight
   if (tightened) {
     let text: string
     if ('skipped' in tightened) {
-      text = tightened.skipped === 'not a strip' ? 'only for a fixed width, unlimited length' : 'automatic: not run for these parts'
+      text = tightened.skipped === 'fixed sheets' ? 'not for fixed-size sheets' : 'automatic: not run for these parts'
     } else {
       const work = `${tightened.moves.toLocaleString('en-US')} moves in ${tightened.seconds.toFixed(1)} s${tightened.stopped ? ', stopped' : ''}`
-      const shorter = tightened.before > 0 ? 1 - tightened.after / tightened.before : 0
+      const { strip, before, after } = tightened
+      const gain = tightenGain(strip, before, after)
+      const change = strip ? `${fmt(before[1])} → ${fmt(after[1])} u` : `${fmt(before[0])} × ${fmt(before[1])} → ${fmt(after[0])} × ${fmt(after[1])} u`
       text =
-        tightened.found > 0 && shorter > 0
-          ? `strip ${(shorter * 100).toFixed(1)} % shorter, ${fmt(tightened.before)} → ${fmt(tightened.after)} u (${work})`
-          : `no shorter strip found (${work})`
+        tightened.found > 0 && gain > 0
+          ? `${strip ? 'strip' : 'nest'} ${(gain * 100).toFixed(1)} % ${strip ? 'shorter' : 'smaller'}, ${change} (${work})`
+          : `no ${strip ? 'shorter strip' : 'smaller nest'} found (${work})`
     }
     rows.push(['Tightening', text])
   }
@@ -1066,8 +1089,8 @@ els.sheetMode.addEventListener('change', () => {
   els.sheetDims.style.display = mode === 'auto' ? 'none' : ''
   els.marginRow.style.display = mode === 'auto' ? 'none' : ''
   ;(els.sheetH.parentElement!.parentElement as HTMLElement).style.visibility = mode === 'wh' ? 'visible' : 'hidden'
-  // Tightening works on a strip only: say so rather than ignore the setting.
-  els.tightenNote.hidden = mode === 'width'
+  // Tightening does nothing on fixed-size sheets: say so rather than ignore the setting.
+  els.tightenNote.hidden = mode !== 'wh'
 })
 
 for (const el of Object.values(settingControls)) {

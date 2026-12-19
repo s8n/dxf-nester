@@ -14,6 +14,10 @@
 //! turned back into exact positions and slid together on the real outlines;
 //! the shortest is returned, or the nest it started from if none is shorter.
 //!
+//! Without a sheet (the app's Auto mode) the strip is the nest's own bounding
+//! box: its width is kept and its length shortened, so that every shorter
+//! layout has a smaller box, which is what such a nest is judged by.
+//!
 //! Overlap between two parts is the number of grid cells their masks share
 //! (one mask dilated by the spacing), read from a table per pair of part
 //! orientations and relative offset that is filled in as the search asks for
@@ -84,10 +88,12 @@ pub struct SqueezeReport {
     pub lengths_tried: usize,
     pub lengths_resolved: usize,
     pub local_minima: u64,
-    /// Exact strip length of the nest handed in, and of the best found.
+    /// What is made smaller (squeeze_measure(): a strip's exact length, or
+    /// without a sheet the bounding box's area), for the nest handed in and
+    /// for the best found.
     pub start_length: f64,
     pub best_length: f64,
-    /// (moves, exact length) each time a shorter layout was found.
+    /// (moves, that measure) each time a smaller layout was found.
     pub history: Vec<(u64, f64)>,
     /// Per length given up on: (length in cells, least overlap reached there
     /// as a share of all part cells, pairs still overlapping then).
@@ -571,7 +577,7 @@ fn result_of(ctx: &NestContext, input: &NestResult, placements: Vec<Placement>, 
             placed_area += p.area;
         }
     }
-    let stock = ctx.sheet_w * sheets[0].used_h;
+    let stock = stock_of(ctx, sheets[0].used_w, sheets[0].used_h);
     let (leftover, shared_cut) = measure_layout(ctx, &placements, &sheets);
     NestResult {
         placements,
@@ -615,10 +621,27 @@ const TIGHTEN_DENSITY: f64 = 0.83;
 /// ... and below this many different parts.
 const TIGHTEN_KINDS: usize = 30;
 
-/// Whether push-apart can work on a nest at all: a strip (a width and no
-/// height), one sheet, every part placed, at least two of them.
+/// Whether push-apart can work on a nest at all: no sheet height (a strip
+/// of fixed width, or no sheet given at all), one sheet, every part placed,
+/// at least two of them.
 pub fn can_squeeze(ctx: &NestContext, result: &NestResult) -> bool {
-    ctx.sheet_h.is_none() && ctx.opts.sheet_width.is_some() && result.placements.len() >= 2 && result.sheets.len() == 1 && result.failures.is_empty()
+    ctx.sheet_h.is_none() && result.placements.len() >= 2 && result.sheets.len() == 1 && result.failures.is_empty()
+}
+
+/// What push-apart makes smaller: a strip's length, or, where no sheet is
+/// given, the area of the nest's bounding box.
+pub fn squeeze_measure(ctx: &NestContext, result: &NestResult) -> f64 {
+    result.sheets.first().map_or(0.0, |s| measure_of(ctx, s.used_w, s.used_h))
+}
+
+fn measure_of(ctx: &NestContext, used_w: f64, used_h: f64) -> f64 {
+    if ctx.opts.sheet_width.is_some() { used_h } else { used_w * used_h }
+}
+
+/// The stock a one-sheet nest takes: the strip's width, or without a sheet
+/// the nest's own, times its length.
+fn stock_of(ctx: &NestContext, used_w: f64, used_h: f64) -> f64 {
+    (if ctx.opts.sheet_width.is_some() { ctx.sheet_w } else { used_w }) * used_h
 }
 
 /// Whether the app's "automatic" setting runs push-apart on a finished nest:
@@ -638,13 +661,14 @@ pub fn tighten_recommended(ctx: &NestContext, result: &NestResult) -> bool {
             area += part.area;
         }
     }
-    let strip = ctx.sheet_w * result.sheets[0].used_h;
+    let strip = stock_of(ctx, result.sheets[0].used_w, result.sheets[0].used_h);
     strip > 0.0 && area / strip < TIGHTEN_DENSITY && ctx.parts.len() < TIGHTEN_KINDS
 }
 
-/// Push-apart with the default settings and `budget` moves. Strips only (a
-/// width and no height); anything else, or a nest that left parts out, comes
-/// back unchanged, as does a nest the search does not shorten.
+/// Push-apart with the default settings and `budget` moves. For a strip (a
+/// width and no height) and for a nest without a sheet; a nest on fixed
+/// sheets, or one that left parts out, comes back unchanged, as does a nest
+/// the search does not make smaller.
 pub fn squeeze(ctx: &NestContext, result: &NestResult, budget: u64) -> NestResult {
     let mut run = Squeeze::new(ctx, result, budget, SqueezeConfig::default());
     run.run(ctx, budget);
@@ -692,7 +716,7 @@ pub struct Squeeze {
     /// in until something shorter is found).
     input: NestResult,
     best: NestResult,
-    /// The search proper; None when there is nothing to do (not a strip, no
+    /// The search proper; None when there is nothing to do (fixed sheets, no
     /// budget, parts left out), and then the run is finished from the start.
     work: Option<Box<Run>>,
 }
@@ -739,9 +763,9 @@ impl Squeeze {
     /// Start from a finished nest, with `budget` moves to spend in all.
     pub fn new(ctx: &NestContext, result: &NestResult, budget: u64, cfg: SqueezeConfig) -> Squeeze {
         let mut report = SqueezeReport::default();
-        let start_len = result.sheets.first().map_or(0.0, |s| s.used_h);
-        report.start_length = start_len;
-        report.best_length = start_len;
+        let start = squeeze_measure(ctx, result);
+        report.start_length = start;
+        report.best_length = start;
         let work = Run::new(ctx, result, budget, &cfg, &mut report).map(Box::new);
         Squeeze { cfg, budget, report, input: result.clone(), best: result.clone(), work }
     }
@@ -782,17 +806,21 @@ impl Squeeze {
 
 impl Run {
     fn new(ctx: &NestContext, result: &NestResult, budget: u64, cfg: &SqueezeConfig, report: &mut SqueezeReport) -> Option<Run> {
-        let start_len = report.start_length;
         if budget == 0 || !can_squeeze(ctx, result) {
             return None;
         }
+        // The strip searched: the sheet's inner width and the nest's length.
+        // Without a sheet it is the nest's own bounding box, its width kept
+        // and its length shortened, so that a shorter strip is a smaller box.
+        let start_len = result.sheets[0].used_h;
+        let inner_w_u = if ctx.opts.sheet_width.is_some() { ctx.inner_w_u } else { (result.sheets[0].used_w - ctx.margin).max(1e-9) };
         // As many cells as a square of `cells` x `cells` over the strip's area,
         // so that a short strip is not short of cells along its length.
-        let scale = cfg.cells / (ctx.inner_w_u * (start_len - ctx.margin).max(1e-9)).sqrt();
+        let scale = cfg.cells / (inner_w_u * (start_len - ctx.margin).max(1e-9)).sqrt();
         let res = 1.0 / scale;
         report.resolution = res;
         let g = (ctx.opts.gap.max(0.0) * scale - 1e-9).ceil().max(0.0) as usize;
-        let inner_w_px = ctx.inner_w_u * scale;
+        let inner_w_px = inner_w_u * scale;
 
         // Every orientation of every part, as a shape on the search grid.
         let mut shapes: Vec<Shape> = Vec::new();
@@ -876,7 +904,7 @@ impl Run {
             moves_at_length: 0,
             best_coarse: f64::INFINITY,
             incumbent,
-            best_len: start_len,
+            best_len: squeeze_measure(ctx, result),
             rng: Rng::new(0),
             stage: Stage::Start,
             fails: 0,
@@ -1004,7 +1032,7 @@ impl Run {
             self.incumbent = Snapshot::of(&self.st);
         }
         let (placements, extents) = exact_layout(ctx, shapes, &self.st, &self.ids, self.res);
-        let exact_len = extents.first().map_or(f64::INFINITY, |e| e.1 + ctx.margin);
+        let exact_len = extents.first().map_or(f64::INFINITY, |e| measure_of(ctx, e.0 + ctx.margin, e.1 + ctx.margin));
         report.resolved.push((report.moves, used, exact_len));
         if exact_len < self.best_len - 1e-9 {
             self.best_len = exact_len;

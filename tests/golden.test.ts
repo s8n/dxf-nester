@@ -72,4 +72,12 @@ describe('recorded nests', () => {
   it('fan case fixture with no sheet at all', () => {
     expect(record(nest(partsOf(fancaseDxf, 1), { ...base, gap: 3 }, 8))).toMatchSnapshot()
   })
+
+  it('case fixture with no sheet at all, tightened', () => {
+    const plain = nest(partsOf(caseDxf, 2), { ...base, gap: 1 }, 8)
+    const tight = nest(partsOf(caseDxf, 2), { ...base, gap: 1, squeeze: 3000 }, 8)
+    // Else the record would be of a nest tightening left alone.
+    expect(tight.sheets[0].usedW * tight.sheets[0].usedH).toBeLessThan(plain.sheets[0].usedW * plain.sheets[0].usedH - 1e-6)
+    expect(record(tight)).toMatchSnapshot()
+  })
 })

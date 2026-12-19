@@ -75,13 +75,15 @@ A pass depends only on the parts, the options and its spec, so each thread can b
 its own `NestContext` from the same input and run any of the specs; results are folded
 with `better_pass` in spec order. That is how the app's worker pool uses it.
 
-## Tightening a strip
+## Tightening a nest
 
 `NestOptions::squeeze: Some(moves)` has `nest()` finish with push-apart
 (`squeeze.rs`), which the app calls "Tighten the nest": it lets parts overlap in a
 strip that is too short and moves them apart, and keeps every shorter strip it
-resolves. It works on strips only (a width and no height); any other nest comes back
-as it is. The budget is a number of moves, so the result is deterministic like the
+resolves. It works on a strip (a width and no height) and on a nest with no sheet
+at all, where the nest's bounding box is the strip: its width is kept, its length
+shortened, and the smaller box is what counts (`squeeze_measure()` gives the figure
+it reduces in either case). A nest on fixed-size sheets comes back as it is. The budget is a number of moves, so the result is deterministic like the
 rest.
 
 To show progress or stop part-way, run it yourself in chunks. A `Squeeze` holds all

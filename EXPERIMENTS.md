@@ -30,7 +30,8 @@ projects and the repository's fixtures.
 
 `nest-core/src/squeeze.rs`; in the app "Tighten the nest" under Advanced, off by
 default (crate option `squeeze`: a budget in moves; with it off every nest is as
-before, the golden records and the benchmark unchanged). Strips only. After the
+before, the golden records and the benchmark unchanged). For strips and for nests
+without a sheet (see "Push-apart without a sheet" below). After the
 ordinary search, the finished nest is put on a grid of its own; then the strip is
 cut back one step at a time (from the shortest layout
 resolved so far, everything beyond a random line slid down by the step), parts are
@@ -134,8 +135,8 @@ after the first nest when extra layouts are 0) on one worker, in chunks of moves
 that the main thread sizes to about 150 ms each; a chunk ends before a move and the
 next goes on from there (`Squeeze` holds the whole state), so the nest is the same
 however the budget is cut up, and the same on any machine. Every shorter strip is
-shown as it is found; Stop keeps the shortest so far. On fixed sheets and in Auto
-mode it does nothing, and the settings say so.
+shown as it is found; Stop keeps the shortest so far. On fixed sheets it does
+nothing, and the settings say so.
 
 On fixed sheets the same machinery was tried for enlarging the offcut and not
 adopted: see "Push-apart on fixed sheets" under "After the search" below.
@@ -314,6 +315,43 @@ pub fn tighten_recommended(ctx: &NestContext, result: &NestResult) -> bool {
 
 Leads not followed: the grid's cost on long strips with a spacing (above); and
 fu, albano and dagli, which gain 2 to 3 points but only after 250k to 1M moves.
+
+### Push-apart without a sheet (the app's Auto mode)
+
+With no sheet given the engine nests into a strip of a width it picks from the part
+area and judges the nest by its bounding box, so push-apart applies with one change:
+the strip is the nest's own bounding box, its width kept and its length shortened, and
+a layout is better when its box is smaller. Measured on 14 real jobs with no sheet
+(`<job>-auto` in the manifest: the drawings, spacing and rotations of the real jobs),
+200 layouts and then 100 000 moves; natively and through the WASM benchmark, with the
+same nests; every layout checked, no faults.
+
+| | Bounding area |
+|---|---|
+| case-x3 | −17.3 % |
+| lasersaur | −3.8 % |
+| lifetrac | −2.0 % |
+| voron0 | −1.9 % |
+| skylark-roof | −1.6 % |
+| mearm | −1.1 % |
+| itopie | −0.9 % |
+| mendel90, risha, skylark-wall, openrov, jpl-rover, opentrons, fisher | unchanged |
+| Mean | −2.05 %, 8 jobs smaller, none larger |
+
+- **Leaving the width at the sheet's** (the strip the engine nested into, which the
+  nest rarely fills: iTopie's is 390 wide in a strip of 1041) is wrong here: the
+  strip gets shorter by spreading the parts sideways, and the box grew by 5.6 % on
+  average.
+- **Shortening along the width as well** (half the budget along the length, then half
+  on the transposed nest) gained nothing: −1.98 % against −2.05 %. Not kept.
+- **The automatic rule was derived on strips** and is used here as it is. On these
+  jobs it runs 3 of the 14 (case-x3 and lasersaur, which gain, and risha, which does
+  not) and leaves out five that gain 1 to 2 %. Not re-derived: the gains it misses are
+  small and the setting is off by default.
+- One run per job; see the next section for how much of a single run is luck.
+- Seen on the way: with no sheet some nests come out very long and narrow (risha
+  146 × 2144, jpl-rover 254 × 2106, itopie 390 × 2220), though the README says Auto
+  aims for a roughly square box. Not looked into.
 
 ### Push-apart: the search grid's size, and how much of a result is luck
 

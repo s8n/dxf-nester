@@ -17,15 +17,27 @@ const pct = (v) => `${(v * 100).toFixed(1)} %`
 const num = (v) => (v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2))
 const secs = (v) => (v < 10 ? `${v.toFixed(1)} s` : `${v.toFixed(0)} s`)
 
+// Reports written before jobs without a sheet existed have no mode.
+const modeOf = (r) => r.mode ?? (r.length != null ? 'strip' : 'sheets')
+const variant = (r) => (r.id.endsWith('-strip') ? 'strip' : r.id.endsWith('-auto') ? 'auto' : '')
 const groups = [
-  ['Real projects', 'Drawings from public open-hardware repositories, on stock sizes I picked for them.', (r) => !r.id.startsWith('esicup-') && r.source !== 'this repository'],
-  ['Your fixtures', 'The two files already in the repository.', (r) => r.source === 'this repository'],
+  ['Real projects', 'Drawings from public open-hardware repositories, on stock sizes I picked for them.', (r) => !r.id.startsWith('esicup-') && r.source !== 'this repository' && !variant(r)],
+  ['Your fixtures', 'The two files already in the repository.', (r) => r.source === 'this repository' && !variant(r)],
+  ['Real projects on a strip', 'The same drawings on a strip as wide as the short side of their sheet, as short as possible. Drawn with the strip running left to right.', (r) => variant(r) === 'strip'],
+  ['Real projects with no sheet', 'The same drawings with no sheet given (the app\'s Auto setting): the nest is judged by the area of its bounding box, the dashed outline. Drawn with its length running left to right.', (r) => variant(r) === 'auto'],
   ['Academic instances', 'ESICUP strip-packing benchmarks: a strip of fixed width, as short as possible. Drawn with the strip running left to right.', (r) => r.id.startsWith('esicup-')],
 ]
 
-const result = (r) => (r.length != null ? `length ${num(r.length)}` : `${r.sheets} sheet${r.sheets === 1 ? '' : 's'}`)
-// Stock consumed and the no-waste figure, in sheets or in strip length.
-const amount = (r, v) => (r.length != null ? num(v) : `${v.toFixed(2)} sheets`)
+const result = (r) => (r.box ? `${num(r.box[0])} × ${num(r.box[1])}` : r.length != null ? `length ${num(r.length)}` : `${r.sheets} sheet${r.sheets === 1 ? '' : 's'}`)
+// Stock consumed and the no-waste figure: in sheets, in strip length, or (no sheet) as an area.
+const amount = (r, v) => (modeOf(r) === 'auto' ? Math.round(v).toLocaleString('en-US') : modeOf(r) === 'strip' ? num(v) : `${v.toFixed(2)} sheets`)
+// What tightening did to a job, where it ran.
+const tightening = (r) => {
+  if (!r.tightened) return ''
+  const gain = r.tightened.before > 0 ? 1 - r.consumed / r.tightened.before : 0
+  const work = `${r.tightened.moves.toLocaleString('en-US')} moves, ${secs(r.tightened.seconds)}`
+  return gain > 1e-9 ? `${(gain * 100).toFixed(1)} % less, from ${amount(r, r.tightened.before)} (${work})` : `no gain (${work})`
+}
 const rotation = (r) => (r.rotationStep ? `${r.rotationStep}° steps` : 'no rotation')
 
 const row = (r) => `<tr${r.placed < r.pieces ? ' class="short"' : ''}>
@@ -47,12 +59,31 @@ const figure = (r) => `<figure id="${r.id}">
 <div><dt>Parts alone</dt><dd>${amount(r, r.ideal)}</dd></div>
 <div><dt>Material used</dt><dd>${pct(r.utilization)}</dd></div>
 <div><dt>Time</dt><dd>${secs(r.seconds)}</dd></div>
+${r.tightened ? `<div><dt>Tightening</dt><dd>${tightening(r)}</dd></div>` : ''}
 </dl>
 ${r.warnings.length ? `<p class="warn">${r.warnings.slice(0, 3).map(esc).join('<br>')}</p>` : ''}
 </figcaption>
-<div class="nest${r.length != null ? ' strip' : ''}">${r.svg}</div>
+<div class="nest${modeOf(r) !== 'sheets' ? ' strip' : ''}">${r.svg}</div>
 <p class="src">${esc(r.source.replace('https://github.com/', ''))} · ${esc(r.license)}</p>
 </figure>`
+
+// With tightening: what it did, per kind of job it applies to.
+const tightenedLede = (() => {
+  const ran = reports.filter((r) => r.tightened)
+  if (!ran.length) return ''
+  const part = (label, rs) => {
+    if (!rs.length) return ''
+    const mean = rs.reduce((s, r) => s + (1 - r.consumed / r.tightened.before), 0) / rs.length
+    const gained = rs.filter((r) => r.consumed < r.tightened.before - 1e-9).length
+    return `${label}: ${(mean * 100).toFixed(1)} % less on average, ${gained} of ${rs.length} jobs smaller`
+  }
+  const parts = [
+    part('academic strips', ran.filter((r) => r.id.startsWith('esicup-'))),
+    part('real projects on a strip', ran.filter((r) => variant(r) === 'strip')),
+    part('real projects with no sheet', ran.filter((r) => variant(r) === 'auto')),
+  ].filter(Boolean)
+  return `<p class="lede"><b>Tightening.</b> Strips and nests without a sheet are shown after “Tighten the nest”, an optional setting that is off by default, at its default amount of work: parts are allowed to overlap in a shorter strip and are then pushed apart. Each such job says what it gained. ${parts.join('; ')}. Fixed-size sheets are not affected.</p>`
+})()
 
 const sections = groups
   .map(([title, blurb, pick]) => {
@@ -138,7 +169,8 @@ dd { margin: 0; font: 500 0.88rem/1.4 var(--mono); font-variant-numeric: tabular
 <header>
 <h1>Benchmark nests</h1>
 <p class="lede">How the nester lays out each benchmark job today: ${reports[0]?.improve ? `the first nest plus ${reports[0].improve} extra layouts, the app's default` : 'the first nest, with no extra layouts tried'}. ${reports.length} jobs, ${reports.reduce((s, r) => s + r.pieces, 0)} pieces in total. Dashed outlines are sheets; every part type has its own colour.</p>
-<p class="lede"><b>Stock consumed</b> is the absolute measure: for sheets, the sheets used minus the leftover worth keeping (free rectangles of at least 3 % of a sheet, narrow ones counted in part or not at all, the drop from a frame's window included), so one small part on a ninth sheet costs a fraction, not a whole sheet. For a strip it is the used length. <b>Parts alone</b> is the same unit with no waste at all, the floor no nest can beat.</p>
+${tightenedLede}
+<p class="lede"><b>Stock consumed</b> is the absolute measure: for sheets, the sheets used minus the leftover worth keeping (free rectangles of at least 3 % of a sheet, narrow ones counted in part or not at all, the drop from a frame's window included), so one small part on a ninth sheet costs a fraction, not a whole sheet. For a strip it is the used length, and with no sheet the area of the nest's bounding box. <b>Parts alone</b> is the same unit with no waste at all, the floor no nest can beat.</p>
 </header>
 ${sections}
 </div>`

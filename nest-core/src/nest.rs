@@ -116,9 +116,11 @@ pub struct NestOptions {
     /// With gap 0, what decides first: "shared" (default) or "leftover".
     #[serde(default)]
     pub prefer: Option<String>,
-    /// Strips only, off by default: after the search, this many moves of
-    /// push-apart (squeeze.rs), a slow mode that shortens the strip further
-    /// ("Tighten the nest" in the app, which runs it in chunks on a worker).
+    /// Off by default: after the search, this many moves of push-apart
+    /// (squeeze.rs), a slow mode that shortens a strip further, or without a
+    /// sheet makes the nest's bounding box smaller; it does nothing on
+    /// fixed-size sheets ("Tighten the nest" in the app, which runs it in
+    /// chunks on a worker).
     #[serde(default)]
     pub squeeze: Option<u64>,
 }

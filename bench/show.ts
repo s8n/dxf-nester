@@ -3,12 +3,15 @@
 //
 //   npx vite-node bench/show.ts              all jobs whose files are present
 //   npx vite-node bench/show.ts case voron   only jobs whose id contains a word
+//   npx vite-node bench/show.ts -- --tighten then "Tighten the nest" at its default amount of work, where it applies
+//                                            (strips and jobs without a sheet); each job keeps its figure from before
 //
 // Uses nest(), the same sequence of passes the app runs, on the same Rust
 // engine (one pass after the other, so slower than the app's worker pool).
 
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { beginTighten, createNestContext, endPhase, phaseBest, runPhase, tightenMoves } from '../src/nest/core'
 import type { NestPart, NestResult } from '../src/nest/core'
 import { nestJob, BENCH_DIR, jobAvailable, loadJob, measure, readManifest } from './lib'
 import type { LoadedJob } from './lib'
@@ -19,8 +22,14 @@ export interface JobReport {
   kind: string
   source: string
   license: string
-  /** Fixed sheet "W x H", or "strip W wide". */
+  /** Fixed sheet "W x H", "strip W wide", or "no sheet". */
   stock: string
+  /** Fixed-size sheets, a strip of fixed width, or no sheet at all (Auto). */
+  mode: 'sheets' | 'strip' | 'auto'
+  /** The nest's bounding box, for a job without a sheet; else null. */
+  box: [number, number] | null
+  /** With --tighten, where it applies: the moves made, their time, and the stock consumed before. */
+  tightened: { moves: number; seconds: number; before: number } | null
   gap: number
   rotationStep: number
   partTypes: number
@@ -34,7 +43,8 @@ export interface JobReport {
   /**
    * Stock consumed, as an absolute figure that does not jump when a job spills
    * onto one more sheet. Fixed sheets: the sheets used minus the leftover worth
-   * keeping (see measure() in lib.ts). A strip: its used length.
+   * keeping (see measure() in lib.ts). A strip: its used length. No sheet: the
+   * area of the nest's bounding box.
    */
   consumed: number
   /** The same unit with no waste at all: part area in sheets, or part area over strip width. */
@@ -47,8 +57,9 @@ export interface JobReport {
 function draw(loaded: LoadedJob, res: NestResult): string {
   const byId = new Map(loaded.parts.map((p) => [p.id, p]))
   const strip = res.sheetH == null
-  // Fixed sheets side by side; a strip is turned to run left to right.
-  const sheetW = res.sheetW
+  // Fixed sheets side by side; a strip is turned to run left to right. Without
+  // a sheet the outline drawn is the nest's bounding box.
+  const sheetW = loaded.opts.sheetWidth == null ? Math.max(res.sheets[0]?.usedW ?? 0, 1e-9) : res.sheetW
   const sheetH = res.sheetH ?? Math.max(...res.sheets.map((s) => s.usedH), 1e-9)
   const viewW = strip ? sheetH : sheetW
   const viewH = strip ? sheetW : sheetH
@@ -100,6 +111,7 @@ const args = process.argv.slice(2)
 // --improve N: extra "keep improving" layouts per job (default: the app's 200; 0 = first nest only).
 const at = args.indexOf('--improve')
 const improve = at >= 0 ? Math.max(0, parseInt(args[at + 1] ?? '', 10) || 0) : 200
+const tighten = args.includes('--tighten')
 const words = args.filter((w, i) => !w.startsWith('--') && (at < 0 || i !== at + 1))
 const reports: JobReport[] = []
 for (const job of manifest.jobs) {
@@ -111,17 +123,33 @@ for (const job of manifest.jobs) {
   const loaded = loadJob(job)
   const pieces = loaded.parts.reduce((s, p) => s + p.count, 0)
   const t0 = performance.now()
-  const res = nestJob(loaded, improve)
+  let res = nestJob(loaded, improve)
   const seconds = (performance.now() - t0) / 1000
-  const strip = res.sheetH == null
-  const { length, consumed, ideal, utilization } = measure(loaded, res)
+  // Tightening, as the app's "always" runs it: the default amount of work.
+  let tightened: JobReport['tightened'] = null
+  if (tighten && res.sheetH == null && res.failures.length === 0 && res.placements.length >= 2) {
+    const before = measure(loaded, res).consumed
+    const ctx = createNestContext(loaded.parts, loaded.opts)!
+    const moves = tightenMoves(ctx, res)
+    const t1 = performance.now()
+    beginTighten(ctx, res, moves)
+    const done = runPhase(ctx, moves).done
+    res = phaseBest(ctx)
+    endPhase(ctx)
+    tightened = { moves: done, seconds: (performance.now() - t1) / 1000, before }
+  }
+  const { mode, box, length, consumed, ideal, utilization } = measure(loaded, res)
+  const strip = mode === 'strip'
   const report: JobReport = {
     id: job.id,
     title: job.title,
     kind: job.kind,
     source: manifest.sources[job.source].repo ?? 'this repository',
     license: manifest.sources[job.source].license,
-    stock: strip ? `strip ${res.sheetW} wide` : `${res.sheetW} × ${res.sheetH}`,
+    stock: mode === 'auto' ? 'no sheet' : strip ? `strip ${res.sheetW} wide` : `${res.sheetW} × ${res.sheetH}`,
+    mode,
+    box,
+    tightened,
     gap: loaded.opts.gap,
     rotationStep: loaded.opts.rotationStep,
     partTypes: loaded.parts.length,
@@ -139,12 +167,17 @@ for (const job of manifest.jobs) {
   reports.push(report)
   console.log(
     `${job.id}: ${report.placed}/${pieces} placed, ` +
-      (strip ? `length ${length!.toFixed(2)} (no waste: ${report.ideal.toFixed(2)}), ` : `${report.sheets} sheet(s), ${consumed.toFixed(2)} consumed (no waste: ${report.ideal.toFixed(2)}), `) +
+      (strip
+        ? `length ${length!.toFixed(2)} (no waste: ${report.ideal.toFixed(2)}), `
+        : box
+          ? `box ${box[0].toFixed(1)} x ${box[1].toFixed(1)} (parts alone: ${report.ideal.toFixed(0)}), `
+          : `${report.sheets} sheet(s), ${consumed.toFixed(2)} consumed (no waste: ${report.ideal.toFixed(2)}), `) +
+      (tightened ? `tightened from ${tightened.before.toFixed(2)} in ${tightened.seconds.toFixed(1)} s, ` : '') +
       `${(utilization * 100).toFixed(1)} % used, ${seconds.toFixed(1)} s` +
       (report.placed < pieces ? '  << NOT ALL PLACED' : '')
   )
 }
 const outDir = join(BENCH_DIR, 'out')
 mkdirSync(outDir, { recursive: true })
-writeFileSync(join(outDir, 'nests.json'), JSON.stringify(reports.map((r) => ({ ...r, improve }))))
+writeFileSync(join(outDir, 'nests.json'), JSON.stringify(reports.map((r) => ({ ...r, improve, tighten }))))
 console.log(`\nwrote ${join(outDir, 'nests.json')}`)

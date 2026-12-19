@@ -311,15 +311,45 @@ fn tightened_nests_are_valid() {
     assert!(shortened >= 2, "tightening shortened {shortened} of 3");
 }
 
-/// On fixed sheets, and with no sheet at all, tightening leaves the nest as it is.
+/// On fixed sheets tightening leaves the nest as it is.
 #[test]
-fn tightening_leaves_other_jobs_alone() {
-    for (w, h) in [(Some(60.0), Some(60.0)), (None, None)] {
-        let o = NestOptions { sheet_width: w, sheet_height: h, ..strip_opts(1.0) };
-        let plain = nest(interlocking_parts(), o.clone(), 4, |_, _| {});
-        let tight = nest(interlocking_parts(), NestOptions { squeeze: Some(4000), ..o }, 4, |_, _| {});
-        assert_eq!(plain, tight);
+fn tightening_leaves_fixed_sheets_alone() {
+    let o = NestOptions { sheet_width: Some(60.0), sheet_height: Some(60.0), ..strip_opts(1.0) };
+    let plain = nest(interlocking_parts(), o.clone(), 4, |_, _| {});
+    let tight = nest(interlocking_parts(), NestOptions { squeeze: Some(4000), ..o }, 4, |_, _| {});
+    assert_eq!(plain, tight);
+}
+
+/// With no sheet at all the nest's bounding box gets smaller, never wider or
+/// longer than it was, the nest stays valid, and chunks give the same nest.
+#[test]
+fn tightening_without_a_sheet_shrinks_the_bounding_box() {
+    use nest_core::check::layout_faults;
+    use nest_core::driver::nest_in;
+    use nest_core::squeeze::{squeeze_measure, Squeeze, SqueezeConfig};
+    let mut smaller = 0;
+    for gap in [0.0, 1.0, 2.5] {
+        let o = NestOptions { sheet_width: None, margin: 0.0, ..strip_opts(gap) };
+        let mut ctx = NestContext::with_own_rotations(interlocking_parts(), o.clone()).unwrap();
+        let plain = nest_in(&mut ctx, 8, &mut |_, _| {});
+        let tight = nest(interlocking_parts(), NestOptions { squeeze: Some(3000), ..o.clone() }, 8, |_, _| {});
+        assert_eq!(tight.placements.len(), 12);
+        assert!(tight.sheets[0].used_w <= plain.sheets[0].used_w + 1e-9, "gap {gap}: wider");
+        assert!(tight.sheets[0].used_h <= plain.sheets[0].used_h + 1e-9, "gap {gap}: longer");
+        let (before, after) = (squeeze_measure(&ctx, &plain), squeeze_measure(&ctx, &tight));
+        assert_eq!(before, plain.sheets[0].used_w * plain.sheets[0].used_h);
+        if after < before - 1e-6 {
+            smaller += 1;
+        }
+        let faults = layout_faults(&ctx, &tight, 4000.0);
+        assert!(faults.is_empty(), "gap {gap}: {faults:?}");
+        let worker = NestContext::with_own_rotations(interlocking_parts(), o).unwrap();
+        let mut run = Squeeze::new(&worker, &plain, 3000, SqueezeConfig::default());
+        while !run.run(&worker, 333) {}
+        assert_eq!(run.best(), &tight, "gap {gap}: chunks");
     }
+    // Else the test would test nothing.
+    assert!(smaller >= 1, "tightening made none of 3 smaller");
 }
 
 /// The "automatic" rule says yes to a loosely packed strip, no to a tight one

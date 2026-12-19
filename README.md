@@ -56,20 +56,23 @@ drawing units of your DXF.
   best so far. How much it gains depends on the job: a lot where irregular
   parts leave gaps that a different order fills, nothing where the first nest is
   already tight.
-- **Tighten the nest** (Advanced, off by default; strips only) — after the search,
-  the strip is made a little shorter than the nest, so that parts overlap, and parts
-  are moved one at a time to where they overlap least until none do; each time that
-  works, the strip is shortened again. It is slow but finds fits the search does not:
-  with the default amount of work, some 7 to 10 seconds, the average density goes
-  from 76.8 % to 81.3 % on the academic strip jobs and from 71.8 % to 73.4 % on real
-  jobs put on a strip, where some gain several points and others nothing. *Always*
-  runs it on every strip, *Automatic* only where it tends to pay: when the search left
-  the strip under 83 % dense and the job has fewer than 30 different parts. The amount
+- **Tighten the nest** (Advanced, off by default; for *Fixed width* and *Auto*) —
+  after the search, the strip is made a little shorter than the nest, so that parts
+  overlap, and parts are moved one at a time to where they overlap least until none
+  do; each time that works, the strip is shortened again. With no sheet (*Auto*) the
+  strip is the nest's own bounding box, which keeps its width and gets shorter. It is
+  slow but finds fits the search does not: with the default amount of work, some 7 to
+  10 seconds, the average density goes from 76.8 % to 81.3 % on the academic strip
+  jobs and from 71.8 % to 73.4 % on real jobs put on a strip, and the bounding box of
+  the same real jobs with no sheet gets 2 % smaller on average; some jobs gain several
+  points and others nothing. *Always* runs it on every such nest, *Automatic* only
+  where it tends to pay: when the search left the nest under 83 % dense and the job
+  has fewer than 30 different parts (a rule derived on strips). The amount
   of work is a number of moves, not seconds, so the same job gives the same nest on
   any machine; left empty it is 400,000 divided by the number of orientations a part
-  can take (100,000 with quarter turns). Every shorter strip is shown as it is found, **Stop** keeps the
-  shortest so far, and the result panel says how much shorter the strip got and how
-  long it took. With the other sheet settings it does nothing, and the settings say so.
+  can take (100,000 with quarter turns). Every smaller nest is shown as it is found,
+  **Stop** keeps the smallest so far, and the result panel says how much it gained and
+  how long it took. On fixed-size sheets it does nothing, and the settings say so.
 - **Nesting inside parts** — parts are placed inside the holes, pockets and
   concavities of other parts when they fit (spacing respected). Works for open
   profiles too: a part may protrude through the opening of a C-channel while its body
@@ -198,7 +201,8 @@ it ran into. None of this changes where a part ends up: the nests are the same a
 with a plain scan, in about a quarter of the time on the benchmark jobs.
 
 **Tightening** (push-apart, `nest-core/src/squeeze.rs`) works the other way round: it
-lets parts overlap for a while. The finished strip nest is put on a grid of its own,
+lets parts overlap for a while. The finished nest (a strip, or with no sheet the
+nest's bounding box taken as one) is put on a grid of its own,
 coarser than the nesting grid (as many cells as a 450 × 450 square over the strip).
 Then, over and over, the strip is cut back by a step from the shortest layout found so
 far (everything beyond a random line slides down by the step), and the parts that
