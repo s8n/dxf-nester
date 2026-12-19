@@ -408,6 +408,33 @@
       "gap": 3
     },
     {
+      "id": "voron0-panels-gap0",
+      "title": "Voron 0 enclosure panels, spacing 0",
+      "kind": "3D-printer enclosure, acrylic panels",
+      "source": "voron0",
+      "format": "dxf",
+      "files": [
+        "DXF/Bottom_Panel.dxf",
+        "DXF/Deck_Panel.dxf",
+        "DXF/Front_Panel.dxf",
+        "DXF/Mid_Panel.dxf",
+        "DXF/Motor_Panel.dxf",
+        "DXF/Rear_Panel_Bottom.dxf",
+        "DXF/Rear_Panel_Top.dxf",
+        "DXF/Side_Panel.dxf",
+        "DXF/Tophat/Tophat_Side_Panel_100mm.DXF",
+        "DXF/Tophat/Tophat_Side_Panel_80mm.DXF",
+        "DXF/Tophat/Tophat_Top_Panel.dxf"
+      ],
+      "sheet": {
+        "width": 600,
+        "height": 400,
+        "margin": 5
+      },
+      "gap": 0,
+      "note": "Job voron0-panels with no spacing between parts (it has 3 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
       "id": "lasersaur-parts",
       "title": "Lasersaur mechanical parts",
       "kind": "laser-cut machine parts, many small pieces",
@@ -424,6 +451,24 @@
       "gap": 2,
       "closedOnly": true,
       "note": "job-mount-panels-v14.03.dxf is drawn for common-line cutting: neighbouring parts share an edge that is drawn once, so their outlines do not close as separate parts and only their holes would be nested. Left out until the loader can split such a drawing into parts."
+    },
+    {
+      "id": "lasersaur-parts-gap0",
+      "title": "Lasersaur mechanical parts, spacing 0",
+      "kind": "laser-cut machine parts, many small pieces",
+      "source": "lasersaur",
+      "format": "dxf",
+      "files": [
+        "docs/jobfiles/MechParts-v14.03.dxf"
+      ],
+      "sheet": {
+        "width": 600,
+        "height": 400,
+        "margin": 5
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job lasersaur-parts with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
     },
     {
       "id": "mendel90-frame",
@@ -445,6 +490,26 @@
       "gap": 4
     },
     {
+      "id": "mendel90-frame-gap0",
+      "title": "Mendel90 printer frame (Dibond), spacing 0",
+      "kind": "routed frame panels with many holes",
+      "source": "mendel90",
+      "format": "dxf",
+      "files": [
+        "dibond/sheets/frame_base.dxf",
+        "dibond/sheets/frame_gantry_and_y_carriage.dxf",
+        "dibond/sheets/frame_stays.dxf",
+        "dibond/sheets/y_heatshield.dxf"
+      ],
+      "sheet": {
+        "width": 1220,
+        "height": 610,
+        "margin": 5
+      },
+      "gap": 0,
+      "note": "Job mendel90-frame with no spacing between parts (it has 4 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
       "id": "risha-compartments-x4",
       "title": "Electronics compartment panels, 4 sets",
       "kind": "small enclosure panels, several copies",
@@ -462,6 +527,26 @@
       "gap": 2,
       "copies": 4,
       "closedOnly": true
+    },
+    {
+      "id": "risha-compartments-x4-gap0",
+      "title": "Electronics compartment panels, 4 sets, spacing 0",
+      "kind": "small enclosure panels, several copies",
+      "source": "risha",
+      "format": "dxf",
+      "files": [
+        "Compartment1.DXF",
+        "Compartment2.DXF"
+      ],
+      "sheet": {
+        "width": 600,
+        "height": 300,
+        "margin": 5
+      },
+      "gap": 0,
+      "copies": 4,
+      "closedOnly": true,
+      "note": "Job risha-compartments-x4 with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
     },
     {
       "id": "skylark-floor",
@@ -488,6 +573,33 @@
       },
       "gap": 12,
       "closedOnly": true
+    },
+    {
+      "id": "skylark-floor-gap0",
+      "title": "WikiHouse Skylark floor block F-S, spacing 0",
+      "kind": "CNC plywood building block, long parts plus small pegs",
+      "source": "skylark",
+      "format": "dxf",
+      "files": [
+        "SKYLARK150/Floors/F-S/F-S_cnc/F-S-A.dxf",
+        "SKYLARK150/Floors/F-S/F-S_cnc/F-S-B.dxf",
+        "SKYLARK150/Floors/F-S/F-S_cnc/F-S-C.dxf",
+        "SKYLARK150/Floors/F-S/F-S_cnc/F-S-D.dxf",
+        "SKYLARK150/Floors/F-S/F-S_cnc/F-S-E.dxf",
+        "SKYLARK150/Floors/F-S/F-S_cnc/F-S-F.dxf",
+        "SKYLARK150/Floors/F-S/F-S_cnc/F-S-G.dxf",
+        "SKYLARK150/Floors/F-S/F-S_cnc/F-S-H.dxf",
+        "SKYLARK150/Floors/F-S/F-S_cnc/F-S-I.dxf",
+        "SKYLARK150/Floors/F-S/F-S_cnc/F-S-J.dxf"
+      ],
+      "sheet": {
+        "width": 2440,
+        "height": 1220,
+        "margin": 10
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job skylark-floor with no spacing between parts (it has 12 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
     },
     {
       "id": "skylark-roof",
@@ -518,6 +630,35 @@
       "gap": 12
     },
     {
+      "id": "skylark-roof-gap0",
+      "title": "WikiHouse Skylark roof block R-S, spacing 0",
+      "kind": "CNC plywood building block, long parts plus small pegs",
+      "source": "skylark",
+      "format": "dxf",
+      "files": [
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-A.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-B.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-C.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-D.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-E.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-F.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-G.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-H.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-I.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-J.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-K.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-L.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-M.dxf"
+      ],
+      "sheet": {
+        "width": 2440,
+        "height": 1220,
+        "margin": 10
+      },
+      "gap": 0,
+      "note": "Job skylark-roof with no spacing between parts (it has 12 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
       "id": "skylark-wall",
       "title": "WikiHouse Skylark wall block C-S-1",
       "kind": "CNC plywood building block, long parts plus small pegs",
@@ -536,6 +677,27 @@
         "margin": 10
       },
       "gap": 12
+    },
+    {
+      "id": "skylark-wall-gap0",
+      "title": "WikiHouse Skylark wall block C-S-1, spacing 0",
+      "kind": "CNC plywood building block, long parts plus small pegs",
+      "source": "skylark",
+      "format": "dxf",
+      "files": [
+        "SKYLARK150/Walls/C-S-1/C-S-1_cnc/C-S-1-A.dxf",
+        "SKYLARK150/Walls/C-S-1/C-S-1_cnc/C-S-1-B.dxf",
+        "SKYLARK150/Walls/C-S-1/C-S-1_cnc/C-S-1-C.dxf",
+        "SKYLARK150/Walls/C-S-1/C-S-1_cnc/C-S-1-D.dxf",
+        "SKYLARK150/Walls/C-S-1/C-S-1_cnc/C-S-1-E.dxf"
+      ],
+      "sheet": {
+        "width": 2440,
+        "height": 1220,
+        "margin": 10
+      },
+      "gap": 0,
+      "note": "Job skylark-wall with no spacing between parts (it has 12 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
     },
     {
       "id": "skylark-kit",
@@ -582,6 +744,51 @@
       "closedOnly": true
     },
     {
+      "id": "skylark-kit-gap0",
+      "title": "WikiHouse Skylark floor + roof + wall blocks together, spacing 0",
+      "kind": "CNC plywood, multi-sheet job",
+      "source": "skylark",
+      "format": "dxf",
+      "files": [
+        "SKYLARK150/Floors/F-S/F-S_cnc/F-S-A.dxf",
+        "SKYLARK150/Floors/F-S/F-S_cnc/F-S-B.dxf",
+        "SKYLARK150/Floors/F-S/F-S_cnc/F-S-C.dxf",
+        "SKYLARK150/Floors/F-S/F-S_cnc/F-S-D.dxf",
+        "SKYLARK150/Floors/F-S/F-S_cnc/F-S-E.dxf",
+        "SKYLARK150/Floors/F-S/F-S_cnc/F-S-F.dxf",
+        "SKYLARK150/Floors/F-S/F-S_cnc/F-S-G.dxf",
+        "SKYLARK150/Floors/F-S/F-S_cnc/F-S-H.dxf",
+        "SKYLARK150/Floors/F-S/F-S_cnc/F-S-I.dxf",
+        "SKYLARK150/Floors/F-S/F-S_cnc/F-S-J.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-A.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-B.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-C.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-D.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-E.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-F.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-G.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-H.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-I.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-J.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-K.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-L.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-M.dxf",
+        "SKYLARK150/Walls/C-S-1/C-S-1_cnc/C-S-1-A.dxf",
+        "SKYLARK150/Walls/C-S-1/C-S-1_cnc/C-S-1-B.dxf",
+        "SKYLARK150/Walls/C-S-1/C-S-1_cnc/C-S-1-C.dxf",
+        "SKYLARK150/Walls/C-S-1/C-S-1_cnc/C-S-1-D.dxf",
+        "SKYLARK150/Walls/C-S-1/C-S-1_cnc/C-S-1-E.dxf"
+      ],
+      "sheet": {
+        "width": 2440,
+        "height": 1220,
+        "margin": 10
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job skylark-kit with no spacing between parts (it has 12 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
       "id": "mearm-v2",
       "title": "MeArm robot arm v2",
       "kind": "laser-cut robot arm kit, many small irregular parts",
@@ -597,6 +804,24 @@
       },
       "gap": 1,
       "closedOnly": true
+    },
+    {
+      "id": "mearm-v2-gap0",
+      "title": "MeArm robot arm v2, spacing 0",
+      "kind": "laser-cut robot arm kit, many small irregular parts",
+      "source": "mearm",
+      "format": "dxf",
+      "files": [
+        "hardware/Robot Chassis/v2/MeArmV2.dxf"
+      ],
+      "sheet": {
+        "width": 300,
+        "height": 200,
+        "margin": 3
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job mearm-v2 with no spacing between parts (it has 1 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
     },
     {
       "id": "openrov-2.7",
@@ -645,6 +870,53 @@
       "closedOnly": true
     },
     {
+      "id": "openrov-2.7-gap0",
+      "title": "OpenROV 2.7 acrylic parts, spacing 0",
+      "kind": "underwater ROV, mixed plates, rings and brackets",
+      "source": "openrov",
+      "format": "dxf",
+      "files": [
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Aft Endcap/Aft Endcap Inner_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Aft Endcap/Aft Endcap Middle_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Aft Endcap/Aft Endcap Outer_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Forward Endcap/Forward Endcap Outer_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Forward Endcap/Forward Endcap_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Forward Endcap/Forward Endcap_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Polyfuse Adapter_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Aft/Electronics Chassis Main_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Aft/Electronics Chassis Main_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Aft/Electronics Chassis Servo Mount_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Aft/Electronics Chassis Side_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Aft/Electronics Chassis Wall_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Forward/Electronics Chassis Faceplate Mount Inner_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Forward/Electronics Chassis Faceplate Mount Outer_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Forward/Electronics Chassis Faceplate_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Endcaps/Electronics Endcaps Inner Flange_1.5 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Endcaps/Electronics Endcaps Inner Gland_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Endcaps/Electronics Endcaps Middle Flange_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Endcaps/Electronics Endcaps Outer Flange_1.5 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Endcaps/Electronics Endcaps Outer Gland Wall_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Main Structure/Bulkhead_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Main Structure/Handle_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Main Structure/Harness Pusher_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Main Structure/Top Plate_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Main Structure/Vertical Motor Mount_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Topside Adapter/Bottom_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Topside Adapter/RJ45Plate_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Topside Adapter/Side_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Topside Adapter/TerminalPlate_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Topside Adapter/Top_3 millimeter.dxf"
+      ],
+      "sheet": {
+        "width": 600,
+        "height": 300,
+        "margin": 5
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job openrov-2.7 with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
       "id": "jpl-rover-body",
       "title": "JPL Open Source Rover body plates",
       "kind": "laser-cut rover body panels",
@@ -666,6 +938,30 @@
       },
       "gap": 3,
       "copies": 2
+    },
+    {
+      "id": "jpl-rover-body-gap0",
+      "title": "JPL Open Source Rover body plates, spacing 0",
+      "kind": "laser-cut rover body panels",
+      "source": "jpl-rover",
+      "format": "dxf",
+      "files": [
+        "mechanical/body/laser_cut_parts/dxf/back_plate_standoff.dxf",
+        "mechanical/body/laser_cut_parts/dxf/bottom_plate.dxf",
+        "mechanical/body/laser_cut_parts/dxf/front_plate_standoff.dxf",
+        "mechanical/body/laser_cut_parts/dxf/gap_slat.dxf",
+        "mechanical/body/laser_cut_parts/dxf/side_plate.dxf",
+        "mechanical/body/laser_cut_parts/dxf/top_front.dxf",
+        "mechanical/body/laser_cut_parts/dxf/top_rear.dxf"
+      ],
+      "sheet": {
+        "width": 600,
+        "height": 400,
+        "margin": 5
+      },
+      "gap": 0,
+      "copies": 2,
+      "note": "Job jpl-rover-body with no spacing between parts (it has 3 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
     },
     {
       "id": "lifetrac-plates",
@@ -703,6 +999,42 @@
       "closedOnly": true
     },
     {
+      "id": "lifetrac-plates-gap0",
+      "title": "LifeTrac tractor structural plates, spacing 0",
+      "kind": "plasma-cut steel plates, large parts",
+      "source": "lifetrac",
+      "format": "dxf",
+      "files": [
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P1_side-panel-outer-left.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P2_side-panel-outer-right.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P3_side-panel-inner.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P4_back-stiffener-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P5_front-stiffener-plate-centre.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P6_front-stiffener-plate-outer.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P7_bottom-stiffener-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P8_motor-mounting-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P9_arm-side-plate-inner.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P10_arm-side-plate-outer.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P11_arm-pivot-mount-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P12_bucket-back-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P13_bucket-bottom-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P14_bucket-side-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P15_platform-deck.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P16_platform-pivot-bracket.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P17_wheel-hub-lug-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P18_wheel-hub-gusset.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P19_bucket-cutting-edge.dxf"
+      ],
+      "sheet": {
+        "width": 2440,
+        "height": 1220,
+        "margin": 10
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job lifetrac-plates with no spacing between parts (it has 10 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
       "id": "opentrons-ot1",
       "title": "Opentrons OT-One plates and mounts",
       "kind": "lab robot, a large baseplate and small mounts",
@@ -729,6 +1061,32 @@
       "note": "1011_Baseplate_Rails.dxf is drawn for common-line cutting: neighbouring parts share an edge that is drawn once, so their outlines do not close as separate parts and only their holes would be nested. Left out until the loader can split such a drawing into parts."
     },
     {
+      "id": "opentrons-ot1-gap0",
+      "title": "Opentrons OT-One plates and mounts, spacing 0",
+      "kind": "lab robot, a large baseplate and small mounts",
+      "source": "opentrons",
+      "format": "dxf",
+      "files": [
+        "models/1001_A_Baseplate.dxf",
+        "models/1002_Motor_Mount_Plate.dxf",
+        "models/1005_Z_Rail_Spacer.dxf",
+        "models/1006_Pipette_Rail_Mount.dxf",
+        "models/1007_A_Motor Mount_Set.dxf",
+        "models/1009_Z_Motor_Lock.dxf",
+        "models/1012_Camera_Mount.dxf",
+        "models/1013_Etips_Rack_Top.dxf",
+        "models/1014_Etips_Rack_Bottom.dxf"
+      ],
+      "sheet": {
+        "width": 1220,
+        "height": 610,
+        "margin": 2
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job opentrons-ot1 with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
       "id": "reprappro-mendel",
       "title": "RepRapPro Mendel 3 mm sheet",
       "kind": "printer kit, small brackets and plates",
@@ -745,6 +1103,24 @@
       "gap": 2,
       "closedOnly": true,
       "note": "6mmSheet.DXF is drawn for common-line cutting: neighbouring parts share an edge that is drawn once, so their outlines do not close as separate parts and only their holes would be nested. Left out until the loader can split such a drawing into parts."
+    },
+    {
+      "id": "reprappro-mendel-gap0",
+      "title": "RepRapPro Mendel 3 mm sheet, spacing 0",
+      "kind": "printer kit, small brackets and plates",
+      "source": "reprappro-mendel",
+      "format": "dxf",
+      "files": [
+        "dxf/3mmSheet.DXF"
+      ],
+      "sheet": {
+        "width": 600,
+        "height": 400,
+        "margin": 5
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job reprappro-mendel with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
     },
     {
       "id": "reprappro-fisher",
@@ -765,6 +1141,25 @@
       "closedOnly": true
     },
     {
+      "id": "reprappro-fisher-gap0",
+      "title": "RepRapPro Fisher delta printer panels, spacing 0",
+      "kind": "printer kit, long panels with thin strips",
+      "source": "reprappro-fisher",
+      "format": "dxf",
+      "files": [
+        "dxf/1195 - 02.DXF",
+        "dxf/1196 - 02.DXF"
+      ],
+      "sheet": {
+        "width": 600,
+        "height": 400,
+        "margin": 5
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job reprappro-fisher with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
       "id": "itopie-plates",
       "title": "RepRap iTopie frame plates",
       "kind": "CNC-cut MDF printer frame, big plates and small parts",
@@ -780,6 +1175,24 @@
       },
       "gap": 3,
       "closedOnly": true
+    },
+    {
+      "id": "itopie-plates-gap0",
+      "title": "RepRap iTopie frame plates, spacing 0",
+      "kind": "CNC-cut MDF printer frame, big plates and small parts",
+      "source": "itopie",
+      "format": "dxf",
+      "files": [
+        "build/output/iTopie_plates-LaserCut-16mm_thickness.dxf"
+      ],
+      "sheet": {
+        "width": 1220,
+        "height": 610,
+        "margin": 5
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job itopie-plates with no spacing between parts (it has 3 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
     },
     {
       "id": "case",
@@ -830,6 +1243,22 @@
       "gap": 2
     },
     {
+      "id": "fancase-gap0",
+      "title": "Fan case (repository fixture), spacing 0",
+      "kind": "interlocking half-frames around panels",
+      "source": "local",
+      "format": "dxf",
+      "files": [
+        "tests/fixtures/fancase.dxf"
+      ],
+      "sheet": {
+        "width": 613,
+        "height": 613
+      },
+      "gap": 0,
+      "note": "Job fancase with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
       "id": "voron0-panels-skewed",
       "title": "Voron 0 enclosure panels, every part drawn askew",
       "kind": "3D-printer enclosure, acrylic panels; parts turned to arbitrary angles",
@@ -857,6 +1286,34 @@
       "skew": 7
     },
     {
+      "id": "voron0-panels-skewed-gap0",
+      "title": "Voron 0 enclosure panels, every part drawn askew, spacing 0",
+      "kind": "3D-printer enclosure, acrylic panels; parts turned to arbitrary angles",
+      "source": "voron0",
+      "format": "dxf",
+      "files": [
+        "DXF/Bottom_Panel.dxf",
+        "DXF/Deck_Panel.dxf",
+        "DXF/Front_Panel.dxf",
+        "DXF/Mid_Panel.dxf",
+        "DXF/Motor_Panel.dxf",
+        "DXF/Rear_Panel_Bottom.dxf",
+        "DXF/Rear_Panel_Top.dxf",
+        "DXF/Side_Panel.dxf",
+        "DXF/Tophat/Tophat_Side_Panel_100mm.DXF",
+        "DXF/Tophat/Tophat_Side_Panel_80mm.DXF",
+        "DXF/Tophat/Tophat_Top_Panel.dxf"
+      ],
+      "sheet": {
+        "width": 600,
+        "height": 400,
+        "margin": 5
+      },
+      "gap": 0,
+      "skew": 7,
+      "note": "Job voron0-panels-skewed with no spacing between parts (it has 3 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
       "id": "mendel90-frame-skewed",
       "title": "Mendel90 printer frame (Dibond), every part drawn askew",
       "kind": "routed frame panels with many holes; parts turned to arbitrary angles",
@@ -877,6 +1334,27 @@
       "skew": 7
     },
     {
+      "id": "mendel90-frame-skewed-gap0",
+      "title": "Mendel90 printer frame (Dibond), every part drawn askew, spacing 0",
+      "kind": "routed frame panels with many holes; parts turned to arbitrary angles",
+      "source": "mendel90",
+      "format": "dxf",
+      "files": [
+        "dibond/sheets/frame_base.dxf",
+        "dibond/sheets/frame_gantry_and_y_carriage.dxf",
+        "dibond/sheets/frame_stays.dxf",
+        "dibond/sheets/y_heatshield.dxf"
+      ],
+      "sheet": {
+        "width": 1220,
+        "height": 610,
+        "margin": 5
+      },
+      "gap": 0,
+      "skew": 7,
+      "note": "Job mendel90-frame-skewed with no spacing between parts (it has 4 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
       "id": "lasersaur-parts-skewed",
       "title": "Lasersaur mechanical parts, every part drawn askew",
       "kind": "laser-cut machine parts, many small pieces; parts turned to arbitrary angles",
@@ -894,6 +1372,25 @@
       "closedOnly": true,
       "skew": 7,
       "note": "job-mount-panels-v14.03.dxf is drawn for common-line cutting: neighbouring parts share an edge that is drawn once, so their outlines do not close as separate parts and only their holes would be nested. Left out until the loader can split such a drawing into parts."
+    },
+    {
+      "id": "lasersaur-parts-skewed-gap0",
+      "title": "Lasersaur mechanical parts, every part drawn askew, spacing 0",
+      "kind": "laser-cut machine parts, many small pieces; parts turned to arbitrary angles",
+      "source": "lasersaur",
+      "format": "dxf",
+      "files": [
+        "docs/jobfiles/MechParts-v14.03.dxf"
+      ],
+      "sheet": {
+        "width": 600,
+        "height": 400,
+        "margin": 5
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "skew": 7,
+      "note": "Job lasersaur-parts-skewed with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
     },
     {
       "id": "case-skewed",
@@ -939,6 +1436,32 @@
       "note": "Job voron0-panels on an endless strip as wide as the short side of its sheet (600 x 400), with the same spacing and rotations: a real strip job, for judging push-apart."
     },
     {
+      "id": "voron0-panels-strip-gap0",
+      "title": "Voron 0 enclosure panels, on a strip, spacing 0",
+      "kind": "3D-printer enclosure, acrylic panels; strip 400 wide",
+      "source": "voron0",
+      "format": "dxf",
+      "files": [
+        "DXF/Bottom_Panel.dxf",
+        "DXF/Deck_Panel.dxf",
+        "DXF/Front_Panel.dxf",
+        "DXF/Mid_Panel.dxf",
+        "DXF/Motor_Panel.dxf",
+        "DXF/Rear_Panel_Bottom.dxf",
+        "DXF/Rear_Panel_Top.dxf",
+        "DXF/Side_Panel.dxf",
+        "DXF/Tophat/Tophat_Side_Panel_100mm.DXF",
+        "DXF/Tophat/Tophat_Side_Panel_80mm.DXF",
+        "DXF/Tophat/Tophat_Top_Panel.dxf"
+      ],
+      "sheet": {
+        "width": 400,
+        "margin": 5
+      },
+      "gap": 0,
+      "note": "Job voron0-panels-strip with no spacing between parts (it has 3 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
       "id": "lasersaur-parts-strip",
       "title": "Lasersaur mechanical parts, on a strip",
       "kind": "laser-cut machine parts, many small pieces; strip 400 wide",
@@ -954,6 +1477,23 @@
       "gap": 2,
       "closedOnly": true,
       "note": "Job lasersaur-parts on an endless strip as wide as the short side of its sheet (600 x 400), with the same spacing and rotations: a real strip job, for judging push-apart. As there: job-mount-panels-v14.03.dxf is drawn for common-line cutting: neighbouring parts share an edge that is drawn once, so their outlines do not close as separate parts and only their holes would be nested. Left out until the loader can split such a drawing into parts."
+    },
+    {
+      "id": "lasersaur-parts-strip-gap0",
+      "title": "Lasersaur mechanical parts, on a strip, spacing 0",
+      "kind": "laser-cut machine parts, many small pieces; strip 400 wide",
+      "source": "lasersaur",
+      "format": "dxf",
+      "files": [
+        "docs/jobfiles/MechParts-v14.03.dxf"
+      ],
+      "sheet": {
+        "width": 400,
+        "margin": 5
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job lasersaur-parts-strip with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
     },
     {
       "id": "mendel90-frame-strip",
@@ -975,6 +1515,25 @@
       "note": "Job mendel90-frame on an endless strip as wide as the short side of its sheet (1220 x 610), with the same spacing and rotations: a real strip job, for judging push-apart."
     },
     {
+      "id": "mendel90-frame-strip-gap0",
+      "title": "Mendel90 printer frame (Dibond), on a strip, spacing 0",
+      "kind": "routed frame panels with many holes; strip 610 wide",
+      "source": "mendel90",
+      "format": "dxf",
+      "files": [
+        "dibond/sheets/frame_base.dxf",
+        "dibond/sheets/frame_gantry_and_y_carriage.dxf",
+        "dibond/sheets/frame_stays.dxf",
+        "dibond/sheets/y_heatshield.dxf"
+      ],
+      "sheet": {
+        "width": 610,
+        "margin": 5
+      },
+      "gap": 0,
+      "note": "Job mendel90-frame-strip with no spacing between parts (it has 4 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
       "id": "risha-compartments-x4-strip",
       "title": "Electronics compartment panels, 4 sets, on a strip",
       "kind": "small enclosure panels, several copies; strip 300 wide",
@@ -992,6 +1551,25 @@
       "copies": 4,
       "closedOnly": true,
       "note": "Job risha-compartments-x4 on an endless strip as wide as the short side of its sheet (600 x 300), with the same spacing and rotations: a real strip job, for judging push-apart."
+    },
+    {
+      "id": "risha-compartments-x4-strip-gap0",
+      "title": "Electronics compartment panels, 4 sets, on a strip, spacing 0",
+      "kind": "small enclosure panels, several copies; strip 300 wide",
+      "source": "risha",
+      "format": "dxf",
+      "files": [
+        "Compartment1.DXF",
+        "Compartment2.DXF"
+      ],
+      "sheet": {
+        "width": 300,
+        "margin": 5
+      },
+      "gap": 0,
+      "copies": 4,
+      "closedOnly": true,
+      "note": "Job risha-compartments-x4-strip with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
     },
     {
       "id": "skylark-wall-strip",
@@ -1012,6 +1590,26 @@
       },
       "gap": 12,
       "note": "Job skylark-wall on an endless strip as wide as the short side of its sheet (2440 x 1220), with the same spacing and rotations: a real strip job, for judging push-apart."
+    },
+    {
+      "id": "skylark-wall-strip-gap0",
+      "title": "WikiHouse Skylark wall block C-S-1, on a strip, spacing 0",
+      "kind": "CNC plywood building block, long parts plus small pegs; strip 1220 wide",
+      "source": "skylark",
+      "format": "dxf",
+      "files": [
+        "SKYLARK150/Walls/C-S-1/C-S-1_cnc/C-S-1-A.dxf",
+        "SKYLARK150/Walls/C-S-1/C-S-1_cnc/C-S-1-B.dxf",
+        "SKYLARK150/Walls/C-S-1/C-S-1_cnc/C-S-1-C.dxf",
+        "SKYLARK150/Walls/C-S-1/C-S-1_cnc/C-S-1-D.dxf",
+        "SKYLARK150/Walls/C-S-1/C-S-1_cnc/C-S-1-E.dxf"
+      ],
+      "sheet": {
+        "width": 1220,
+        "margin": 10
+      },
+      "gap": 0,
+      "note": "Job skylark-wall-strip with no spacing between parts (it has 12 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
     },
     {
       "id": "skylark-roof-strip",
@@ -1042,6 +1640,34 @@
       "note": "Job skylark-roof on an endless strip as wide as the short side of its sheet (2440 x 1220), with the same spacing and rotations: a real strip job, for judging push-apart."
     },
     {
+      "id": "skylark-roof-strip-gap0",
+      "title": "WikiHouse Skylark roof block R-S, on a strip, spacing 0",
+      "kind": "CNC plywood building block, long parts plus small pegs; strip 1220 wide",
+      "source": "skylark",
+      "format": "dxf",
+      "files": [
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-A.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-B.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-C.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-D.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-E.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-F.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-G.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-H.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-I.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-J.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-K.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-L.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-M.dxf"
+      ],
+      "sheet": {
+        "width": 1220,
+        "margin": 10
+      },
+      "gap": 0,
+      "note": "Job skylark-roof-strip with no spacing between parts (it has 12 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
       "id": "mearm-v2-strip",
       "title": "MeArm robot arm v2, on a strip",
       "kind": "laser-cut robot arm kit, many small irregular parts; strip 200 wide",
@@ -1057,6 +1683,23 @@
       "gap": 1,
       "closedOnly": true,
       "note": "Job mearm-v2 on an endless strip as wide as the short side of its sheet (300 x 200), with the same spacing and rotations: a real strip job, for judging push-apart."
+    },
+    {
+      "id": "mearm-v2-strip-gap0",
+      "title": "MeArm robot arm v2, on a strip, spacing 0",
+      "kind": "laser-cut robot arm kit, many small irregular parts; strip 200 wide",
+      "source": "mearm",
+      "format": "dxf",
+      "files": [
+        "hardware/Robot Chassis/v2/MeArmV2.dxf"
+      ],
+      "sheet": {
+        "width": 200,
+        "margin": 3
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job mearm-v2-strip with no spacing between parts (it has 1 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
     },
     {
       "id": "openrov-2.7-strip",
@@ -1105,6 +1748,52 @@
       "note": "Job openrov-2.7 on an endless strip as wide as the short side of its sheet (600 x 300), with the same spacing and rotations: a real strip job, for judging push-apart."
     },
     {
+      "id": "openrov-2.7-strip-gap0",
+      "title": "OpenROV 2.7 acrylic parts, on a strip, spacing 0",
+      "kind": "underwater ROV, mixed plates, rings and brackets; strip 300 wide",
+      "source": "openrov",
+      "format": "dxf",
+      "files": [
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Aft Endcap/Aft Endcap Inner_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Aft Endcap/Aft Endcap Middle_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Aft Endcap/Aft Endcap Outer_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Forward Endcap/Forward Endcap Outer_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Forward Endcap/Forward Endcap_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Forward Endcap/Forward Endcap_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Polyfuse Adapter_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Aft/Electronics Chassis Main_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Aft/Electronics Chassis Main_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Aft/Electronics Chassis Servo Mount_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Aft/Electronics Chassis Side_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Aft/Electronics Chassis Wall_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Forward/Electronics Chassis Faceplate Mount Inner_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Forward/Electronics Chassis Faceplate Mount Outer_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Forward/Electronics Chassis Faceplate_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Endcaps/Electronics Endcaps Inner Flange_1.5 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Endcaps/Electronics Endcaps Inner Gland_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Endcaps/Electronics Endcaps Middle Flange_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Endcaps/Electronics Endcaps Outer Flange_1.5 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Endcaps/Electronics Endcaps Outer Gland Wall_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Main Structure/Bulkhead_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Main Structure/Handle_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Main Structure/Harness Pusher_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Main Structure/Top Plate_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Main Structure/Vertical Motor Mount_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Topside Adapter/Bottom_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Topside Adapter/RJ45Plate_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Topside Adapter/Side_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Topside Adapter/TerminalPlate_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Topside Adapter/Top_3 millimeter.dxf"
+      ],
+      "sheet": {
+        "width": 300,
+        "margin": 5
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job openrov-2.7-strip with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
       "id": "jpl-rover-body-strip",
       "title": "JPL Open Source Rover body plates, on a strip",
       "kind": "laser-cut rover body panels; strip 400 wide",
@@ -1126,6 +1815,29 @@
       "gap": 3,
       "copies": 2,
       "note": "Job jpl-rover-body on an endless strip as wide as the short side of its sheet (600 x 400), with the same spacing and rotations: a real strip job, for judging push-apart."
+    },
+    {
+      "id": "jpl-rover-body-strip-gap0",
+      "title": "JPL Open Source Rover body plates, on a strip, spacing 0",
+      "kind": "laser-cut rover body panels; strip 400 wide",
+      "source": "jpl-rover",
+      "format": "dxf",
+      "files": [
+        "mechanical/body/laser_cut_parts/dxf/back_plate_standoff.dxf",
+        "mechanical/body/laser_cut_parts/dxf/bottom_plate.dxf",
+        "mechanical/body/laser_cut_parts/dxf/front_plate_standoff.dxf",
+        "mechanical/body/laser_cut_parts/dxf/gap_slat.dxf",
+        "mechanical/body/laser_cut_parts/dxf/side_plate.dxf",
+        "mechanical/body/laser_cut_parts/dxf/top_front.dxf",
+        "mechanical/body/laser_cut_parts/dxf/top_rear.dxf"
+      ],
+      "sheet": {
+        "width": 400,
+        "margin": 5
+      },
+      "gap": 0,
+      "copies": 2,
+      "note": "Job jpl-rover-body-strip with no spacing between parts (it has 3 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
     },
     {
       "id": "lifetrac-plates-strip",
@@ -1163,6 +1875,41 @@
       "note": "Job lifetrac-plates on an endless strip as wide as the short side of its sheet (2440 x 1220), with the same spacing and rotations: a real strip job, for judging push-apart."
     },
     {
+      "id": "lifetrac-plates-strip-gap0",
+      "title": "LifeTrac tractor structural plates, on a strip, spacing 0",
+      "kind": "plasma-cut steel plates, large parts; strip 1220 wide",
+      "source": "lifetrac",
+      "format": "dxf",
+      "files": [
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P1_side-panel-outer-left.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P2_side-panel-outer-right.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P3_side-panel-inner.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P4_back-stiffener-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P5_front-stiffener-plate-centre.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P6_front-stiffener-plate-outer.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P7_bottom-stiffener-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P8_motor-mounting-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P9_arm-side-plate-inner.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P10_arm-side-plate-outer.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P11_arm-pivot-mount-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P12_bucket-back-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P13_bucket-bottom-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P14_bucket-side-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P15_platform-deck.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P16_platform-pivot-bracket.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P17_wheel-hub-lug-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P18_wheel-hub-gusset.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P19_bucket-cutting-edge.dxf"
+      ],
+      "sheet": {
+        "width": 1220,
+        "margin": 10
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job lifetrac-plates-strip with no spacing between parts (it has 10 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
       "id": "opentrons-ot1-strip",
       "title": "Opentrons OT-One plates and mounts, on a strip",
       "kind": "lab robot, a large baseplate and small mounts; strip 610 wide",
@@ -1188,6 +1935,31 @@
       "note": "Job opentrons-ot1 on an endless strip as wide as the short side of its sheet (1220 x 610), with the same spacing and rotations: a real strip job, for judging push-apart. As there: 1011_Baseplate_Rails.dxf is drawn for common-line cutting: neighbouring parts share an edge that is drawn once, so their outlines do not close as separate parts and only their holes would be nested. Left out until the loader can split such a drawing into parts."
     },
     {
+      "id": "opentrons-ot1-strip-gap0",
+      "title": "Opentrons OT-One plates and mounts, on a strip, spacing 0",
+      "kind": "lab robot, a large baseplate and small mounts; strip 610 wide",
+      "source": "opentrons",
+      "format": "dxf",
+      "files": [
+        "models/1001_A_Baseplate.dxf",
+        "models/1002_Motor_Mount_Plate.dxf",
+        "models/1005_Z_Rail_Spacer.dxf",
+        "models/1006_Pipette_Rail_Mount.dxf",
+        "models/1007_A_Motor Mount_Set.dxf",
+        "models/1009_Z_Motor_Lock.dxf",
+        "models/1012_Camera_Mount.dxf",
+        "models/1013_Etips_Rack_Top.dxf",
+        "models/1014_Etips_Rack_Bottom.dxf"
+      ],
+      "sheet": {
+        "width": 610,
+        "margin": 2
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job opentrons-ot1-strip with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
       "id": "reprappro-fisher-strip",
       "title": "RepRapPro Fisher delta printer panels, on a strip",
       "kind": "printer kit, long panels with thin strips; strip 400 wide",
@@ -1206,6 +1978,24 @@
       "note": "Job reprappro-fisher on an endless strip as wide as the short side of its sheet (600 x 400), with the same spacing and rotations: a real strip job, for judging push-apart."
     },
     {
+      "id": "reprappro-fisher-strip-gap0",
+      "title": "RepRapPro Fisher delta printer panels, on a strip, spacing 0",
+      "kind": "printer kit, long panels with thin strips; strip 400 wide",
+      "source": "reprappro-fisher",
+      "format": "dxf",
+      "files": [
+        "dxf/1195 - 02.DXF",
+        "dxf/1196 - 02.DXF"
+      ],
+      "sheet": {
+        "width": 400,
+        "margin": 5
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job reprappro-fisher-strip with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
       "id": "itopie-plates-strip",
       "title": "RepRap iTopie frame plates, on a strip",
       "kind": "CNC-cut MDF printer frame, big plates and small parts; strip 610 wide",
@@ -1221,6 +2011,23 @@
       "gap": 3,
       "closedOnly": true,
       "note": "Job itopie-plates on an endless strip as wide as the short side of its sheet (1220 x 610), with the same spacing and rotations: a real strip job, for judging push-apart."
+    },
+    {
+      "id": "itopie-plates-strip-gap0",
+      "title": "RepRap iTopie frame plates, on a strip, spacing 0",
+      "kind": "CNC-cut MDF printer frame, big plates and small parts; strip 610 wide",
+      "source": "itopie",
+      "format": "dxf",
+      "files": [
+        "build/output/iTopie_plates-LaserCut-16mm_thickness.dxf"
+      ],
+      "sheet": {
+        "width": 610,
+        "margin": 5
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job itopie-plates-strip with no spacing between parts (it has 3 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
     },
     {
       "id": "case-x3-strip",
@@ -1263,6 +2070,29 @@
       "auto": true
     },
     {
+      "id": "voron0-panels-auto-gap0",
+      "title": "Voron 0 enclosure panels, no sheet, spacing 0",
+      "kind": "3D-printer enclosure, acrylic panels; no sheet (Auto)",
+      "source": "voron0",
+      "format": "dxf",
+      "files": [
+        "DXF/Bottom_Panel.dxf",
+        "DXF/Deck_Panel.dxf",
+        "DXF/Front_Panel.dxf",
+        "DXF/Mid_Panel.dxf",
+        "DXF/Motor_Panel.dxf",
+        "DXF/Rear_Panel_Bottom.dxf",
+        "DXF/Rear_Panel_Top.dxf",
+        "DXF/Side_Panel.dxf",
+        "DXF/Tophat/Tophat_Side_Panel_100mm.DXF",
+        "DXF/Tophat/Tophat_Side_Panel_80mm.DXF",
+        "DXF/Tophat/Tophat_Top_Panel.dxf"
+      ],
+      "gap": 0,
+      "note": "Job voron0-panels-auto with no spacing between parts (it has 3 there): parts may touch and share a cut line, which the nester then ranks before the leftover.",
+      "auto": true
+    },
+    {
       "id": "lasersaur-parts-auto",
       "title": "Lasersaur mechanical parts, no sheet",
       "kind": "laser-cut machine parts, many small pieces; no sheet (Auto)",
@@ -1274,6 +2104,20 @@
       "gap": 2,
       "closedOnly": true,
       "note": "Job lasersaur-parts with no sheet at all, as the app's Auto mode nests it: the same drawings, spacing and rotations, judged by the area of the nest's bounding box. For judging push-apart where no sheet is given.",
+      "auto": true
+    },
+    {
+      "id": "lasersaur-parts-auto-gap0",
+      "title": "Lasersaur mechanical parts, no sheet, spacing 0",
+      "kind": "laser-cut machine parts, many small pieces; no sheet (Auto)",
+      "source": "lasersaur",
+      "format": "dxf",
+      "files": [
+        "docs/jobfiles/MechParts-v14.03.dxf"
+      ],
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job lasersaur-parts-auto with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover.",
       "auto": true
     },
     {
@@ -1293,6 +2137,22 @@
       "auto": true
     },
     {
+      "id": "mendel90-frame-auto-gap0",
+      "title": "Mendel90 printer frame (Dibond), no sheet, spacing 0",
+      "kind": "routed frame panels with many holes; no sheet (Auto)",
+      "source": "mendel90",
+      "format": "dxf",
+      "files": [
+        "dibond/sheets/frame_base.dxf",
+        "dibond/sheets/frame_gantry_and_y_carriage.dxf",
+        "dibond/sheets/frame_stays.dxf",
+        "dibond/sheets/y_heatshield.dxf"
+      ],
+      "gap": 0,
+      "note": "Job mendel90-frame-auto with no spacing between parts (it has 4 there): parts may touch and share a cut line, which the nester then ranks before the leftover.",
+      "auto": true
+    },
+    {
       "id": "risha-compartments-x4-auto",
       "title": "Electronics compartment panels, 4 sets, no sheet",
       "kind": "small enclosure panels, several copies; no sheet (Auto)",
@@ -1306,6 +2166,22 @@
       "copies": 4,
       "closedOnly": true,
       "note": "Job risha-compartments-x4 with no sheet at all, as the app's Auto mode nests it: the same drawings, spacing and rotations, judged by the area of the nest's bounding box. For judging push-apart where no sheet is given.",
+      "auto": true
+    },
+    {
+      "id": "risha-compartments-x4-auto-gap0",
+      "title": "Electronics compartment panels, 4 sets, no sheet, spacing 0",
+      "kind": "small enclosure panels, several copies; no sheet (Auto)",
+      "source": "risha",
+      "format": "dxf",
+      "files": [
+        "Compartment1.DXF",
+        "Compartment2.DXF"
+      ],
+      "gap": 0,
+      "copies": 4,
+      "closedOnly": true,
+      "note": "Job risha-compartments-x4-auto with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover.",
       "auto": true
     },
     {
@@ -1323,6 +2199,23 @@
       ],
       "gap": 12,
       "note": "Job skylark-wall with no sheet at all, as the app's Auto mode nests it: the same drawings, spacing and rotations, judged by the area of the nest's bounding box. For judging push-apart where no sheet is given.",
+      "auto": true
+    },
+    {
+      "id": "skylark-wall-auto-gap0",
+      "title": "WikiHouse Skylark wall block C-S-1, no sheet, spacing 0",
+      "kind": "CNC plywood building block, long parts plus small pegs; no sheet (Auto)",
+      "source": "skylark",
+      "format": "dxf",
+      "files": [
+        "SKYLARK150/Walls/C-S-1/C-S-1_cnc/C-S-1-A.dxf",
+        "SKYLARK150/Walls/C-S-1/C-S-1_cnc/C-S-1-B.dxf",
+        "SKYLARK150/Walls/C-S-1/C-S-1_cnc/C-S-1-C.dxf",
+        "SKYLARK150/Walls/C-S-1/C-S-1_cnc/C-S-1-D.dxf",
+        "SKYLARK150/Walls/C-S-1/C-S-1_cnc/C-S-1-E.dxf"
+      ],
+      "gap": 0,
+      "note": "Job skylark-wall-auto with no spacing between parts (it has 12 there): parts may touch and share a cut line, which the nester then ranks before the leftover.",
       "auto": true
     },
     {
@@ -1351,6 +2244,31 @@
       "auto": true
     },
     {
+      "id": "skylark-roof-auto-gap0",
+      "title": "WikiHouse Skylark roof block R-S, no sheet, spacing 0",
+      "kind": "CNC plywood building block, long parts plus small pegs; no sheet (Auto)",
+      "source": "skylark",
+      "format": "dxf",
+      "files": [
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-A.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-B.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-C.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-D.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-E.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-F.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-G.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-H.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-I.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-J.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-K.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-L.dxf",
+        "SKYLARK150/Roofs/R-S/R-S_cnc/R-S-M.dxf"
+      ],
+      "gap": 0,
+      "note": "Job skylark-roof-auto with no spacing between parts (it has 12 there): parts may touch and share a cut line, which the nester then ranks before the leftover.",
+      "auto": true
+    },
+    {
       "id": "mearm-v2-auto",
       "title": "MeArm robot arm v2, no sheet",
       "kind": "laser-cut robot arm kit, many small irregular parts; no sheet (Auto)",
@@ -1362,6 +2280,20 @@
       "gap": 1,
       "closedOnly": true,
       "note": "Job mearm-v2 with no sheet at all, as the app's Auto mode nests it: the same drawings, spacing and rotations, judged by the area of the nest's bounding box. For judging push-apart where no sheet is given.",
+      "auto": true
+    },
+    {
+      "id": "mearm-v2-auto-gap0",
+      "title": "MeArm robot arm v2, no sheet, spacing 0",
+      "kind": "laser-cut robot arm kit, many small irregular parts; no sheet (Auto)",
+      "source": "mearm",
+      "format": "dxf",
+      "files": [
+        "hardware/Robot Chassis/v2/MeArmV2.dxf"
+      ],
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job mearm-v2-auto with no spacing between parts (it has 1 there): parts may touch and share a cut line, which the nester then ranks before the leftover.",
       "auto": true
     },
     {
@@ -1408,6 +2340,49 @@
       "auto": true
     },
     {
+      "id": "openrov-2.7-auto-gap0",
+      "title": "OpenROV 2.7 acrylic parts, no sheet, spacing 0",
+      "kind": "underwater ROV, mixed plates, rings and brackets; no sheet (Auto)",
+      "source": "openrov",
+      "format": "dxf",
+      "files": [
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Aft Endcap/Aft Endcap Inner_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Aft Endcap/Aft Endcap Middle_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Aft Endcap/Aft Endcap Outer_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Forward Endcap/Forward Endcap Outer_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Forward Endcap/Forward Endcap_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Forward Endcap/Forward Endcap_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Battery Tubes/Polyfuse Adapter_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Aft/Electronics Chassis Main_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Aft/Electronics Chassis Main_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Aft/Electronics Chassis Servo Mount_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Aft/Electronics Chassis Side_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Aft/Electronics Chassis Wall_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Forward/Electronics Chassis Faceplate Mount Inner_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Forward/Electronics Chassis Faceplate Mount Outer_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Chassis/Electronics Chassis Forward/Electronics Chassis Faceplate_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Endcaps/Electronics Endcaps Inner Flange_1.5 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Endcaps/Electronics Endcaps Inner Gland_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Endcaps/Electronics Endcaps Middle Flange_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Endcaps/Electronics Endcaps Outer Flange_1.5 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Electroincs Tube/Electronics Endcaps/Electronics Endcaps Outer Gland Wall_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Main Structure/Bulkhead_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Main Structure/Handle_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Main Structure/Harness Pusher_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Main Structure/Top Plate_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Main Structure/Vertical Motor Mount_6 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Topside Adapter/Bottom_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Topside Adapter/RJ45Plate_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Topside Adapter/Side_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Topside Adapter/TerminalPlate_3 millimeter.dxf",
+        "CAD_Files_OpenROV_v2_7/DXF/Topside Adapter/Top_3 millimeter.dxf"
+      ],
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job openrov-2.7-auto with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover.",
+      "auto": true
+    },
+    {
       "id": "jpl-rover-body-auto",
       "title": "JPL Open Source Rover body plates, no sheet",
       "kind": "laser-cut rover body panels; no sheet (Auto)",
@@ -1425,6 +2400,26 @@
       "gap": 3,
       "copies": 2,
       "note": "Job jpl-rover-body with no sheet at all, as the app's Auto mode nests it: the same drawings, spacing and rotations, judged by the area of the nest's bounding box. For judging push-apart where no sheet is given.",
+      "auto": true
+    },
+    {
+      "id": "jpl-rover-body-auto-gap0",
+      "title": "JPL Open Source Rover body plates, no sheet, spacing 0",
+      "kind": "laser-cut rover body panels; no sheet (Auto)",
+      "source": "jpl-rover",
+      "format": "dxf",
+      "files": [
+        "mechanical/body/laser_cut_parts/dxf/back_plate_standoff.dxf",
+        "mechanical/body/laser_cut_parts/dxf/bottom_plate.dxf",
+        "mechanical/body/laser_cut_parts/dxf/front_plate_standoff.dxf",
+        "mechanical/body/laser_cut_parts/dxf/gap_slat.dxf",
+        "mechanical/body/laser_cut_parts/dxf/side_plate.dxf",
+        "mechanical/body/laser_cut_parts/dxf/top_front.dxf",
+        "mechanical/body/laser_cut_parts/dxf/top_rear.dxf"
+      ],
+      "gap": 0,
+      "copies": 2,
+      "note": "Job jpl-rover-body-auto with no spacing between parts (it has 3 there): parts may touch and share a cut line, which the nester then ranks before the leftover.",
       "auto": true
     },
     {
@@ -1460,6 +2455,38 @@
       "auto": true
     },
     {
+      "id": "lifetrac-plates-auto-gap0",
+      "title": "LifeTrac tractor structural plates, no sheet, spacing 0",
+      "kind": "plasma-cut steel plates, large parts; no sheet (Auto)",
+      "source": "lifetrac",
+      "format": "dxf",
+      "files": [
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P1_side-panel-outer-left.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P2_side-panel-outer-right.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P3_side-panel-inner.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P4_back-stiffener-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P5_front-stiffener-plate-centre.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P6_front-stiffener-plate-outer.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P7_bottom-stiffener-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P8_motor-mounting-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P9_arm-side-plate-inner.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P10_arm-side-plate-outer.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P11_arm-pivot-mount-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P12_bucket-back-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P13_bucket-bottom-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P14_bucket-side-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P15_platform-deck.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P16_platform-pivot-bracket.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P17_wheel-hub-lug-plate.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P18_wheel-hub-gusset.dxf",
+        "LifeTrac-v25/DESIGN-STRUCTURAL/drawings/generated/dxf/P19_bucket-cutting-edge.dxf"
+      ],
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job lifetrac-plates-auto with no spacing between parts (it has 10 there): parts may touch and share a cut line, which the nester then ranks before the leftover.",
+      "auto": true
+    },
+    {
       "id": "opentrons-ot1-auto",
       "title": "Opentrons OT-One plates and mounts, no sheet",
       "kind": "lab robot, a large baseplate and small mounts; no sheet (Auto)",
@@ -1482,6 +2509,28 @@
       "auto": true
     },
     {
+      "id": "opentrons-ot1-auto-gap0",
+      "title": "Opentrons OT-One plates and mounts, no sheet, spacing 0",
+      "kind": "lab robot, a large baseplate and small mounts; no sheet (Auto)",
+      "source": "opentrons",
+      "format": "dxf",
+      "files": [
+        "models/1001_A_Baseplate.dxf",
+        "models/1002_Motor_Mount_Plate.dxf",
+        "models/1005_Z_Rail_Spacer.dxf",
+        "models/1006_Pipette_Rail_Mount.dxf",
+        "models/1007_A_Motor Mount_Set.dxf",
+        "models/1009_Z_Motor_Lock.dxf",
+        "models/1012_Camera_Mount.dxf",
+        "models/1013_Etips_Rack_Top.dxf",
+        "models/1014_Etips_Rack_Bottom.dxf"
+      ],
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job opentrons-ot1-auto with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover.",
+      "auto": true
+    },
+    {
       "id": "reprappro-fisher-auto",
       "title": "RepRapPro Fisher delta printer panels, no sheet",
       "kind": "printer kit, long panels with thin strips; no sheet (Auto)",
@@ -1497,6 +2546,21 @@
       "auto": true
     },
     {
+      "id": "reprappro-fisher-auto-gap0",
+      "title": "RepRapPro Fisher delta printer panels, no sheet, spacing 0",
+      "kind": "printer kit, long panels with thin strips; no sheet (Auto)",
+      "source": "reprappro-fisher",
+      "format": "dxf",
+      "files": [
+        "dxf/1195 - 02.DXF",
+        "dxf/1196 - 02.DXF"
+      ],
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job reprappro-fisher-auto with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover.",
+      "auto": true
+    },
+    {
       "id": "itopie-plates-auto",
       "title": "RepRap iTopie frame plates, no sheet",
       "kind": "CNC-cut MDF printer frame, big plates and small parts; no sheet (Auto)",
@@ -1508,6 +2572,20 @@
       "gap": 3,
       "closedOnly": true,
       "note": "Job itopie-plates with no sheet at all, as the app's Auto mode nests it: the same drawings, spacing and rotations, judged by the area of the nest's bounding box. For judging push-apart where no sheet is given.",
+      "auto": true
+    },
+    {
+      "id": "itopie-plates-auto-gap0",
+      "title": "RepRap iTopie frame plates, no sheet, spacing 0",
+      "kind": "CNC-cut MDF printer frame, big plates and small parts; no sheet (Auto)",
+      "source": "itopie",
+      "format": "dxf",
+      "files": [
+        "build/output/iTopie_plates-LaserCut-16mm_thickness.dxf"
+      ],
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job itopie-plates-auto with no spacing between parts (it has 3 there): parts may touch and share a cut line, which the nester then ranks before the leftover.",
       "auto": true
     },
     {

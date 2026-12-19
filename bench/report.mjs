@@ -19,7 +19,11 @@ const secs = (v) => (v < 10 ? `${v.toFixed(1)} s` : `${v.toFixed(0)} s`)
 
 // Reports written before jobs without a sheet existed have no mode.
 const modeOf = (r) => r.mode ?? (r.length != null ? 'strip' : 'sheets')
-const variant = (r) => (r.id.endsWith('-strip') ? 'strip' : r.id.endsWith('-auto') ? 'auto' : '')
+// (A job's spacing-0 twin, "<id>-gap0", belongs with the job.)
+const variant = (r) => {
+  const id = r.id.replace(/-gap0$/, '')
+  return id.endsWith('-strip') ? 'strip' : id.endsWith('-auto') ? 'auto' : ''
+}
 const groups = [
   ['Real projects', 'Drawings from public open-hardware repositories, on stock sizes I picked for them.', (r) => !r.id.startsWith('esicup-') && r.source !== 'this repository' && !variant(r)],
   ['Your fixtures', 'The two files already in the repository.', (r) => r.source === 'this repository' && !variant(r)],

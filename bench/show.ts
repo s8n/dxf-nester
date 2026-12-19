@@ -3,18 +3,21 @@
 //
 //   npx vite-node bench/show.ts              all jobs whose files are present
 //   npx vite-node bench/show.ts case voron   only jobs whose id contains a word
+//   npx vite-node bench/show.ts -- --parallel 8   nest up to 8 jobs at a time, each in its own process
 //   npx vite-node bench/show.ts -- --tighten then "Tighten the nest" at its default amount of work, where it applies
 //                                            (strips and jobs without a sheet); each job keeps its figure from before
 //
 // Uses nest(), the same sequence of passes the app runs, on the same Rust
 // engine (one pass after the other, so slower than the app's worker pool).
 
+import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { beginTighten, createNestContext, endPhase, phaseBest, runPhase, tightenMoves } from '../src/nest/core'
 import type { NestPart, NestResult } from '../src/nest/core'
 import { nestJob, BENCH_DIR, jobAvailable, loadJob, measure, readManifest } from './lib'
-import type { LoadedJob } from './lib'
+import type { Job, LoadedJob } from './lib'
 
 export interface JobReport {
   id: string
@@ -114,14 +117,15 @@ const args = process.argv.slice(2)
 const at = args.indexOf('--improve')
 const improve = at >= 0 ? Math.max(0, parseInt(args[at + 1] ?? '', 10) || 0) : 200
 const tighten = args.includes('--tighten')
-const words = args.filter((w, i) => !w.startsWith('--') && (at < 0 || i !== at + 1))
-const reports: JobReport[] = []
-for (const job of manifest.jobs) {
-  if (words.length && !words.some((w) => job.id.includes(w))) continue
-  if (!jobAvailable(job)) {
-    console.log(`${job.id}: files missing, skipped (run: node bench/fetch.mjs)`)
-    continue
-  }
+// --parallel N: up to N jobs at a time, each in a process of its own (this script again, with --job).
+const flagValue = (name: string): string | null => (args.indexOf(name) >= 0 ? (args[args.indexOf(name) + 1] ?? '') : null)
+const parallel = Math.max(1, parseInt(flagValue('--parallel') ?? '1', 10) || 1)
+const only1 = flagValue('--job')
+const valued = ['--improve', '--parallel', '--job']
+const words = args.filter((w, i) => !w.startsWith('--') && !valued.includes(args[i - 1]))
+
+/** Nest one job and describe the result; also the line printed for it. */
+function reportJob(job: Job): { report: JobReport; line: string } {
   const loaded = loadJob(job)
   const pieces = loaded.parts.reduce((s, p) => s + p.count, 0)
   const t0 = performance.now()
@@ -167,8 +171,7 @@ for (const job of manifest.jobs) {
     warnings: loaded.warnings,
     svg: draw(loaded, res),
   }
-  reports.push(report)
-  console.log(
+  const line =
     `${job.id}: ${report.placed}/${pieces} placed, ` +
       (strip
         ? `length ${length!.toFixed(2)} (no waste: ${report.ideal.toFixed(2)}), `
@@ -178,8 +181,53 @@ for (const job of manifest.jobs) {
       (tightened ? `tightened from ${tightened.before.toFixed(2)} in ${tightened.seconds.toFixed(1)} s, ` : '') +
       `${(utilization * 100).toFixed(1)} % used, ${seconds.toFixed(1)} s` +
       (report.placed < pieces ? '  << NOT ALL PLACED' : '')
-  )
+  return { report, line }
 }
+
+/** The same in a process of its own. */
+function reportJobApart(job: Job): Promise<{ report: JobReport; line: string }> {
+  return new Promise((resolve, reject) => {
+    const pass = ['--improve', String(improve), ...(tighten ? ['--tighten'] : []), '--job', job.id]
+    const child = spawn(process.execPath, [...process.execArgv, process.argv[1], fileURLToPath(import.meta.url), '--', ...pass], { stdio: ['ignore', 'pipe', 'inherit'] })
+    const out: Buffer[] = []
+    child.stdout.on('data', (d: Buffer) => out.push(d))
+    child.on('error', reject)
+    child.on('exit', (code) => {
+      const found = Buffer.concat(out).toString().split('\n').find((l) => l.startsWith('{"report"'))
+      if (code === 0 && found) resolve(JSON.parse(found) as { report: JobReport; line: string })
+      else reject(new Error(`job ${job.id} failed (exit ${code})`))
+    })
+  })
+}
+
+if (only1 != null) {
+  const job = manifest.jobs.find((j) => j.id === only1)
+  if (!job) throw new Error(`no job ${only1}`)
+  process.stdout.write(JSON.stringify(reportJob(job)) + '\n', () => process.exit(0))
+  await new Promise(() => {})
+}
+
+const wanted: Job[] = []
+for (const job of manifest.jobs) {
+  if (words.length && !words.some((w) => job.id.includes(w))) continue
+  if (!jobAvailable(job)) {
+    console.log(`${job.id}: files missing, skipped (run: node bench/fetch.mjs)`)
+    continue
+  }
+  wanted.push(job)
+}
+// Up to `parallel` jobs at a time; the report keeps the manifest's order.
+const reports: JobReport[] = new Array(wanted.length)
+let next = 0
+const worker = async (): Promise<void> => {
+  while (next < wanted.length) {
+    const k = next++
+    const { report, line } = parallel > 1 ? await reportJobApart(wanted[k]) : reportJob(wanted[k])
+    reports[k] = report
+    console.log(line)
+  }
+}
+await Promise.all(Array.from({ length: parallel }, worker))
 const outDir = join(BENCH_DIR, 'out')
 mkdirSync(outDir, { recursive: true })
 writeFileSync(join(outDir, 'nests.json'), JSON.stringify(reports.map((r) => ({ ...r, improve, tighten }))))
