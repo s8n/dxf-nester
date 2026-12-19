@@ -52,8 +52,6 @@ const els = {
   clearParts: $('clear-parts'),
   gap: $<HTMLInputElement>('opt-gap'),
   merge: $<HTMLInputElement>('opt-merge'),
-  perSheet: $<HTMLInputElement>('opt-per-sheet'),
-  perSheetRow: $('per-sheet-row'),
   blocks: $<HTMLInputElement>('opt-blocks'),
   grouping: $<HTMLSelectElement>('opt-grouping'),
   rotation: $<HTMLSelectElement>('opt-rotation'),
@@ -86,6 +84,9 @@ const els = {
   resultSection: $('result-section'),
   stats: $('stats'),
   downloadBtn: $<HTMLButtonElement>('download-btn'),
+  downloadMenu: $('download-menu'),
+  downloadOne: $<HTMLButtonElement>('download-one'),
+  downloadEach: $<HTMLButtonElement>('download-each'),
   messages: $('messages'),
   tabParts: $<HTMLButtonElement>('tab-parts'),
   tabNested: $<HTMLButtonElement>('tab-nested'),
@@ -118,7 +119,6 @@ const SETTINGS_KEY = 'dxf-nester:settings'
 const settingControls: Record<string, HTMLInputElement | HTMLSelectElement> = {
   gap: els.gap,
   merge: els.merge,
-  perSheet: els.perSheet,
   blocks: els.blocks,
   grouping: els.grouping,
   rotation: els.rotation,
@@ -912,7 +912,11 @@ function finishNest(result: NestResult, elapsedMs: number, askedResolution: numb
 function showResult(result: NestResult, elapsedMs: number, fit: boolean, first = true): void {
   state.result = result
   if (first) syncUi()
-  els.perSheetRow.hidden = result.sheets.length < 2
+  // With several sheets the download button opens a choice of one file or one per sheet.
+  const severalSheets = result.sheets.length > 1
+  els.downloadBtn.textContent = severalSheets ? 'Download nested DXF ▾' : 'Download nested DXF'
+  els.downloadBtn.setAttribute('aria-haspopup', severalSheets ? 'menu' : 'false')
+  closeDownloadMenu()
   showStats(result, elapsedMs)
   setTab('nested')
   if (fit) fitNestedView()
@@ -1006,7 +1010,14 @@ function layerName(name: string, used: Set<string>): string {
   return out
 }
 
-function download(): void {
+function closeDownloadMenu(): void {
+  els.downloadMenu.hidden = true
+  els.downloadBtn.setAttribute('aria-expanded', 'false')
+}
+
+/** `perSheet`: a file for every sheet, each at the origin, instead of one file
+ * with the sheets side by side. */
+function download(perSheet: boolean): void {
   const result = state.result
   if (!result) return
   const layout = layoutSheets(result)
@@ -1021,7 +1032,6 @@ function download(): void {
   const layerMaps = new Map<number, Record<string, string>>()
   // One file per sheet, each sheet at the origin; or every sheet in one file,
   // side by side as on screen.
-  const perSheet = els.perSheet.checked && result.sheets.length > 1
   const files: PlacedGroup[][] = Array.from({ length: perSheet ? result.sheets.length : 1 }, () => [])
   for (const placement of result.placements) {
     const part = partById.get(placement.partId)
@@ -1133,7 +1143,31 @@ els.cancelBtn.addEventListener('click', () => {
   stopPool(false)
   message('Nesting cancelled.', 'warn')
 })
-els.downloadBtn.addEventListener('click', download)
+els.downloadBtn.addEventListener('click', () => {
+  if ((state.result?.sheets.length ?? 0) < 2) return download(false)
+  const open = els.downloadMenu.hidden
+  els.downloadMenu.hidden = !open
+  els.downloadBtn.setAttribute('aria-expanded', String(open))
+  if (open) els.downloadOne.focus()
+})
+els.downloadOne.addEventListener('click', () => {
+  closeDownloadMenu()
+  download(false)
+})
+els.downloadEach.addEventListener('click', () => {
+  closeDownloadMenu()
+  download(true)
+})
+// Clicking elsewhere, or Escape, closes the menu.
+document.addEventListener('click', (e) => {
+  if (!els.downloadMenu.hidden && !(e.target as HTMLElement).closest('.download')) closeDownloadMenu()
+})
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !els.downloadMenu.hidden) {
+    closeDownloadMenu()
+    els.downloadBtn.focus()
+  }
+})
 els.tabParts.addEventListener('click', () => {
   setTab('parts')
   fitPartsView()

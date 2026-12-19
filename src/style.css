@@ -306,6 +306,42 @@ button.ghost {
   color: var(--muted);
 }
 
+.download {
+  position: relative;
+}
+
+/* Choices that open above the download button when a nest has several sheets. */
+.menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 4px);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.menu[hidden] {
+  display: none;
+}
+
+.menu button {
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+}
+
+.menu button:hover,
+.menu button:focus-visible {
+  background: var(--panel-2);
+}
+
 .actions {
   display: flex;
   flex-direction: column;

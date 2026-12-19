@@ -95,13 +95,14 @@ part, so importers like LightBurn can select and configure each part directly. W
 *By layer* grouping the original layers are kept instead. All layers are declared in
 a layer table with distinct colors.
 
-Two options sit above the download button:
+When a nest needs more than one sheet, the download button opens a choice: all
+sheets in one DXF, side by side as in the preview, or a `nested-sheet-N.dxf` for every
+sheet, each with its sheet at the origin. (The browser may ask once whether the page
+may download several files.) With a single sheet the button just downloads.
 
-- **One file per sheet** (offered when the nest needs more than one sheet): a
-  `nested-sheet-N.dxf` for every sheet, each with its sheet at the origin, instead of
-  one file with the sheets side by side. The browser may ask once whether the page may
-  download several files.
-- **Each part as a block** (experimental): every placed part is written as a DXF block
+One export option is under Advanced:
+
+- **Export each part as a block** (experimental): every placed part is written as a DXF block
   of its own, placed by one `INSERT`, instead of loose entities. A program that
   imports a block as one object then gives you a group per part, which saves
   regrouping by hand before moving a single part. Programs differ in how they read
