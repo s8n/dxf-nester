@@ -465,6 +465,22 @@ Each entry says what was measured and, where the code survives, where to find it
   length as well as area). No job changed.
 - **An extra order treating parts within 5 % in area as equal.** Two jobs better, two
   worse, 25 % more time. (`fe680a5`)
+- **Climbing from the best two or three nests in turn** instead of only the best (the
+  best few different nests of the random orders, each climbed from in its own batches).
+  Tried because iTopie at spacing 0 came out with a poor leftover after a change of
+  ranking rule, though a better nest under the same rule was known. All 113 jobs at 200
+  layouts, with the default random numbers and three other sets, each compared with
+  one chain on the same numbers (stock better / worse):
+
+  | | Fixed sheets | Academic strips | Real strips | No sheet |
+  |---|---|---|---|---|
+  | 2 chains, default numbers | −0.33 %, 11 / 6 | −0.59 %, 7 / 3 | +0.21 %, 3 / 7 | 0.00 %, 5 / 10 |
+  | 2 chains, all four sets | −0.15 %, 40 / 41 | −0.25 %, 26 / 19 | −0.06 %, 23 / 19 | +0.22 %, 23 / 32 |
+
+  On the default numbers alone it looked like a gain on sheets; over four sets it is
+  a wash (the leftover score on sheets: 35 better, 35 worse). Three chains were no
+  better than two. iTopie's poor nest was luck: two of the three other sets of random
+  numbers find the good one with a single chain.
 - **Jostling** (Dowsland et al. 1998): repack from the opposite corner in the order
   the parts lie in the previous layout, back and forth, as one layout in eight. Worse:
   0 better, 5 worse academic. A chain of 20 jostle passes was almost always longer
@@ -940,6 +956,13 @@ placed fewer parts in any variant.
   along a slanted edge share a cell or two; with overlap counted as area, overlap
   minimisation stalled on such slivers. A cost that grows like the square root of
   the overlap (sparrow's) fixed that.
+- **One run of the search is one draw.** With other random numbers for the improvement
+  orders and nothing else changed, stock on the fixed-sheet jobs moved by 0.0, +0.3 and
+  +0.7 % on average, and a third to a half of the jobs moved either way. A change to
+  the search that shows less than that on the default numbers has shown nothing: run
+  it on a few sets of numbers, each against the unchanged search on the same set. The
+  default numbers also come out better than the three others tried, which is what
+  tuning against one set does.
 - **Compare a slow mode with the ordinary search given the same time**, not with
   200 layouts: given 5 minutes, hill climbing alone solved dighe1 to 96.9 %.
 
