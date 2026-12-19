@@ -75,6 +75,12 @@ export interface NestOptions {
    * nothing is shared and only the leftover counts.
    */
   prefer?: 'shared' | 'leftover'
+  /**
+   * Strips only, off by default: after the search, this many moves of
+   * push-apart (nest-core/src/squeeze.rs), a slow mode that lets parts
+   * overlap to shorten the strip further.
+   */
+  squeeze?: number
 }
 
 export interface Placement {

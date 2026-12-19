@@ -200,3 +200,49 @@ fn overlap_count_counts_coinciding_bits_across_word_boundaries() {
     assert_eq!(overlap_count(&occ, &mask, 30, 4), 20); // rows partly outside the band
     assert_eq!(overlap_count(&occ, &mask, 50, 2), 0);
 }
+
+fn tri_part(id: i32, w: f64, h: f64, count: u32) -> NestPart {
+    NestPart::new(id, vec![vec![Pt { x: 0.0, y: 0.0 }, Pt { x: w, y: 0.0 }, Pt { x: w * 0.3, y: h }]], vec![], count)
+}
+
+#[test]
+fn layout_check_finds_overlap_and_accepts_touching() {
+    use nest_core::check::layout_faults;
+    let parts = vec![rect_part(1, 10.0, 10.0, 2)];
+    let o = NestOptions { gap: 0.0, sheet_width: Some(30.0), ..opts() };
+    let ctx = NestContext::with_own_rotations(parts.clone(), o.clone()).unwrap();
+    let mut res = nest(parts, o, 0, |_, _| {});
+    assert!(layout_faults(&ctx, &res, 2000.0).is_empty());
+    // Side by side, touching: fine. Pushed half a unit into each other: not.
+    res.placements[0].tx = 0.0;
+    res.placements[0].ty = 0.0;
+    res.placements[0].theta = 0.0;
+    res.placements[1] = nest_core::Placement { tx: 10.0, ..res.placements[0].clone() };
+    assert!(layout_faults(&ctx, &res, 2000.0).is_empty());
+    res.placements[1].tx = 9.5;
+    assert!(!layout_faults(&ctx, &res, 2000.0).is_empty());
+    // One inside the other, no edges crossing: found by area.
+    res.placements[1].tx = 0.0;
+    assert!(!layout_faults(&ctx, &res, 2000.0).is_empty());
+}
+
+#[test]
+fn squeeze_is_off_by_default_and_keeps_strips_valid() {
+    use nest_core::check::layout_faults;
+    use nest_core::squeeze::squeeze;
+    let parts = vec![tri_part(1, 9.0, 7.0, 6), rect_part(2, 6.0, 4.0, 5), tri_part(3, 5.0, 8.0, 4)];
+    let o = NestOptions { gap: 0.5, sheet_width: Some(25.0), resolution: None, ..opts() };
+    let plain = nest(parts.clone(), o.clone(), 20, |_, _| {});
+    // The option is off unless set: the same nest as without it.
+    let off = nest(parts.clone(), NestOptions { squeeze: Some(0), ..o.clone() }, 20, |_, _| {});
+    assert_eq!(serde_json::to_string(&plain).unwrap(), serde_json::to_string(&off).unwrap());
+    let ctx = NestContext::with_own_rotations(parts.clone(), o.clone()).unwrap();
+    let a = squeeze(&ctx, &plain, 20_000);
+    let b = squeeze(&ctx, &plain, 20_000);
+    assert_eq!(serde_json::to_string(&a).unwrap(), serde_json::to_string(&b).unwrap(), "deterministic");
+    assert!(layout_faults(&ctx, &a, 2000.0).is_empty(), "{:?}", layout_faults(&ctx, &a, 2000.0));
+    assert!(a.sheets[0].used_h <= plain.sheets[0].used_h + 1e-9);
+    // Through the option, the same.
+    let via = nest(parts, NestOptions { squeeze: Some(20_000), ..o }, 20, |_, _| {});
+    assert_eq!(serde_json::to_string(&a).unwrap(), serde_json::to_string(&via).unwrap());
+}

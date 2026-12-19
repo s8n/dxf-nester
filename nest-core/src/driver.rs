@@ -139,7 +139,7 @@ fn stock_rect(ctx: &NestContext, s: &SheetInfo) -> (f64, f64) {
 }
 
 /// Leftover and shared cut line of a layout.
-fn measure_layout(ctx: &NestContext, placements: &[Placement], sheets: &[SheetInfo]) -> (Leftover, Option<f64>) {
+pub(crate) fn measure_layout(ctx: &NestContext, placements: &[Placement], sheets: &[SheetInfo]) -> (Leftover, Option<f64>) {
     let by_id = part_by_id(ctx);
     let rules = leftover_rules(&ctx.opts);
     let mut out = Leftover::default();
@@ -938,5 +938,9 @@ pub fn nest_in<F: FnMut(usize, usize)>(ctx: &mut NestContext, improve: usize, on
         }
         tried += size;
     }
-    finalize(ctx, &best.expect("a first pass").0)
+    let result = finalize(ctx, &best.expect("a first pass").0);
+    match ctx.opts.squeeze {
+        Some(budget) if budget > 0 => crate::squeeze::squeeze(ctx, &result, budget),
+        _ => result,
+    }
 }

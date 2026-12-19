@@ -40,11 +40,15 @@
 //! warms up once. Everything crosses the boundary as JSON, in the shapes that
 //! src/nest/core.ts declares as TypeScript types.
 
+// A validity check for tests and measurements; the web app has no use for it.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod check;
 pub mod compact;
 pub mod driver;
 pub mod grid;
 pub mod leftover;
 pub mod nest;
+pub mod squeeze;
 pub mod trig;
 
 pub use driver::{better_pass, finalize, nest, plan_balanced, plan_improve, plan_stage1, run_pass, Leftover, LeftoverPiece, NestResult};

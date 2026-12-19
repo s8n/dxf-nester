@@ -7,6 +7,7 @@
 //   npx vite-node bench/run.ts -- --improve 100         with 100 extra "keep improving" passes per job
 //   npx vite-node bench/run.ts -- --out file.json       also write the figures to a file
 //   npx vite-node bench/run.ts -- --parallel 8          nest up to 8 jobs at a time, each in its own process
+//   npx vite-node bench/run.ts -- --squeeze 100000      then push-apart for 100000 moves (strip jobs; see nest-core/src/squeeze.rs)
 //
 // Every job is nested with nest(): the same passes the app runs, one after the
 // other, on the Rust core as built into nest-core/pkg (run `npm run
@@ -46,6 +47,7 @@ const only = (flag('--only') ?? '').split(',').filter(Boolean)
 const repeat = Math.max(1, parseInt(flag('--repeat') ?? '1', 10) || 1)
 const improve = Math.max(0, parseInt(flag('--improve') ?? '0', 10) || 0)
 const parallel = Math.max(1, parseInt(flag('--parallel') ?? '1', 10) || 1)
+const squeeze = Math.max(0, parseInt(flag('--squeeze') ?? '0', 10) || 0)
 // Set by the parent of a --parallel run: nest this one job and print its figures as JSON.
 const only1 = flag('--job')
 const baselineFile = join(BENCH_DIR, 'baseline.json')
@@ -68,6 +70,7 @@ interface Outcome {
 
 function runJob(job: Job): Outcome {
   const loaded = loadJob(job)
+  if (squeeze > 0) loaded.opts.squeeze = squeeze
   let seconds = Infinity
   // One run first to warm up, unless this is a --parallel run, whose times
   // are rough anyway: there it would only double the wait.

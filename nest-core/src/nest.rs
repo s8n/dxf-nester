@@ -116,6 +116,10 @@ pub struct NestOptions {
     /// With gap 0, what decides first: "shared" (default) or "leftover".
     #[serde(default)]
     pub prefer: Option<String>,
+    /// Strips only, off by default: after the search, this many moves of
+    /// push-apart (squeeze.rs), a slow mode that shortens the strip further.
+    #[serde(default)]
+    pub squeeze: Option<u64>,
 }
 
 /// One greedy placement pass: an instance order, a
