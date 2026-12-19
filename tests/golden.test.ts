@@ -65,6 +65,10 @@ describe('recorded nests', () => {
     expect(record(nest(partsOf(caseDxf, 1), { ...base, gap: 1.5, sheetWidth: 500, rotationStep: 30, mirror: true }, 8))).toMatchSnapshot()
   })
 
+  it('case fixture on a strip, tightened', () => {
+    expect(record(nest(partsOf(caseDxf, 2), { ...base, gap: 1, sheetWidth: 400, squeeze: 3000 }, 8))).toMatchSnapshot()
+  })
+
   it('fan case fixture with no sheet at all', () => {
     expect(record(nest(partsOf(fancaseDxf, 1), { ...base, gap: 3 }, 8))).toMatchSnapshot()
   })

@@ -11,8 +11,13 @@ import {
   planBalanced,
   planImprove,
   planStage1,
+  beginTighten,
+  endPhase,
+  phaseBest,
   runPassSpec,
+  runPhase,
   tidySmallParts,
+  tightenRecommended,
 } from '../src/nest/core'
 import type { NestPart, PassResult, Placement } from '../src/nest/core'
 import type { Pt } from '../src/geom'
@@ -252,6 +257,58 @@ describe('nest', () => {
       if (best.sheets.length >= sheets) break
     }
     expect(finalizeNest(ctx, best)).toEqual(direct)
+  })
+
+  it('tightening on a worker of its own, in chunks of any size, gives the nest nest() gives', () => {
+    // The app finalizes the nest on a worker, then tightens it on one worker
+    // in chunks sized by the clock; the nest must be the one nest() gives
+    // with the option set.
+    const tri = (id: number, w: number, h: number, count: number): NestPart => ({
+      id,
+      rings: [[{ x: 0, y: 0 }, { x: w, y: 0 }, { x: 0, y: h }]],
+      opens: [],
+      width: w,
+      height: h,
+      area: (w * h) / 2,
+      count,
+    })
+    const parts = [tri(1, 60, 40, 4), tri(2, 35, 50, 4), rectPart(3, 45, 25, 3), rectPart(4, 20, 20, 5)]
+    const opts = { ...baseOpts, gap: 1, resolution: 1, sheetWidth: 120, sheetHeight: null }
+    const moves = 1500
+    const direct = nest(parts, { ...opts, squeeze: moves })
+
+    const planning = createNestContext(parts, opts)!
+    let best = planStage1(planning)
+      .map((spec) => runPassSpec(planning, spec))
+      .reduce((b, pass) => (betterPass(pass, b) ? pass : b))
+    for (let round = 0; round < maxBalanceRounds(); round++) {
+      const sheets = best.sheets.length
+      for (const spec of planBalanced(planning, best)) {
+        const pass = runPassSpec(planning, spec)
+        if (betterPass(pass, best)) best = pass
+      }
+      if (best.sheets.length >= sheets) break
+    }
+    const start = finalizeNest(createNestContext(parts, opts)!, best)
+    expect(direct.sheets[0].usedH).toBeLessThan(start.sheets[0].usedH - 1e-6)
+    expect(tightenRecommended(planning, start)).toBe(false) // triangles and rectangles are convex
+
+    for (const chunk of [1, 37, 500, moves]) {
+      const worker = createNestContext(parts, opts)!
+      beginTighten(worker, start, moves)
+      let step = runPhase(worker, chunk)
+      let better = step.better ? 1 : 0
+      while (!step.finished) {
+        step = runPhase(worker, chunk)
+        if (step.better) better++
+      }
+      expect(step.done).toBe(moves)
+      expect(step.total).toBe(moves)
+      expect(better).toBeGreaterThan(0)
+      expect(phaseBest(worker)).toEqual(direct)
+      endPhase(worker)
+      worker.free()
+    }
   })
 
   // findFit used to test only every st-th row (st up to 8), so a slot a few

@@ -1,5 +1,19 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`recorded nests > case fixture on a strip, tightened 1`] = `
+{
+  "failures": [],
+  "leftoverScore": 0.06148580276550783,
+  "placed": 16,
+  "placements": "59eaff3a",
+  "sharedCut": null,
+  "sheets": [
+    "369.00000000000006 x 4151.5, 16 parts",
+  ],
+  "utilization": 0.5024567774817584,
+}
+`;
+
 exports[`recorded nests > case fixture on a strip, turned in 30 degree steps and mirrored 1`] = `
 {
   "failures": [],
