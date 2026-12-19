@@ -56,6 +56,17 @@ drawing units of your DXF.
   best so far. How much it gains depends on the job: a lot where irregular
   parts leave gaps that a different order fills, nothing where the first nest is
   already tight.
+- **Tighten the nest** (Advanced, off by default; strips only) — after the search,
+  the strip is made a little shorter than the nest, so that parts overlap, and parts
+  are moved one at a time to where they overlap least until none do; each time that
+  works, the strip is shortened again. It is slow but finds fits the search does not:
+  on the academic strip jobs about 10 seconds of it lifts the average density from
+  76.8 % to 81.5 %. *Always* runs it on every strip, *Automatic* only when the parts
+  suit it (for now: when they fill their convex hulls poorly on average). The amount
+  of work is a number of moves, not seconds, so the same job gives the same nest on
+  any machine; every shorter strip is shown as it is found, **Stop** keeps the
+  shortest so far, and the result panel says how much shorter the strip got and how
+  long it took. With the other sheet settings it does nothing, and the settings say so.
 - **Nesting inside parts** — parts are placed inside the holes, pockets and
   concavities of other parts when they fit (spacing respected). Works for open
   profiles too: a part may protrude through the opening of a C-channel while its body
@@ -183,13 +194,31 @@ widest stretch has room, and a collision moves it on past the whole occupied str
 it ran into. None of this changes where a part ends up: the nests are the same as
 with a plain scan, in about a quarter of the time on the benchmark jobs.
 
+**Tightening** (push-apart, `nest-core/src/squeeze.rs`) works the other way round: it
+lets parts overlap for a while. The finished strip nest is put on a grid of its own,
+coarser than the nesting grid (as many cells as a 450 × 450 square over the strip).
+Then, over and over, the strip is cut back by a step from the shortest layout found so
+far (everything beyond a random line slides down by the step), and the parts that
+overlap are moved one at a time, each along the line across the strip or along it
+through where it is, in any of its orientations, to the position where it overlaps the
+others least. Overlap is counted in shared cells, at a cost that grows like the square
+root of the cells so that a sliver still counts, and pairs that keep overlapping count
+for more and more (guided local search), which moves the search on from dead ends.
+When nothing overlaps, the layout is put back on exact positions and slid together on
+the real outlines; if its strip is shorter, it becomes the result. When a length cannot
+be resolved, the search goes on from the failed layout with two large parts swapped,
+and after several failures from the shortest layout again. The budget is a number of
+moves; the app runs them on one worker in chunks, and the nest does not depend on how
+the budget is cut up.
+
 ## The Rust core
 
 All nesting is done by [`nest-core/`](nest-core/), a dependency-light Rust crate
 compiled to WebAssembly: the grid search, the exact positioning of parts on their
 outlines, the scoring, the planning of passes, the tidying and the final compaction.
 The app plans the passes and fans them out across a pool of workers; each worker runs
-its passes in the crate and the chosen one is finalized there. `src/nest/core.ts` is
+its passes in the crate and the chosen one is finalized there. Tightening then runs on
+one of the workers, in chunks. `src/nest/core.ts` is
 the only TypeScript in between: typed wrappers that pass JSON to the crate and back.
 Reading and writing DXF, grouping entities into parts, and the user interface are
 TypeScript.
@@ -275,10 +304,23 @@ not anything the original projects specify.
   stretches of occupied and free cells instead of single cells, checking first what is
   most likely to rule a position out, and starting each copy of a part where the last
   one went: the grid search's shortcuts come from here.
+- J. Egeblad, B. K. Nielsen, A. Odgaard (2007). *Fast neighborhood search for two- and
+  three-dimensional nesting problems.* European Journal of Operational Research 183,
+  1249–1266. [doi:10.1016/j.ejor.2005.11.063](https://doi.org/10.1016/j.ejor.2005.11.063).
+  Overlap minimisation in a strip that is too short, one part at a time along a line:
+  tightening's move, and its search along a line as sums over stretches of cells.
+- S. Umetani, M. Yagiura, S. Imahori, T. Imamichi, K. Nonobe, T. Ibaraki (2009).
+  *Solving the irregular strip packing problem via guided local search for overlap
+  minimization.* International Transactions in Operational Research 16, 661–683.
+  [doi:10.1111/j.1475-3995.2009.00707.x](https://doi.org/10.1111/j.1475-3995.2009.00707.x).
+  The outer loop of shortening the strip and resolving overlap.
+- J. Gardeyn, G. Vanden Berghe, T. Wauters (2025). *An open-source heuristic to reboot
+  2D nesting research* (sparrow). [arXiv:2509.13329](https://arxiv.org/abs/2509.13329).
+  The cost of overlap, the weights, the small strip steps and the swaps after a
+  failure that made tightening work on a grid.
 
-The best published results on the academic instances come from a different kind of
-method, which lets parts overlap in a strip that is too short and then moves them
-apart. That runs for minutes per job where this nester takes seconds, and on the
-academic strip instances this nester's density is 3 to 15 points below the best
-published one (`npm run bench` prints both), further below on the two that are cut-up
-rectangles.
+The best published results on the academic instances come from that kind of method,
+run for minutes per job. Without tightening this nester's density on the academic
+strip instances is 3 to 15 points below the best published one (`npm run bench`
+prints both), further below on the two that are cut-up rectangles; tightening closes
+part of that.

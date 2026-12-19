@@ -24,107 +24,15 @@ projects and the repository's fixtures.
 | Own sine and cosine (fdlibm's) | Nests identical on every platform; values are V8's, so nothing moved | `9a167eb`, `trig.rs` |
 | An outline counts as a hole of another only if most of its corners lie in it | Bug fix: parts could be slid into a solid outline that touched another outline of the same part | `13f3dcf`, `compact.rs` `build_shape` |
 | A squared-up orientation for parts drawn askew | 8 to 40 % less stock on such jobs, nothing else changed | `fe680a5` |
+| Push-apart, as "Tighten the nest" (off by default; strips only) | Academic density 76.8 → 81.5 % on average in about 10 s, better than the ordinary search given the same time on 15 of 16 jobs; with it off nothing changes | `12c5aa8`, `6939047`, `squeeze.rs`; below |
 
-## Tried and not adopted
+### Push-apart (overlap minimisation): "Tighten the nest"
 
-Each entry says what was measured and, where the code survives, where to find it.
-
-### Order search
-
-- **Hill climbing for the whole search**, or in alternate batches, instead of only
-  after the first quarter. Mixed: at 100 layouts 10 better / 5 worse academic and
-  9 / 8 real for the whole search; alternate batches 11 / 3 and 9 / 4 with real stock
-  0.5 % worse. The first-quarter-random version was the only one with few losers.
-- **Occasional large shuffles while climbing** (Burke et al.'s "N Opt": every tenth
-  layout swaps up to half the parts). Noise: 4 better, 7 worse, each by a percent or
-  two.
-- **A longest-first starting order** next to biggest-first (Burke et al. sort by
-  length as well as area). No job changed.
-- **An extra order treating parts within 5 % in area as equal.** Two jobs better, two
-  worse, 25 % more time. (`fe680a5`)
-- **Jostling** (Dowsland et al. 1998): repack from the opposite corner in the order
-  the parts lie in the previous layout, back and forth, as one layout in eight. Worse:
-  0 better, 5 worse academic. A chain of 20 jostle passes was almost always longer
-  than the layout it started from (shapes0: 68.5 at the start, then mostly 70 to 75).
-  The paper compared it with random orders; here the search starts from biggest-first
-  and climbs. It needed a pass that packs from the far corner (the sheet turned half
-  a turn), which was built and removed again.
-
-### Where a part goes
-
-- **Choosing the orientation with the lowest top edge** instead of the lowest origin
-  (the rule in the bottom-left-fill papers). 7 better, 7 worse on real jobs, academic
-  unchanged.
-- **A second candidate position per orientation** (leftmost-lowest next to
-  lowest-left), chosen by contact. Worse: no job better, 11 worse by up to 13 %; a
-  part against the left edge touches a lot of wall, so the contact score builds towers
-  there. (`fe680a5`)
-- **A pairing term as a tie-break behind contact.** No effect: one job of 31 changed.
-  (`fe680a5`)
-- **Not dealing small parts to a target sheet** when a pass deals parts across sheets
-  (they go first-fit instead). LifeTrac −2.0 %, Fisher +0.4 %, and the largest job
-  three times slower (194 s against 59 s). The tidy step fixes the same layouts
-  without the cost.
-- **Pairwise clustering** (Elkeran 2013): find pairs of parts that interlock, nest
-  each pair as one part. Built in full (coarse-grid search for the position, refined
-  on the nesting grid, closed up on the exact outlines), compared as "nest with pairs"
-  against "nest singly":
-  - pairs judged by convex-hull fill: 7 jobs form pairs; 2 better (jakobs2 −2.8 %,
-    swim −1.8 %), 3 worse, 2 unchanged;
-  - pairs judged by bounding-box fill: 17 jobs form pairs; 6 better, 9 worse; no real
-    job gains;
-  - made-up jobs with 20 to 30 identical L-brackets, triangles and U-channels: within
-    1.5 % either way, triangles 17 % worse at spacing 0.
-
-  Even with both tried and the better kept, about 1 % on the academic jobs that form
-  pairs, for a doubled first nest. The touching-perimeter rule already finds these
-  fits: on 24 L-brackets pairing changes nothing.
-
-- **Placing big parts for the offcut** (the gap the README admits to): on fixed
-  sheets, a part of at least 10 % of a sheet goes to whichever candidate position
-  (lowest fit, a fit inside the used box, a stacked fit, per orientation) leaves the
-  sheet the highest leftover score; the pass's usual rule decides only between
-  candidates within 0.002 of each other. As two extra first passes and half of the
-  random improvement orders; dealing passes never use it.
-  - First nest: stock 2 better, 2 worse, 19 unchanged; the engine's own leftover score
-    5 better, 0 worse. The two "worse" jobs have a clearly larger largest offcut
-    (jpl-rover 0.19 → 0.35 of a sheet, case-skewed 0.37 → 0.55) and less leftover in
-    total: the benchmark counts area, the engine ranks by share^1.5.
-  - 200 layouts: stock 3 better (skylark-kit −1.0 %, skylark-roof −1.4 %, voron0
-    −0.8 %), 0 worse, 20 unchanged. A control that changed the same half of the random
-    orders in another way moved the two Skylark jobs by as much (and made four jobs
-    worse), so part of that is the search landing elsewhere, not the rule.
-  - Cost: a first nest +16 %, a 200-layout run +37 % on fixed-sheet jobs, up to 3× on
-    small ones (every climbing layout pays for scoring candidates).
-  - Variants that were worse: a threshold of 3 % of a sheet; a strict tie (tiny
-    leftover gains overrode contact and LifeTrac's score fell); scoring candidates by
-    area instead of score, or letting dealing passes use the rule (case-x3 went from 3
-    sheets to 4).
-  - The drawings show the rule doing what it should (panels stood up as columns,
-    one full-height offcut) and its short sight (a plate turned for a gain of 0.003
-    that cost a strip later parts could have used).
-
-  Not adopted as it stands: the gain is small and partly luck, the cost is not. Worth
-  returning to only with cheaper scoring (fewer pieces, or a coarser leftover grid) and
-  after deciding whether the benchmark should count leftover the way the engine ranks
-  it. Branch `idea/offcut-aware-placement`, `650ab38`.
-
-### After the search
-
-- **Emptying the least-filled sheet**: moving all its parts into free space on the
-  other sheets, with a fallback that re-nests a receiving sheet around a part that
-  does not fit. 0 better, 0 worse, 39 unchanged, and 1 to 6 s more in finalizing. The
-  sheet count is set by a few large parts (Voron's panels fit two to a sheet, iTopie's
-  plates three), not by free area; on `case-x3`, `fancase` and `risha` any two sheets
-  hold more than one sheet's worth; where parts could move (Fisher, 21 of 23) the
-  leftover got worse. Branch `idea/empty-last-sheet`, `280758b`.
-
-### A slow mode: push-apart (overlap minimisation)
-
-Branch `idea/push-apart`, `nest-core/src/squeeze.rs`, off by default (option
-`squeeze`: a budget in moves; the default nest is unchanged, the golden record
-passes). Strips only. After the ordinary search, the finished nest is put on a grid
-of its own; then the strip is cut back one step at a time (from the shortest layout
+`nest-core/src/squeeze.rs`; in the app "Tighten the nest" under Advanced, off by
+default (crate option `squeeze`: a budget in moves; with it off every nest is as
+before, the golden records and the benchmark unchanged). Strips only. After the
+ordinary search, the finished nest is put on a grid of its own; then the strip is
+cut back one step at a time (from the shortest layout
 resolved so far, everything beyond a random line slid down by the step), parts are
 moved one at a time to where they overlap least until nothing overlaps, and every
 layout without overlap is put back on exact positions and slid together on the
@@ -220,9 +128,23 @@ crossing (a distance of 1.5e-12 at coordinates of 10 000, an absolute tolerance
 too small for them); it is now relative to the sheet. Densities above stay below
 the published ones on every job.
 
-Not adopted yet: it is a mode, not a change to the nest, and it needs a place in
-the app (a "squeeze for N seconds" button running in a worker, the budget turned
-into moves from a timed sample). Directions not tried: sparrow's compression phase
+**In the app.** A setting with three values, off (the default), automatic and
+always, and the amount of work in moves. It runs after "keep improving" (or straight
+after the first nest when extra layouts are 0) on one worker, in chunks of moves
+that the main thread sizes to about 150 ms each; a chunk ends before a move and the
+next goes on from there (`Squeeze` holds the whole state), so the nest is the same
+however the budget is cut up, and the same on any machine. Every shorter strip is
+shown as it is found; Stop keeps the shortest so far. On fixed sheets and in Auto
+mode it does nothing, and the settings say so.
+
+**Still provisional**, each in one place in the crate so that measured values drop
+in without touching the app: the rule for *automatic* (`tighten_recommended()`:
+a strip whose parts fill their convex hulls less than 0.9 on average, which picks 7
+of the 16 academic jobs and misses dighe1, dighe2 and fu, convex parts that gain a
+lot) and the default budget (`TIGHTEN_MOVES`, 120 000 moves: about 10 s natively on
+jakobs2, the slowest job per move, and a second or two on the fastest).
+
+Directions not tried: sparrow's compression phase
 (smaller steps from the best at the end), sampling positions all over the strip
 instead of only along lines through the part, a coarse-to-fine schedule of grids,
 and starting from several layouts of the ordinary search instead of only the best.
@@ -235,6 +157,100 @@ sheet, put the last sheet's parts on the others overlapping and separate (Faroe 
 al.'s scheme for bin packing); the experiment with emptying the least-filled sheet
 suggests the sheet count is mostly set by a few large parts, so the first use is
 the likelier gain.
+
+## Tried and not adopted
+
+Each entry says what was measured and, where the code survives, where to find it.
+
+### Order search
+
+- **Hill climbing for the whole search**, or in alternate batches, instead of only
+  after the first quarter. Mixed: at 100 layouts 10 better / 5 worse academic and
+  9 / 8 real for the whole search; alternate batches 11 / 3 and 9 / 4 with real stock
+  0.5 % worse. The first-quarter-random version was the only one with few losers.
+- **Occasional large shuffles while climbing** (Burke et al.'s "N Opt": every tenth
+  layout swaps up to half the parts). Noise: 4 better, 7 worse, each by a percent or
+  two.
+- **A longest-first starting order** next to biggest-first (Burke et al. sort by
+  length as well as area). No job changed.
+- **An extra order treating parts within 5 % in area as equal.** Two jobs better, two
+  worse, 25 % more time. (`fe680a5`)
+- **Jostling** (Dowsland et al. 1998): repack from the opposite corner in the order
+  the parts lie in the previous layout, back and forth, as one layout in eight. Worse:
+  0 better, 5 worse academic. A chain of 20 jostle passes was almost always longer
+  than the layout it started from (shapes0: 68.5 at the start, then mostly 70 to 75).
+  The paper compared it with random orders; here the search starts from biggest-first
+  and climbs. It needed a pass that packs from the far corner (the sheet turned half
+  a turn), which was built and removed again.
+
+### Where a part goes
+
+- **Choosing the orientation with the lowest top edge** instead of the lowest origin
+  (the rule in the bottom-left-fill papers). 7 better, 7 worse on real jobs, academic
+  unchanged.
+- **A second candidate position per orientation** (leftmost-lowest next to
+  lowest-left), chosen by contact. Worse: no job better, 11 worse by up to 13 %; a
+  part against the left edge touches a lot of wall, so the contact score builds towers
+  there. (`fe680a5`)
+- **A pairing term as a tie-break behind contact.** No effect: one job of 31 changed.
+  (`fe680a5`)
+- **Not dealing small parts to a target sheet** when a pass deals parts across sheets
+  (they go first-fit instead). LifeTrac −2.0 %, Fisher +0.4 %, and the largest job
+  three times slower (194 s against 59 s). The tidy step fixes the same layouts
+  without the cost.
+- **Pairwise clustering** (Elkeran 2013): find pairs of parts that interlock, nest
+  each pair as one part. Built in full (coarse-grid search for the position, refined
+  on the nesting grid, closed up on the exact outlines), compared as "nest with pairs"
+  against "nest singly":
+  - pairs judged by convex-hull fill: 7 jobs form pairs; 2 better (jakobs2 −2.8 %,
+    swim −1.8 %), 3 worse, 2 unchanged;
+  - pairs judged by bounding-box fill: 17 jobs form pairs; 6 better, 9 worse; no real
+    job gains;
+  - made-up jobs with 20 to 30 identical L-brackets, triangles and U-channels: within
+    1.5 % either way, triangles 17 % worse at spacing 0.
+
+  Even with both tried and the better kept, about 1 % on the academic jobs that form
+  pairs, for a doubled first nest. The touching-perimeter rule already finds these
+  fits: on 24 L-brackets pairing changes nothing.
+
+- **Placing big parts for the offcut** (the gap the README admits to): on fixed
+  sheets, a part of at least 10 % of a sheet goes to whichever candidate position
+  (lowest fit, a fit inside the used box, a stacked fit, per orientation) leaves the
+  sheet the highest leftover score; the pass's usual rule decides only between
+  candidates within 0.002 of each other. As two extra first passes and half of the
+  random improvement orders; dealing passes never use it.
+  - First nest: stock 2 better, 2 worse, 19 unchanged; the engine's own leftover score
+    5 better, 0 worse. The two "worse" jobs have a clearly larger largest offcut
+    (jpl-rover 0.19 → 0.35 of a sheet, case-skewed 0.37 → 0.55) and less leftover in
+    total: the benchmark counts area, the engine ranks by share^1.5.
+  - 200 layouts: stock 3 better (skylark-kit −1.0 %, skylark-roof −1.4 %, voron0
+    −0.8 %), 0 worse, 20 unchanged. A control that changed the same half of the random
+    orders in another way moved the two Skylark jobs by as much (and made four jobs
+    worse), so part of that is the search landing elsewhere, not the rule.
+  - Cost: a first nest +16 %, a 200-layout run +37 % on fixed-sheet jobs, up to 3× on
+    small ones (every climbing layout pays for scoring candidates).
+  - Variants that were worse: a threshold of 3 % of a sheet; a strict tie (tiny
+    leftover gains overrode contact and LifeTrac's score fell); scoring candidates by
+    area instead of score, or letting dealing passes use the rule (case-x3 went from 3
+    sheets to 4).
+  - The drawings show the rule doing what it should (panels stood up as columns,
+    one full-height offcut) and its short sight (a plate turned for a gain of 0.003
+    that cost a strip later parts could have used).
+
+  Not adopted as it stands: the gain is small and partly luck, the cost is not. Worth
+  returning to only with cheaper scoring (fewer pieces, or a coarser leftover grid) and
+  after deciding whether the benchmark should count leftover the way the engine ranks
+  it. Branch `idea/offcut-aware-placement`, `650ab38`.
+
+### After the search
+
+- **Emptying the least-filled sheet**: moving all its parts into free space on the
+  other sheets, with a fallback that re-nests a receiving sheet around a part that
+  does not fit. 0 better, 0 worse, 39 unchanged, and 1 to 6 s more in finalizing. The
+  sheet count is set by a few large parts (Voron's panels fit two to a sheet, iTopie's
+  plates three), not by free area; on `case-x3`, `fancase` and `risha` any two sheets
+  hold more than one sheet's worth; where parts could move (Fisher, 21 of 23) the
+  leftover got worse. Branch `idea/empty-last-sheet`, `280758b`.
 
 ### Speed
 
@@ -286,7 +302,7 @@ the likelier gain.
   direction.
 - A constructive nester with a few hundred layouts sits 3 to 15 points of density
   below the best published results on the academic instances. Nothing in the
-  ordinary search closes that; letting parts overlap (push-apart, above) closes
+  ordinary search closes that; letting parts overlap (push-apart, under Adopted) closes
   about a third of it in a minute or five.
 - **On a grid, small overlaps must cost more than their area.** Parts touching
   along a slanted edge share a cell or two; with overlap counted as area, overlap
@@ -304,17 +320,17 @@ code follows it; those two are also listed at the end of the README.
 |---|---|---|
 | Burke, Hellier, Kendall, Whitwell (2006). *A new bottom-left-fill heuristic algorithm for the two-dimensional irregular packing problem.* Oper. Res. 54(3). doi:10.1287/opre.1060.0293 | The algorithm summary and local search sections | **Used**: hill climbing over the order. Its other ideas (N Opt, a length-sorted start, lowest-top orientation) were tested and gave nothing. Tabu search (move to the best of five neighbours even when worse) is untested. Nothing more to get from it. |
 | Chehrazad, Roose, Wauters (2021). *A fast and scalable bottom-left-fill algorithm ... using a semi-discrete representation.* arXiv:2103.08739 | Placement, rotation and comparison sections | **Used**: the idea of testing against stretches of cells, and resuming a copy where the last went. Its own numbers (a pass in a millisecond or two) show what a pass can cost; worth rereading if pass time matters again. |
-| Gardeyn, Vanden Berghe, Wauters (2025). *An open-source heuristic to reboot 2D nesting research* (sparrow). arXiv:2509.13329 | In full; reread on `idea/push-apart` for its overlap proxy, weights and schedule | The state of the art, with source code in Rust (not copied). **Used** on `idea/push-apart`: overlap cost growing like a square root, multiplicative weights with decay, small strip steps, strikes, swapping two large parts after a failure. These are what made push-apart work on a grid. Its compression phase, position sampling and pole-based proxy are not used yet; the first two are the next things to try. |
+| Gardeyn, Vanden Berghe, Wauters (2025). *An open-source heuristic to reboot 2D nesting research* (sparrow). arXiv:2509.13329 | In full; reread for push-apart (its overlap proxy, weights and schedule) | The state of the art, with source code in Rust (not copied). **Used** in push-apart (`squeeze.rs`): overlap cost growing like a square root, multiplicative weights with decay, small strip steps, strikes, swapping two large parts after a failure. These are what made push-apart work on a grid. Its compression phase, position sampling and pole-based proxy are not used yet; the first two are the next things to try. |
 | Gardeyn, Vanden Berghe, Wauters (2025). *Decoupling geometry from optimization in 2D irregular cutting and packing problems* (jagua-rs). arXiv:2508.08341 | Not read beyond the abstract | sparrow's collision engine. Read together with sparrow if that route is taken. |
 | Umetani, Murakami (2022). *Coordinate descent heuristics for the irregular strip packing problem of rasterized shapes.* arXiv:2104.04525 | Formulation and method sections | Overlap minimisation on a pixel grid, the closest of that family to this engine's representation. Time limits of 1200 s and up. Relevant only for a slow mode. |
-| Sato, Martins, Gomes, Tsuzuki (2019). *Raster penetration map applied to the irregular packing problem.* EJOR 279. doi:10.1016/j.ejor.2019.06.008 | The penetration map and the performance discussion | The same family: penetration depths precomputed per pair of parts on a grid. About 480 s per instance. Relevant only for a slow mode; with Umetani & Murakami the one to read for a raster version. Not reread for `idea/push-apart`; its idea of a table per pair of orientations by offset was the first representation there (cell counts, not depths) and was dropped for memory and the cost of filling it. |
+| Sato, Martins, Gomes, Tsuzuki (2019). *Raster penetration map applied to the irregular packing problem.* EJOR 279. doi:10.1016/j.ejor.2019.06.008 | The penetration map and the performance discussion | The same family: penetration depths precomputed per pair of parts on a grid. About 480 s per instance. Relevant only for a slow mode; with Umetani & Murakami the one to read for a raster version. Not reread for push-apart; its idea of a table per pair of orientations by offset was the first representation in push-apart (cell counts, not depths) and was dropped for memory and the cost of filling it. |
 | Elkeran (2013). *A new approach for sheet nesting problem using guided cuckoo search and pairwise clustering.* EJOR 231. doi:10.1016/j.ejor.2013.06.020 | The clustering section and the results summary | Pairwise clustering was tested and not adopted (above). The rest is overlap minimisation again. No need to return to the clustering part. |
 | Dowsland, Dowsland, Bennell (1998). *Jostling for position: local improvement for irregular cutting patterns.* JORS 49. doi:10.1057/palgrave.jors.2600563 | Method and conclusions | Jostling was tested and not adopted (above). Done with. |
 | Bennell, Song (2010). *A beam search implementation for the irregular shape packing problem.* J. Heuristics 16. doi:10.1007/s10732-008-9095-x | The revised TOPOS section | Untested here. Its placement criteria (strip length, overlap of bounding rectangles, rectangle enclosure, each in an "incentive" and a "balance" form) are the place to start if dynamic choice of the next part is ever tried. |
 | Kierkosz, Łuczak (2019). *A one-pass heuristic for nesting problems.* Oper. Res. Decis. 29(1). doi:10.5277/ord190103 | The algorithm and the fitting functions | Chooses the next part and position by how little feasible placement area for the remaining parts it destroys. Interesting as a scoring idea; costly on a grid (a full fit map per remaining part per candidate). Untested. |
 | Mundim, Andretta, de Queiroz (2017). *A biased random key genetic algorithm for open dimension nesting problems using no-fit raster.* Expert Syst. Appl. 81. doi:10.1016/j.eswa.2017.03.059 | Skimmed: outline and the heuristics' description | A genetic algorithm over the order with bottom-left on a raster, and a "bottom-left rectangle" rule for nests with two open dimensions (pick the point that keeps the enclosing rectangle smallest), which is what the fill passes do in Auto mode. Low priority. |
-| Egeblad, Nielsen, Odgaard (2007). *Fast neighborhood search for two- and three-dimensional nesting problems.* EJOR 183. doi:10.1016/j.ejor.2005.11.063 | Method outline, local search, guided local search, results | The simplest statement of overlap minimisation: shorten the strip, then repeatedly slide ONE part along x or along y to the position of least overlap with the others (overlap measured as area), with penalties on pairs that keep overlapping to escape local minima. 10 minutes per run in the paper. The move is the natural one for a pixel grid (overlap along a line is a count of shared cells per offset), so this is the paper to start from for a push-apart step. **Used** on `idea/push-apart`: its move, and its line search as sums of trapezoids over runs of cells. Its penalty scheme as written did not escape the single-cell overlaps of a grid. |
-| Umetani, Yagiura, Imahori, Imamichi, Nonobe, Ibaraki (2009). *Solving the irregular strip packing problem via guided local search for overlap minimization.* Int. Trans. Oper. Res. 16. doi:10.1111/j.1475-3995.2009.00707.x | Outline of the whole algorithm | The outer loop the later papers reuse: if the layout is feasible shorten the strip by a rate and drop the protruding parts at random places, else lengthen it a little; resolve overlap in between. 1200 s per instance. Read with Egeblad. Tried on `idea/push-apart` with its parameters (2 % / 0.5 %, weights raised by overlap over the largest): nothing gained on a grid; sparrow's schedule replaced it. |
+| Egeblad, Nielsen, Odgaard (2007). *Fast neighborhood search for two- and three-dimensional nesting problems.* EJOR 183. doi:10.1016/j.ejor.2005.11.063 | Method outline, local search, guided local search, results | The simplest statement of overlap minimisation: shorten the strip, then repeatedly slide ONE part along x or along y to the position of least overlap with the others (overlap measured as area), with penalties on pairs that keep overlapping to escape local minima. 10 minutes per run in the paper. The move is the natural one for a pixel grid (overlap along a line is a count of shared cells per offset), so this is the paper to start from for a push-apart step. **Used** in push-apart (`squeeze.rs`): its move, and its line search as sums of trapezoids over runs of cells. Its penalty scheme as written did not escape the single-cell overlaps of a grid. |
+| Umetani, Yagiura, Imahori, Imamichi, Nonobe, Ibaraki (2009). *Solving the irregular strip packing problem via guided local search for overlap minimization.* Int. Trans. Oper. Res. 16. doi:10.1111/j.1475-3995.2009.00707.x | Outline of the whole algorithm | The outer loop the later papers reuse: if the layout is feasible shorten the strip by a rate and drop the protruding parts at random places, else lengthen it a little; resolve overlap in between. 1200 s per instance. Read with Egeblad. Tried in push-apart with its parameters (2 % / 0.5 %, weights raised by overlap over the largest): nothing gained on a grid; sparrow's schedule replaced it. |
 | Imamichi, Yagiura, Nagamochi (2009). *An iterated local search algorithm based on nonlinear programming for the irregular strip packing problem.* Discrete Optim. 6. doi:10.1016/j.disopt.2009.04.002 | The overlap-minimisation and separation sections | Swaps two parts, then moves ALL parts at once to reduce overlap, by a quasi-Newton method on penetration depths from no-fit polygons. Needs no-fit polygons and a continuous optimiser; far from this engine. Low priority. |
 | Gomes, Oliveira (2006). *Solving irregular strip packing problems by hybridising simulated annealing and linear programming.* EJOR 171(3). doi:10.1016/j.ejor.2004.09.008 | The hybrid algorithm section | Never accepts an overlapping layout: a move swaps two parts in the layout, then compaction and separation (linear programs over no-fit polygons) repair it, under simulated annealing. In spirit a ruin-and-recreate of two parts with a worse-result-now-and-then acceptance rule, which supports trying that here. 22 s to 173 minutes per run. The linear programs themselves need no-fit polygons. |
 | Schrimpf, Schneider, Stamm-Wilbrandt, Dueck (2000). *Record breaking optimization results using the ruin and recreate principle.* J. Comput. Phys. 159(2). doi:10.1006/jcph.1999.6413 | Given to the agent on `idea/ruin-and-recreate`; not read by the main session | See that branch's entry. |

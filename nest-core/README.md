@@ -75,6 +75,38 @@ A pass depends only on the parts, the options and its spec, so each thread can b
 its own `NestContext` from the same input and run any of the specs; results are folded
 with `better_pass` in spec order. That is how the app's worker pool uses it.
 
+## Tightening a strip
+
+`NestOptions::squeeze: Some(moves)` has `nest()` finish with push-apart
+(`squeeze.rs`), which the app calls "Tighten the nest": it lets parts overlap in a
+strip that is too short and moves them apart, and keeps every shorter strip it
+resolves. It works on strips only (a width and no height); any other nest comes back
+as it is. The budget is a number of moves, so the result is deterministic like the
+rest.
+
+To show progress or stop part-way, run it yourself in chunks. A `Squeeze` holds all
+of its state; the nest it ends with is the same however the budget is cut up:
+
+```rust
+use nest_core::squeeze::{tighten_recommended, Squeeze, SqueezeConfig, TIGHTEN_MOVES};
+
+let result = finalize(&mut ctx, &best);
+if tighten_recommended(&ctx, &result) {
+    let mut run = Squeeze::new(&ctx, &result, TIGHTEN_MOVES, SqueezeConfig::default());
+    while !run.run(&ctx, 5_000) {
+        let (done, budget) = run.progress();
+        // run.best() is the shortest so far; run.improvements() changes with it.
+    }
+    let tightened = run.best().clone();
+}
+```
+
+Every call takes the context the run started with, or one built from the same parts
+and options (as on another thread). `tighten_recommended()` is the app's *Automatic*
+setting and `TIGHTEN_MOVES` its default budget; both are provisional. In the
+WebAssembly interface the same run is `beginTighten`, `runPhase`, `phaseBest` and
+`endPhase` on `NestSession`.
+
 ## Not in the crate
 
 Reading and writing DXF, grouping drawing entities into parts, and merging coincident
@@ -94,7 +126,10 @@ TypeScript types and wraps the calls.
 
 ## Tests
 
-`cargo test` runs the crate's own tests and the example above. The behaviour tests are
+`cargo test` runs the crate's own tests and the example above, among them that
+tightening in chunks of any size gives the nest `nest()` gives and that tightened nests
+pass the independent validity check in `check.rs` (overlap by area, spacing, bounds,
+counts). The behaviour tests are
 in the repository and run against the WebAssembly build (`npm test`): what nests into
 what, spacing and margins held exactly, sheets counted, and a few nests recorded to the
 last digit (`tests/golden.test.ts`).
