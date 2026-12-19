@@ -113,7 +113,9 @@ pub struct NestOptions {
     /// How leftover pieces compare: "larger" (default), "balanced" or "total".
     #[serde(default)]
     pub offcuts: Option<String>,
-    /// With gap 0, what decides first: "shared" (default) or "leftover".
+    /// With gap 0, what decides: "shared" (default: shared cut line weighed
+    /// against the leftover, see driver::SHARED_WORTH) or "leftover" (the
+    /// leftover first, shared cut line only between equals).
     #[serde(default)]
     pub prefer: Option<String>,
     /// Off by default: after the search, this many moves of push-apart
@@ -194,8 +196,12 @@ pub struct PassResult {
     pub leftover_score: f64,
     /// Gap 0: length of cut line the parts share, in stock short sides; else 0.
     pub shared_cut: f64,
-    /// Gap 0 and shared cut line preferred: it decides before the leftover.
+    /// Gap 0 and shared cut line preferred: it is weighed against the leftover.
     pub shared_first: bool,
+    /// With shared_first: what a stock short side of shared cut line is worth
+    /// in leftover score (see better_pass()).
+    #[serde(default)]
+    pub shared_worth: f64,
     pub failures: Vec<i32>,
     /// Fixed-size sheets: how far the parts' boxes reach across rows and columns.
     pub span_area: f64,

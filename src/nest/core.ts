@@ -167,6 +167,8 @@ export interface PassResult {
   leftoverScore: number
   sharedCut: number
   sharedFirst: boolean
+  /** With sharedFirst: what a stock short side of shared cut line is worth in leftover score. */
+  sharedWorth: number
   failures: number[]
   spanArea: number
   settle: boolean

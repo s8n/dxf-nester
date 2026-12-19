@@ -440,6 +440,7 @@ pub fn run_pass<F: FnMut(usize, usize)>(ctx: &mut NestContext, spec: &PassSpec, 
         leftover_score: leftover.score,
         shared_cut: shared.unwrap_or(0.0) / side,
         shared_first: shared.is_some() && ctx.opts.prefer.as_deref() != Some("leftover"),
+        shared_worth: SHARED_WORTH,
         failures,
         span_area,
         settle,
@@ -476,6 +477,13 @@ pub fn layout_leftover(ctx: &NestContext, placements: &[Placement], sheets: &[Sh
     measure_layout(ctx, placements, sheets).0
 }
 
+/// What a stock short side of shared cut line is worth in leftover score,
+/// where shared cut line is preferred (spacing 0, the default there). Measured
+/// on the 23 spacing-0 sheet jobs of the benchmark: against shared line always
+/// deciding first, 0.4 keeps 98.5 % of the shared line and takes 0.6 % less
+/// stock; below 0.3 the shared line goes quickly (4 % less at 0.2, 7 % at 0.1).
+pub const SHARED_WORTH: f64 = 0.4;
+
 /// Pass comparison, in the order of the optimization goal: more parts placed,
 /// fewer sheets, less stock, then shared cut line and reusable leftover (in
 /// the order the options ask for), a nest that keeps to itself, tighter
@@ -493,7 +501,13 @@ pub fn better_pass(a: &PassResult, b: &PassResult) -> bool {
     let shared = if (a.shared_cut - b.shared_cut).abs() > 0.01 * a.shared_cut.max(b.shared_cut).max(1.0) { a.shared_cut - b.shared_cut } else { 0.0 };
     let leftover = if (a.leftover_score - b.leftover_score).abs() > 0.002 { a.leftover_score - b.leftover_score } else { 0.0 };
     let d = if a.shared_first {
-        if shared != 0.0 {
+        // Shared cut line and leftover weighed against each other: a stock
+        // short side of shared line counts as `shared_worth` of leftover
+        // score. Then, as close as makes no difference, the more shared line.
+        let both = (a.leftover_score + a.shared_worth * a.shared_cut) - (b.leftover_score + b.shared_worth * b.shared_cut);
+        if both.abs() > 0.002 {
+            both
+        } else if shared != 0.0 {
             shared
         } else {
             leftover

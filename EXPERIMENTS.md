@@ -24,6 +24,7 @@ projects and the repository's fixtures.
 | Own sine and cosine (fdlibm's) | Nests identical on every platform; values are V8's, so nothing moved | `9a167eb`, `trig.rs` |
 | An outline counts as a hole of another only if most of its corners lie in it | Bug fix: parts could be slid into a solid outline that touched another outline of the same part | `13f3dcf`, `compact.rs` `build_shape` |
 | A squared-up orientation for parts drawn askew | 8 to 40 % less stock on such jobs, nothing else changed | `fe680a5` |
+| At spacing 0, shared cut line weighed against the leftover instead of always deciding first | 0.6 % less stock on the spacing-0 sheet jobs for 1.5 % less shared line; LifeTrac at spacing 0 −5.9 % | `driver.rs` `SHARED_WORTH`; see below |
 | Ties between orientations decided by the part's weight, as a per-pass option (`PassSpec.level`); parts drawn askew measured by their smallest box | `case-skewed` 2 sheets → 1 (−6.9 %); real jobs on sheets unchanged; see below | `nest.rs`, `driver.rs` |
 | Push-apart, as "Tighten the nest" (off by default; strips only) | Academic density 76.8 → 81.5 % on average in about 10 s, better than the ordinary search given the same time on 15 of 16 jobs; with it off nothing changes | `12c5aa8`, `6939047`, `squeeze.rs`; below |
 
@@ -57,6 +58,35 @@ only reorders parts.
 - **Still open:** a part drawn within a few degrees of square gets no squared-up
   orientation (the box must shrink to 90 % for that), so the case fixture with one
   panel turned 88° still takes two sheets.
+
+### At spacing 0: how much leftover a shared cut line is worth
+
+At spacing 0 a nest with more shared cut line beat any nest with less, whatever it
+cost in leftover. Two jobs showed the price: LifeTrac and the askew Lasersaur parts
+took more stock at spacing 0 than with spacing, because a looser nest with more shared
+line was ranked first. Now the two are added up: a stock short side of shared line
+counts as `SHARED_WORTH` of leftover score. Measured on the 23 spacing-0 jobs on
+sheets, 200 layouts, against shared line always first (one run per weight; neighbouring
+weights differ by search luck as well):
+
+| Weight | Stock | Better / worse | Shared line | LifeTrac | Lasersaur askew |
+|---|---|---|---|---|---|
+| always first (before) | – | – | – | 2.987 | 0.525 |
+| 1 | −0.24 % | 7 / 2 | −0.8 % | 2.826 | 0.556 |
+| 0.6 | −0.20 % | 6 / 4 | −1.3 % | 2.826 | 0.542 |
+| **0.4** | −0.58 % | 8 / 3 | −1.5 % | 2.811 | 0.503 |
+| 0.3 | −0.46 % | 7 / 4 | −2.3 % | 2.871 | 0.503 |
+| 0.2 | −0.72 % | 8 / 5 | −4.3 % | 2.871 | 0.485 |
+| 0.1 | −0.96 % | 10 / 3 | −7.3 % | 2.871 | 0.485 |
+| 0.05 | −1.37 % | 12 / 3 | −7.5 % | 2.871 | 0.462 |
+| 0.02 | −1.71 % | 12 / 4 | −11.2 % | 2.892 | 0.462 |
+| leftover first | −1.84 % | 13 / 3 | −14.9 % | 2.892 | 0.462 |
+
+0.4 was chosen: the last weight before the shared line starts to go, and LifeTrac's
+best. With spacing the two jobs take 2.878 and 0.480, so LifeTrac is now better at
+spacing 0 and the askew Lasersaur parts are not yet: that one needs 0.05, which
+gives up almost all of its shared line (1.06 short sides to 0.11) and 7.5 % of
+everyone's.
 
 ### Push-apart (overlap minimisation): "Tighten the nest"
 

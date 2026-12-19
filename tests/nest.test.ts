@@ -713,6 +713,7 @@ describe('nest', () => {
       leftoverScore: scoreOf(placements),
       sharedCut: 0,
       sharedFirst: false,
+      sharedWorth: 0,
       failures: [],
       spanArea: 0,
       settle: false,

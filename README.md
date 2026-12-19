@@ -102,10 +102,13 @@ layouts that are equal on the earlier ones.
 
 1. **Every part placed.**
 2. **Least material:** the fewest sheets (or the shortest strip).
-3. **With spacing 0, the most shared cut line**, so the cutter has less to do. Shared
-   edges are found by the cutting software's path optimizer (LightBurn's, for one), or
-   merged here on export. With a spacing above 0 nothing is shared and this goal does
-   not apply.
+3. **With spacing 0, shared cut line**, so the cutter has less to do, weighed against
+   the leftover of goal 4: a nest with more shared line wins unless it gives up clearly
+   more leftover for it (a shared line as long as the sheet's short side counts like
+   reusable leftover worth 0.4 of a sheet). Shared edges are found by the cutting
+   software's path optimizer (LightBurn's, for one), or merged here on export. With a
+   spacing above 0 nothing is shared and this goal does not apply. The setting *At
+   spacing 0, prefer* can put the leftover first outright.
 4. **The most reusable leftover.** Not one big offcut for its own sake: all the
    continuous free surface that is worth keeping, on every sheet. That includes the
    drop from a frame's window, which is an offcut too. A piece below a minimum size
