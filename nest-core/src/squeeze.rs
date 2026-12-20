@@ -77,11 +77,22 @@ pub struct SqueezeConfig {
     /// (EXPERIMENTS.md), so several runs, keeping the best, pay; see
     /// squeeze_runs().
     pub seed: u64,
+    /// A move also tries this many positions anywhere in the strip, at
+    /// random, and polishes the best `polish` of them with a line search
+    /// across and one along (sparrow's diverse samples and refinement): a
+    /// way for a part to jump to a gap on the far side. 0: off.
+    pub samples: usize,
+    pub polish: usize,
+    /// Once this share of the budget is spent, go on from the best layout on
+    /// a grid of `compress_cells` (finer), so that the strip shortens in
+    /// smaller steps (sparrow's compression phase). 0: off.
+    pub compress_at: f64,
+    pub compress_cells: f64,
 }
 
 impl Default for SqueezeConfig {
     fn default() -> SqueezeConfig {
-        SqueezeConfig { cells: 450.0, shrink: 0.002, grow: 0.005, max_stall: 200, strikes: 3, restart: 8, root: true, floor: 0.02, reach: 1, trace: false, seed: 0 }
+        SqueezeConfig { cells: 450.0, shrink: 0.002, grow: 0.005, max_stall: 200, strikes: 3, restart: 8, root: true, floor: 0.02, reach: 1, trace: false, seed: 0, samples: 0, polish: 0, compress_at: 0.0, compress_cells: 0.0 }
     }
 }
 
@@ -488,7 +499,7 @@ impl Search {
     /// One move: part i to the position, along either line through where it
     /// is and in any of its orientations, where it overlaps least. Returns
     /// whether it moved.
-    fn improve(&mut self, state: &mut State, i: usize, len: f64) -> bool {
+    fn improve(&mut self, state: &mut State, i: usize, len: f64, rng: &mut Rng, samples: usize, polish: usize) -> bool {
         let current = self.weighted(state, i);
         if current <= 0.0 {
             return false;
@@ -526,6 +537,42 @@ impl Search {
                         best_cost = cost;
                         best = Some((shape, x, y, cost));
                     }
+                }
+            }
+        }
+        // Positions anywhere, at random; the most promising polished by a line
+        // search across and one along through each.
+        if samples > 0 && !choices.is_empty() {
+            let mut sampled: Vec<(f64, usize, i64, i64)> = Vec::with_capacity(samples);
+            for _ in 0..samples {
+                let shape = choices[rng.below(choices.len())];
+                let (max_x, max_y) = (self.max_x(shape), self.max_y(shape, len));
+                if max_x < 0 || max_y < 0 {
+                    continue;
+                }
+                let x = rng.below(max_x as usize + 1) as i64;
+                let y = rng.below(max_y as usize + 1) as i64;
+                sampled.push((self.cost_at(state, i, shape, x, y), shape, x, y));
+            }
+            sampled.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+            for &(cost, shape, x, y) in sampled.iter().take(polish.max(1)) {
+                if cost < best_cost - 1e-9 {
+                    best_cost = cost;
+                    best = Some((shape, x, y, cost));
+                }
+                if polish == 0 {
+                    continue;
+                }
+                let (max_x, max_y) = (self.max_x(shape), self.max_y(shape, len));
+                let (across_x, across_cost) = self.line(state, i, shape, true, y, max_x, x);
+                let (along_y, along_cost) = self.line(state, i, shape, false, across_x, max_y, y);
+                if across_cost < best_cost - 1e-9 {
+                    best_cost = across_cost;
+                    best = Some((shape, across_x, y, across_cost));
+                }
+                if along_cost < best_cost - 1e-9 {
+                    best_cost = along_cost;
+                    best = Some((shape, across_x, along_y, along_cost));
                 }
             }
         }
@@ -747,6 +794,8 @@ pub struct Squeeze {
     /// The search proper; None when there is nothing to do (fixed sheets, no
     /// budget, parts left out), and then the run is finished from the start.
     work: Option<Box<Run>>,
+    /// Whether the compression phase (SqueezeConfig::compress_at) has begun.
+    compressing: bool,
 }
 
 /// What the search works on and where it is.
@@ -795,15 +844,41 @@ impl Squeeze {
         report.start_length = start;
         report.best_length = start;
         let work = Run::new(ctx, result, budget, &cfg, &mut report).map(Box::new);
-        Squeeze { cfg, budget, report, input: result.clone(), best: result.clone(), work }
+        Squeeze { cfg, budget, report, input: result.clone(), best: result.clone(), work, compressing: false }
     }
 
     /// Up to `moves` more moves, never past the budget. Returns whether the
     /// run is finished: the budget spent, or the strip as short as it gets.
     pub fn run(&mut self, ctx: &NestContext, moves: u64) -> bool {
         let limit = self.report.moves.saturating_add(moves).min(self.budget);
+        // The compression phase starts at its share of the budget: the work
+        // up to there, then a new search on the finer grid from the best
+        // layout, for what is left.
+        let switch = if self.cfg.compress_at > 0.0 && self.cfg.compress_cells > 0.0 && !self.compressing {
+            Some(((self.budget as f64) * self.cfg.compress_at) as u64)
+        } else {
+            None
+        };
+        let first_limit = switch.map_or(limit, |at| limit.min(at));
         if let Some(run) = self.work.as_mut() {
-            run.advance(ctx, &self.cfg, limit, &mut self.report, &self.input, &mut self.best);
+            run.advance(ctx, &self.cfg, first_limit, &mut self.report, &self.input, &mut self.best);
+        }
+        if let Some(at) = switch {
+            if self.report.moves >= at && self.work.is_some() {
+                self.compressing = true;
+                let cfg = SqueezeConfig { cells: self.cfg.compress_cells, ..self.cfg.clone() };
+                let mut scratch = SqueezeReport::default();
+                if let Some(mut run) = Run::new(ctx, &self.best, self.budget, &cfg, &mut scratch) {
+                    run.rng = Rng::new(self.cfg.seed.wrapping_add(0x5eed));
+                    self.work = Some(Box::new(run));
+                    self.cfg = cfg;
+                } else {
+                    self.work = None;
+                }
+                if let Some(run) = self.work.as_mut() {
+                    run.advance(ctx, &self.cfg, limit, &mut self.report, &self.input, &mut self.best);
+                }
+            }
         }
         self.finished()
     }
@@ -1113,7 +1188,7 @@ impl Run {
                 }
                 report.moves += 1;
                 under_way.next += 1;
-                search.improve(state, i, len);
+                search.improve(state, i, len, rng, cfg.samples, cfg.polish);
             }
             if under_way.sweeping {
                 under_way.sweeping = false;

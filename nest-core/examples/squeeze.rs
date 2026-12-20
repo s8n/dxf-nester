@@ -7,9 +7,10 @@
 //!       length at each, and the number of moves that budget comes to
 //!   cargo run --release --example squeeze -- job.json --orientations
 //!       the mean number of orientations per part, and nothing else
-//!   cargo run --release --example squeeze -- job.json --seeds N
+//!   cargo run --release --example squeeze -- job.json --seeds N [--samples S --polish P] [--compress-at F --compress-cells C]
 //!       nest with 200 layouts, then N push-apart runs at the default budget,
-//!       seeds 0 to N-1: each run's final density, and the seconds it took
+//!       seeds 0 to N-1: each run's final density, and the seconds it took;
+//!       optionally with sampled moves or a compression phase (SqueezeConfig)
 //!   cargo run --release --example squeeze -- job.json --improve N
 //!       the ordinary search with N layouts, for comparison at equal time
 //!
@@ -62,7 +63,15 @@ fn main() {
         let budget = tighten_moves(&ctx, &start);
         let mut runs = Vec::new();
         for seed in 0..seeds {
-            let cfg = SqueezeConfig { seed, ..SqueezeConfig::default() };
+            let number = |name: &str, default: f64| arg(&args, name).map_or(default, |v| v.parse().unwrap());
+            let cfg = SqueezeConfig {
+                seed,
+                samples: number("--samples", 0.0) as usize,
+                polish: number("--polish", 0.0) as usize,
+                compress_at: number("--compress-at", 0.0),
+                compress_cells: number("--compress-cells", 0.0),
+                ..SqueezeConfig::default()
+            };
             let t0 = Instant::now();
             let (best, _) = squeeze_with(&ctx, &start, budget, &cfg, &mut |_, _| false);
             let secs = t0.elapsed().as_secs_f64();
