@@ -1070,7 +1070,7 @@ started from our nest, keeping the shorter, which only pays where holes do not m
 ## Papers
 
 What was read, how closely, and whether it is worth going back to. "Used" means the
-code follows it; those two are also listed at the end of the README.
+code follows it; the main ones used are also listed in [`README.md`](README.md#papers).
 
 | Paper | Read | Verdict |
 |---|---|---|

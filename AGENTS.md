@@ -1,5 +1,30 @@
 # Notes for agents working on this repository
 
+## Design goals
+
+Layouts are ranked in this priority order (later rules only break ties; see
+`ALGORITHM.md` for scoring details):
+
+1. **Every part placed.**
+2. **Least material:** fewest sheets (fixed-size), shortest strip (fixed-width), or
+   smallest bounding box (auto).
+3. **At spacing 0, shared cut line** weighed against reusable leftover (unless the user
+   switches to leftover first).
+4. **Most reusable leftover:** continuous free rectangles (including holes and windows)
+   above the minimum area and width thresholds, favoring fewer larger offcuts by default.
+
+Other constraints to preserve:
+
+- **Deterministic across platforms and worker counts.** The same input and settings must
+  produce the same nest bit for bit. Do not depend on wall-clock time, thread
+  scheduling order, or platform `sin`/`cos` (use `nest-core/src/trig.rs`).
+- **Local and zero-dependency at runtime.** Everything runs in the browser; keep the web
+  app free of runtime npm dependencies.
+- **Single nesting core.** Nesting logic lives in `nest-core/` (usable as a Rust crate
+  directly). Rebuild and commit `nest-core/pkg/` when the crate changes.
+- **Check `EXPERIMENTS.md` before trying nesting ideas**, and record measured results
+  there (including rejected ones).
+
 ## Naming
 
 Give variables, parameters, private fields and private types names that say what the
