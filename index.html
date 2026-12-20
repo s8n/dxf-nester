@@ -42,11 +42,12 @@
             <span>Edge margin</span>
             <span class="unit-wrap"><input id="opt-margin" autocomplete="off" type="number" min="0" step="0.5" value="0" /><i>u</i></span>
           </label>
-          <button id="more-btn" aria-haspopup="dialog" aria-expanded="false">More settings</button>
+          <button id="more-btn" aria-haspopup="dialog" aria-expanded="false">Advanced settings</button>
         </div>
 
       <div class="actions">
         <button id="nest-btn" class="primary" disabled>Nest parts</button>
+        <button id="to-settings-btn" class="primary" disabled>Proceed to settings</button>
         <button id="cancel-btn" hidden>Cancel</button>
         <div id="nest-busy" class="busy" hidden><span class="spinner"></span><span id="nest-busy-text">this might take a bit</span></div>
         <progress id="nest-progress" max="1" value="0" hidden></progress>
@@ -106,9 +107,9 @@
         </footer>
       </aside>
 
-      <div id="more-settings" class="drawer" role="dialog" aria-label="More settings" hidden>
+      <div id="more-settings" class="drawer" role="dialog" aria-label="Advanced settings" hidden>
         <div class="section-head">
-          <h2>More settings</h2>
+          <h2>Advanced settings</h2>
           <span class="drawer-buttons">
             <button id="reset-settings" class="ghost" title="Restore all nesting settings to their defaults">Reset all to default</button>
             <button id="more-close" class="ghost">Close</button>

@@ -80,6 +80,7 @@ const els = {
   moreClose: $<HTMLButtonElement>('more-close'),
   resetSettings: $<HTMLButtonElement>('reset-settings'),
   nestBtn: $<HTMLButtonElement>('nest-btn'),
+  toSettingsBtn: $<HTMLButtonElement>('to-settings-btn'),
   cancelBtn: $<HTMLButtonElement>('cancel-btn'),
   busy: $('nest-busy'),
   busyText: $('nest-busy-text'),
@@ -282,6 +283,7 @@ function syncUi(): void {
   const has = state.parts.length > 0
   els.partsSection.hidden = !has
   els.nestBtn.disabled = !has || state.pool != null
+  els.toSettingsBtn.disabled = !has
   els.partCount.textContent = String(state.parts.length)
   els.resultSection.hidden = state.result == null
   els.tabNested.disabled = state.result == null
@@ -1135,7 +1137,7 @@ for (const el of Object.values(settingControls)) {
   el.addEventListener('input', saveSettings)
 }
 
-// "More settings": a drawer over the right side of the window.
+// "Advanced settings": a drawer over the right side of the window.
 function setMoreSettingsOpen(open: boolean): void {
   els.moreSettings.hidden = !open
   els.moreBtn.setAttribute('aria-expanded', String(open))
@@ -1157,6 +1159,7 @@ type Panel = 'parts' | 'settings' | 'result'
 function showPanel(panel: Panel): void {
   els.app.dataset.panel = panel
 }
+els.toSettingsBtn.addEventListener('click', () => showPanel('settings'))
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-panel-tab]')) {
   button.addEventListener('click', () => showPanel(button.dataset.panelTab as Panel))
 }
