@@ -110,10 +110,12 @@ const tightening = (report) => {
   return gain > 1e-9 ? `${(gain * 100).toFixed(1)} % less, from ${amount(report, report.tightened.before)} (${work})` : `no gain (${work})`
 }
 const rotation = (report) => (report.rotationStep ? `${report.rotationStep}° steps` : 'none')
+// The manifest's licence text, labelled so that it reads on its own.
+const licenseText = (report) => (licensed(report) ? `License: ${esc(report.license)}` : 'License not stated')
 const sourceLine = (report) => {
-  if (report.source === 'this repository') return 'This repository · MIT'
+  if (report.source === 'this repository') return 'This repository · License: MIT'
   const name = esc(report.source.replace('https://github.com/', ''))
-  return `<a href="${esc(report.source)}">${name}</a> · ${esc(report.license)}`
+  return `<a href="${esc(report.source)}">${name}</a> · ${licenseText(report)}`
 }
 
 const columns = (withBest) => ['Job', 'Stock', 'Spacing', 'Placed', 'Result', 'Stock consumed', 'Parts alone', 'Material used', ...(withBest ? ['Best published'] : []), 'Time']
@@ -194,7 +196,7 @@ const content = (chosen, isPublic) => {
 <p class="run">Run of ${day(ranAt)} · code ${esc(version)}</p>
 <p>How the nester lays out each benchmark job: ${improve ? `the first nest plus ${improve} extra layouts, the app’s default` : 'the first nest alone'}. ${chosen.length} jobs, ${chosen.reduce((sum, report) => sum + report.pieces, 0)} pieces. Dashed outlines are sheets, and each part type has its own colour.</p>
 ${chosen.some((report) => report.tightened) ? '<p>Strips and nests with no sheet are shown after tightening, at its default amount of work. The app runs it only where it expects a gain; here every such job gets it.</p>' : ''}
-${isPublic ? '<p>Every drawing belongs to the project named under it and is shown under that project’s licence.</p>' : withheld > 0 ? `<p>This page includes ${withheld} jobs whose projects state no licence; the page meant for sharing leaves them out.</p>` : ''}
+${isPublic ? '<p>Every drawing belongs to the project named under it and is shown under that project’s license.</p>' : withheld > 0 ? `<p>This page includes ${withheld} jobs whose projects state no license; the page meant for sharing leaves them out.</p>` : ''}
 </header>
 <ul class="figures">${headline(chosen).map(([value, label]) => `<li><b>${value}</b><span>${label}</span></li>`).join('')}</ul>
 <dl class="terms">
@@ -332,7 +334,7 @@ const variants = [
   {
     folder: 'nests',
     title: 'All benchmark nests',
-    search: 'Every benchmark job of the DXF nester, including drawings whose projects state no licence: real open-hardware parts on sheets, strips and with no sheet, repository fixtures and academic ESICUP strip-packing instances. Each job shows a drawing of the nest with stock consumed, material used and run time, and a picker switches between earlier runs. A private benchmark report.',
+    search: 'Every benchmark job of the DXF nester, including drawings whose projects state no license: real open-hardware parts on sheets, strips and with no sheet, repository fixtures and academic ESICUP strip-packing instances. Each job shows a drawing of the nest with stock consumed, material used and run time, and a picker switches between earlier runs. A private benchmark report.',
     pick: () => true,
     isPublic: false,
   },
