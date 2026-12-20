@@ -38,6 +38,24 @@ const version = reports[0]?.version ?? (() => {
   }
 })()
 const ranAt = reports[0]?.ranAt ?? new Date().toISOString()
+// The app as Cloudflare Pages deployed it. Each deploy has an address of its own,
+// named by Cloudflare's deployment id (not the commit), which its check on the
+// commit in GitHub reports; found with gh. None for uncommitted code ("+"), a
+// commit Cloudflare did not deploy, or where gh cannot reach GitHub.
+const LATEST_APP = 'https://dxfnester.pages.dev'
+const deployAddress = /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.pages\.dev\/?$/
+const appAt = (() => {
+  const hash = version.match(/-([0-9a-f]{7,40})$/)?.[1]
+  if (!hash) return null
+  try {
+    const repo = execSync('git remote get-url origin', { encoding: 'utf8' }).trim().match(/([^/:]+\/[^/]+?)(\.git)?$/)[1]
+    const summaries = JSON.parse(execSync(`gh api repos/${repo}/commits/${hash}/check-runs --jq "[.check_runs[] | select(.app.slug == \\"cloudflare-workers-and-pages\\") | .output.summary]"`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
+    const found = summaries.join(' ').match(/Preview URL:.*?href='([^']+)'/s)?.[1]
+    return found && deployAddress.test(found) ? found : null
+  } catch {
+    return null
+  }
+})()
 const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 
 // A drawing may be shown publicly when its project states a licence.
@@ -240,6 +258,11 @@ p { margin: 0; }
 a { color: var(--accent-text); text-decoration: none; }
 a:hover, a:focus-visible { text-decoration: underline; }
 a:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.controls { display: flex; flex-wrap: wrap; align-items: end; gap: 0.8rem 1rem; }
+.apps { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.button { display: inline-flex; align-items: center; min-height: 44px; padding: 0.55rem 1rem; border-radius: 6px; font-weight: 600; font-size: 0.95rem; border: 1px solid var(--border); color: var(--ink); background: var(--panel-2); }
+.button:first-child { background: var(--accent); border-color: var(--accent); color: #1a1206; }
+.button:hover { text-decoration: none; border-color: var(--accent); }
 .picker { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem; color: var(--muted); }
 select { font: 16px var(--sans); color: var(--ink); background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 0.55rem 0.7rem; min-height: 44px; max-width: 100%; }
 .lead { display: flex; flex-direction: column; gap: 0.8rem; max-width: 68ch; color: var(--muted); }
@@ -298,7 +321,15 @@ const script = `<script>
 {
   const select = document.getElementById('run')
   const main = document.getElementById('content')
+  const appAt = document.getElementById('app-at')
   const current = select.value
+  // Each run's own deploy of the app, where it has one (only Cloudflare Pages addresses).
+  const apps = new Map()
+  const showApp = (version) => {
+    const address = apps.get(version)
+    if (address) appAt.href = address
+    appAt.hidden = !address && !(version === current && appAt.getAttribute('href'))
+  }
   const cache = new Map([[current, main.innerHTML]])
   fetch('runs/index.json').then((response) => (response.ok ? response.json() : [])).then((runs) => {
     if (!Array.isArray(runs) || !runs.length) return
@@ -308,12 +339,14 @@ const script = `<script>
       option.value = run.version
       option.textContent = run.label
       select.append(option)
+      if (typeof run.app === 'string' && ${deployAddress}.test(run.app)) apps.set(run.version, run.app)
     }
     select.value = current
     select.disabled = runs.length < 2
   }).catch(() => {})
   select.addEventListener('change', async () => {
     const wanted = select.value
+    showApp(wanted)
     if (!cache.has(wanted)) {
       main.innerHTML = '<p id="loading">Loading that run…</p>'
       try {
@@ -358,7 +391,7 @@ for (const page of variants) {
   const indexFile = join(folder, 'runs', 'index.json')
   const known = existsSync(indexFile) ? JSON.parse(readFileSync(indexFile, 'utf8')) : []
   const label = `${day(ranAt)} · ${version}`
-  const runs = [{ version, label, ranAt }, ...known.filter((run) => run.version !== version)].sort((a, b) => b.ranAt.localeCompare(a.ranAt))
+  const runs = [{ version, label, ranAt, ...(appAt ? { app: appAt } : {}) }, ...known.filter((run) => run.version !== version)].sort((a, b) => b.ranAt.localeCompare(a.ranAt))
   writeFileSync(indexFile, JSON.stringify(runs, null, 1))
 
   const html = `<title>${page.title}</title>
@@ -367,7 +400,10 @@ for (const page of variants) {
 ${style}
 <div class="top band"><div class="wrap inner">
 <h1>${page.title}</h1>
+<div class="controls">
+<nav class="apps"><a class="button" href="${LATEST_APP}">Open the latest DXF Nester</a><a class="button" id="app-at" href="${esc(appAt ?? '')}"${appAt ? '' : ' hidden'}>Open DXF Nester at this version</a></nav>
 <label class="picker" for="run">Run<select id="run" disabled>${runs.map((run) => `<option value="${esc(run.version)}"${run.version === version ? ' selected' : ''}>${esc(run.label)}</option>`).join('')}</select></label>
+</div>
 </div></div>
 <main id="content" class="wrap band">
 ${body}
