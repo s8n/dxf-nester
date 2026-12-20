@@ -243,17 +243,22 @@ When nothing overlaps, the layout is put back on exact positions and slid togeth
 the real outlines; if its strip is shorter, it becomes the result. When a length cannot
 be resolved, the search goes on from the failed layout with two large parts swapped,
 and after several failures from the shortest layout again. The budget is a number of
-moves; the app runs them on one worker in chunks, and the nest does not depend on how
-the budget is cut up.
+moves; the app makes 8 runs with their own random numbers on its workers, each in
+chunks, and the nest depends neither on how the budget is cut up nor on how many
+workers there are.
 
 ## The Rust core
 
 All nesting is done by [`nest-core/`](nest-core/), a dependency-light Rust crate
 compiled to WebAssembly: the grid search, the exact positioning of parts on their
 outlines, the scoring, the planning of passes, the tidying and the final compaction.
-The app plans the passes and fans them out across a pool of workers; each worker runs
-its passes in the crate and the chosen one is finalized there. Tightening then runs on
-one of the workers, in chunks. `src/nest/core.ts` is
+The app plans the passes and fans them out across a pool of workers (one fewer than
+the threads the browser reports, up to 16: the extra layouts are planned 16 at a time
+and tightening makes 8 runs); each worker runs its passes in the crate and the chosen
+one is finalized there, while the search goes on, on a spare worker beside the pool.
+Tightening then runs its 8 runs on the workers, in chunks. The WebAssembly is built
+with SIMD (`.cargo/config.toml`). How many workers there are changes only how fast a
+nest comes, never which nest. `src/nest/core.ts` is
 the only TypeScript in between: typed wrappers that pass JSON to the crate and back.
 Reading and writing DXF, grouping entities into parts, and the user interface are
 TypeScript.

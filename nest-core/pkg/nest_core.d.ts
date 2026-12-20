@@ -184,6 +184,7 @@ export interface InitOutput {
     readonly compactPlacements: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
     readonly improveBatch: () => number;
     readonly improveFrom: (a: number, b: number) => number;
+    readonly maxBalanceRounds: () => number;
     readonly nest: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly nestsession_beginPass: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly nestsession_beginTighten: (a: number, b: number, c: number, d: number, e: number) => [number, number];
@@ -212,7 +213,6 @@ export interface InitOutput {
     readonly nestsession_tidy: (a: number, b: number, c: number) => [number, number, number, number];
     readonly nestsession_tightenMoves: (a: number, b: number, c: number) => [number, number, number];
     readonly nestsession_tightenRecommended: (a: number, b: number, c: number) => [number, number, number];
-    readonly maxBalanceRounds: () => number;
     readonly nestsession_tightenRuns: () => number;
     readonly __wbindgen_exn_store: (a: number) => void;
     readonly __externref_table_alloc: () => number;

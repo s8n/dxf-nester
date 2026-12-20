@@ -6,6 +6,7 @@ export const betterPass: (a: number, b: number, c: number, d: number) => [number
 export const compactPlacements: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
 export const improveBatch: () => number;
 export const improveFrom: (a: number, b: number) => number;
+export const maxBalanceRounds: () => number;
 export const nest: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
 export const nestsession_beginPass: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const nestsession_beginTighten: (a: number, b: number, c: number, d: number, e: number) => [number, number];
@@ -34,7 +35,6 @@ export const nestsession_stamp: (a: number, b: number, c: number, d: number, e: 
 export const nestsession_tidy: (a: number, b: number, c: number) => [number, number, number, number];
 export const nestsession_tightenMoves: (a: number, b: number, c: number) => [number, number, number];
 export const nestsession_tightenRecommended: (a: number, b: number, c: number) => [number, number, number];
-export const maxBalanceRounds: () => number;
 export const nestsession_tightenRuns: () => number;
 export const __wbindgen_exn_store: (a: number) => void;
 export const __externref_table_alloc: () => number;

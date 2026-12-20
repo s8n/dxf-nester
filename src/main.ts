@@ -526,8 +526,17 @@ async function startNest(): Promise<void> {
 /** Workers that finished a nest cleanly, kept (with their compiled wasm) for the next one. */
 const idleWorkers: Worker[] = []
 
+/**
+ * How many workers a nest uses: one thread fewer than the browser reports
+ * (navigator.hardwareConcurrency; some browsers report fewer than there are,
+ * to make fingerprinting harder), and no more than the most that has work:
+ * the improvement search plans improveBatch() layouts at a time and
+ * tightening makes tightenRuns() runs. The count changes only how fast a nest
+ * comes, never which nest.
+ */
 function maxWorkers(): number {
-  return Math.max(1, Math.min((navigator.hardwareConcurrency || 4) - 1, 8))
+  const useful = Math.max(improveBatch(), tightenRuns())
+  return Math.max(1, Math.min((navigator.hardwareConcurrency || 4) - 1, useful))
 }
 
 /**

@@ -61,7 +61,7 @@ pub const MAX_BALANCE_ROUNDS: usize = 8;
 /// its workers at once, so it is also the most workers the search can keep
 /// busy; it is fixed, not taken from the machine, so that a job gives the
 /// same nest everywhere.
-pub const IMPROVE_BATCH: usize = 8;
+pub const IMPROVE_BATCH: usize = 16;
 
 /// Grid for PassResult::span_area: this many rows and columns per sheet.
 const SPAN_STEPS: usize = 256;

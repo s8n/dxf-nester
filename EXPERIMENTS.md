@@ -27,6 +27,7 @@ projects and the repository's fixtures.
 | At spacing 0, shared cut line weighed against the leftover instead of always deciding first | 0.6 % less stock on the spacing-0 sheet jobs for 1.5 % less shared line; LifeTrac at spacing 0 −5.9 % | `driver.rs` `SHARED_WORTH`; see below |
 | Ties between orientations decided by the part's weight, as a per-pass option (`PassSpec.level`); parts drawn askew measured by their smallest box | `case-skewed` 2 sheets → 1 (−6.9 %); real jobs on sheets unchanged; see below | `nest.rs`, `driver.rs` |
 | Grid search's collision check and contact count written as loops with nothing carried from word to word, and WebAssembly SIMD switched on (`.cargo/config.toml`) | Same nests; 24 benchmark jobs 41.9 s → 34.2 s from the rewrite alone, → 29.6 s with SIMD (−29 %); SIMD on the old loops: 40.5 s | `grid.rs` `row_conflicts`, `row_overlap`; see Speed below |
+| The extra layouts planned 16 at a time instead of 8 (`IMPROVE_BATCH`), and the app's workers capped at 16 instead of 8 | So that 16 threads have work in the search. At 200 layouts: stock −0.01 % over all jobs (academic −0.17 %, 5 better / 1 worse; real +0.03 %, 16 / 17; lifetrac-plates-gap0 +7.1 %, reprappro-mendel −4.2 %): a wash | `driver.rs` `IMPROVE_BATCH`, `main.ts` `maxWorkers` |
 | Push-apart in 8 runs with their own seeds, keeping the best | Gain over the nest handed in: academic 4.98 → 6.39 points of density, real strips 1.60 → 2.18; best of 4 gets most of it (6.21, 2.11). In the app one run per worker, so on 8 workers the same wall time | `squeeze.rs` `TIGHTEN_RUNS`, `squeeze_runs`; below |
 | Push-apart, as "Tighten the nest" (in the app: Automatic by default, so only where its rule expects a gain; off in the crate's own options; strips only) | Academic density 76.8 → 81.5 % on average in about 10 s, better than the ordinary search given the same time on 15 of 16 jobs; with it off nothing changes | `12c5aa8`, `6939047`, `squeeze.rs`; below |
 
@@ -925,6 +926,16 @@ placed fewer parts in any variant.
 
 ### Speed
 
+- **Threads inside a pass**: a part's orientations searched at once (the fit search
+  split into a read-only search and a step that records what it found, then scored in
+  order, so the nest is the same), with rayon natively. The first nest of eight large
+  jobs (iTopie, Skylark kit, Lasersaur, Fisher, case ×3, swim, shirts, iTopie on a
+  strip): 10.20 s on one thread, 9.93 s on two, 10.27 s on four, and the small jobs
+  slower. One part's searches take microseconds, too little for threads to pay, and
+  much of a pass is not the search. The web build would have needed a nightly
+  toolchain, threaded WebAssembly and cross-origin isolation headers on top, so it
+  went no further. Not adopted; the app already runs passes, not parts, side by side
+  on its workers.
 - **WebAssembly SIMD**: switching on `simd128` alone changed nothing (24 jobs: 41.5 s
   → 42.0 s), because the collision check's inner loop carried bits from one word to
   the next and remembered the last collision, which the compiler does not vectorize.
