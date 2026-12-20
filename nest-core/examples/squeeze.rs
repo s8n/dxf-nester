@@ -60,7 +60,8 @@ fn main() {
     if let Some(seeds) = arg(&args, "--seeds") {
         let seeds: u64 = seeds.parse().unwrap();
         let start = nest_in(&mut ctx, 200, &mut |_, _| {});
-        let budget = tighten_moves(&ctx, &start);
+        let scale: f64 = arg(&args, "--budget-scale").map_or(1.0, |v| v.parse().unwrap());
+        let budget = (tighten_moves(&ctx, &start) as f64 * scale) as u64;
         let mut runs = Vec::new();
         for seed in 0..seeds {
             let number = |name: &str, default: f64| arg(&args, name).map_or(default, |v| v.parse().unwrap());
