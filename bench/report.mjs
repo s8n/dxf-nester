@@ -212,17 +212,17 @@ const headline = (chosen) => {
 // The machines the times were taken on: one line per run the jobs come from.
 const machineText = (machine) => machine ? `${machine.cpu}, ${machine.cores} cores, ${machine.memoryGB} GB, ${machine.os}, Node ${machine.node.replace(/^v/, '')}${machine.note ? ` (${machine.note})` : ''}` : 'not recorded'
 const machines = (chosen) => {
-  const byRun = new Map()
+  // Jobs by the machine they ran on; runs on the same machine share a line.
+  const byMachine = new Map()
   for (const report of chosen) {
-    const key = `${report.version}|${report.ranAt}`
-    if (!byRun.has(key)) byRun.set(key, { report, count: 0 })
-    byRun.get(key).count++
+    const text = machineText(report.machine)
+    if (!byMachine.has(text)) byMachine.set(text, { count: 0, days: new Set() })
+    byMachine.get(text).count++
+    byMachine.get(text).days.add(day(report.ranAt))
   }
-  const runs = [...byRun.values()].sort((a, b) => (b.report.ranAt ?? '').localeCompare(a.report.ranAt ?? ''))
-  const lines = runs.map(({ report, count }) => runs.length === 1
-    ? `Times were taken on ${esc(machineText(report.machine))}. They depend on the machine: a faster one takes less time, and tightening runs its 8 runs side by side on as many cores as it has.`
-    : `${count} jobs from the run of ${day(report.ranAt)}: ${esc(machineText(report.machine))}.`)
-  return runs.length === 1 ? `<p class="machine">${lines[0]}</p>` : `<p class="machine">Times depend on the machine they were taken on:</p><ul class="machine">${lines.map((line) => `<li>${line}</li>`).join('')}</ul>`
+  const caveat = 'They depend on the machine: a faster one takes less time, and tightening runs its 8 runs side by side on as many cores as it has.'
+  if (byMachine.size === 1) return `<p class="machine">Times were taken on ${esc([...byMachine.keys()][0])}. ${caveat}</p>`
+  return `<p class="machine">Times were taken on more than one machine. ${caveat}</p><ul class="machine">${[...byMachine].map(([text, { count, days }]) => `<li>${count} jobs (${[...days].join(', ')}): ${esc(text)}</li>`).join('')}</ul>`
 }
 
 // One run's content: what the run picker swaps.
