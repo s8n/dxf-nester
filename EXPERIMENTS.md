@@ -472,6 +472,31 @@ nothing from one run gain nothing from eight (at most 0.17). Best of 4 gets most
 it, but 8 keeps a machine with 8 workers busy at no cost in wall time. On fewer
 workers the runs queue: 3 workers take about three times as long as one run.
 
+### Push-apart: a compression phase on a finer grid
+
+From the sparrow paper, which spends the last 20 % of its time shortening the best
+layout in ever smaller steps. Ours: once `compress_at` = 0.8 of the budget is spent,
+a new run starts from the shortest layout on a grid of `compress_cells` = 1000 cells
+across (instead of 450) for the rest. Measured natively, 8 seeds per job at the
+default budget, batch-16 start nests, every result checked, no faults. Gain in points
+of density over the nest handed in:
+
+| | mean run | best of 8 | s per run |
+|---|---|---|---|
+| Academic (16), before | +4.75 | +6.33 | 6.8 |
+| Academic, before with 25 % more moves | +4.95 | +6.35 | 8.8 |
+| Academic, compression 0.8 / 1000 | +5.83 | **+7.23** | 8.3 |
+| Academic, compression 0.7 / 1400 | +6.16 | +7.22 | 10.8 |
+| Real strips (27), before | +1.92 | +2.24 | 7.6 |
+| Real strips, compression 0.8 / 1000 | +2.16 | **+2.48** | 9.2 |
+
+More moves on the coarse grid gain nothing, so the gain is the grid, not the time.
+The jigsaws gain most (dighe2 87.0 → 95.2 %, dighe1 97.4 → 98.6 %); on the academic
+jobs 11 of 16 are better or equal, albano −0.4 the worst. On the real strips 10 are
+better, 2 worse (case-x3 −0.95, lifetrac −0.01), the rest equal; skylark-roof
++2.5. Adopted as the default (0.8 / 1000); the finer 0.7 / 1400 costs 30 % more for
+nothing.
+
 ## Tried and not adopted
 
 Each entry says what was measured and, where the code survives, where to find it.
@@ -952,6 +977,16 @@ placed fewer parts in any variant.
   ranks hill-climbing moves poorly (rank correlation with the fine grid 0.79 at the
   median, near zero on skylark-kit, skylark-roof and iTopie). Branch
   `idea/coarse-search`, `e3418b5`, with the measuring script `bench/coarse.ts`.
+
+### Push-apart: random positions anywhere, then polished
+
+Also from sparrow: a move also tries `samples` random positions anywhere in the strip
+and polishes the best `polish` with a line search across and along, so a part can
+jump to a gap on the far side. With 16 samples and 2 polished, on the 16 academic
+jobs: mean run +5.79 against +4.75, best of 8 +6.71 against +6.33, but 17.6 s per run
+against 6.8 s. The 8 runs already find most of what one better run would, and the
+time is better spent elsewhere. Not adopted; the options stay, off
+(`SqueezeConfig::samples`, `polish`; `examples/squeeze.rs --samples --polish`).
 
 ## Not tried
 

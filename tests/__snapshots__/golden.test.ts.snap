@@ -31,14 +31,14 @@ exports[`recorded nests > case fixture on a strip, turned in 30 degree steps and
 exports[`recorded nests > case fixture with no sheet at all, tightened 1`] = `
 {
   "failures": [],
-  "leftoverScore": 0.04448458764309415,
+  "leftoverScore": 0.04631057503079174,
   "placed": 16,
-  "placements": "9dc8beca",
+  "placements": "eb0e25db",
   "sharedCut": null,
   "sheets": [
-    "1117.5 x 1298.5, 16 parts",
+    "1096.5 x 1269, 16 parts",
   ],
-  "utilization": 0.5750084891868578,
+  "utilization": 0.5996439884381806,
 }
 `;
 

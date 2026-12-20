@@ -242,7 +242,10 @@ for more and more (guided local search), which moves the search on from dead end
 When nothing overlaps, the layout is put back on exact positions and slid together on
 the real outlines; if its strip is shorter, it becomes the result. When a length cannot
 be resolved, the search goes on from the failed layout with two large parts swapped,
-and after several failures from the shortest layout again. The budget is a number of
+and after several failures from the shortest layout again. The last 20 % of the work
+goes on from the shortest layout on a finer grid (1000 cells across instead of 450),
+so the strip shortens in smaller steps at the end (the compression phase of
+sparrow). The budget is a number of
 moves; the app makes 8 runs with their own random numbers on its workers, each in
 chunks, and the nest depends neither on how the budget is cut up nor on how many
 workers there are.

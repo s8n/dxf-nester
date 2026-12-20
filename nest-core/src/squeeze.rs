@@ -92,7 +92,7 @@ pub struct SqueezeConfig {
 
 impl Default for SqueezeConfig {
     fn default() -> SqueezeConfig {
-        SqueezeConfig { cells: 450.0, shrink: 0.002, grow: 0.005, max_stall: 200, strikes: 3, restart: 8, root: true, floor: 0.02, reach: 1, trace: false, seed: 0, samples: 0, polish: 0, compress_at: 0.0, compress_cells: 0.0 }
+        SqueezeConfig { cells: 450.0, shrink: 0.002, grow: 0.005, max_stall: 200, strikes: 3, restart: 8, root: true, floor: 0.02, reach: 1, trace: false, seed: 0, samples: 0, polish: 0, compress_at: 0.8, compress_cells: 1000.0 }
     }
 }
 
