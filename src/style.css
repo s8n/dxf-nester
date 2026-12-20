@@ -81,9 +81,18 @@ body {
   font-size: 11px;
 }
 
+#settings-main .more-field {
+  width: auto;
+}
+
+#more-btn {
+  white-space: nowrap;
+  font-size: 14px;
+}
+
 .units-note {
-  align-self: center;
-  max-width: 90px;
+  white-space: nowrap;
+  font-size: 12px;
 }
 
 #settings-main {
@@ -669,11 +678,6 @@ label.checkbox input {
 
 @media (max-width: 1100px) {
   /* Room for the settings and the button in one row. */
-  .units-note {
-    max-width: 64px;
-    font-size: 10.5px;
-  }
-
   #more-btn {
     padding: 0 10px;
   }
@@ -696,7 +700,7 @@ label.checkbox input {
   }
 
   .field {
-    width: 80px;
+    width: 84px;
   }
 
   .field.wide,
@@ -834,9 +838,14 @@ label.checkbox input {
     display: none;
   }
 
-  .units-note {
+  /* On a phone the button spans the row and the note goes under it. */
+  #settings-main .more-field {
     grid-column: 1 / -1;
-    max-width: none;
+    flex-direction: column-reverse;
+  }
+
+  .units-note {
+    font-size: 11px;
   }
 
   #viewport {

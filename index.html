@@ -51,8 +51,11 @@
             <label class="field"><span>Width</span><span class="unit-wrap"><input id="opt-sheet-w" autocomplete="off" type="number" min="1" step="10" value="1000" /><i>u</i></span></label>
             <label class="field"><span>Height</span><span class="unit-wrap"><input id="opt-sheet-h" autocomplete="off" type="number" min="1" step="10" value="500" /><i>u</i></span></label>
           </div>
-          <button id="more-btn" aria-haspopup="dialog" aria-expanded="false">Advanced settings</button>
-          <p class="units-note">u = drawing units of your DXF</p>
+          <!-- The note sits where the other fields have their labels, above the button. -->
+          <div class="field more-field">
+            <p class="units-note">u = your DXF's units</p>
+            <button id="more-btn" aria-haspopup="dialog" aria-expanded="false">Advanced settings</button>
+          </div>
         </div>
 
       <div class="actions">
