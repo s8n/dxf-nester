@@ -988,6 +988,31 @@ against 6.8 s. The 8 runs already find most of what one better run would, and th
 time is better spent elsewhere. Not adopted; the options stay, off
 (`SqueezeConfig::samples`, `polish`; `examples/squeeze.rs --samples --polish`).
 
+### Exact shapes: sparrow itself as a reference
+
+To see what exact collision checks (instead of our grids) would be worth, sparrow
+0.3.0 (MIT, on jagua-rs 2.0.0, MPL-2.0) was run natively on the same jobs: one worker,
+seed 0, from its own first nest, against our best of 8 tightening runs (about 8 × 8 s,
+compression on). Densities in %, mean over the jobs:
+
+| | ours | sparrow 60 s | sparrow 600 s |
+|---|---|---|---|
+| Academic (16) | 83.88 | 84.76 | 85.74 |
+| Real strips (27) | 76.09 | 75.37 | |
+
+On the academic jobs sparrow is ahead at about the same time, most on the jigsaws
+(dighe2 95.2 against 99.9) and trousers (86.7 against 90.0); ours is ahead on albano,
+blaz, han and mao. On the real jobs ours is ahead: jagua-rs refuses parts with holes,
+so they went in as their outlines only, and nothing can sit in a cut-out
+(reprappro-fisher 62.6 against 56.0, mearm gap 0 73.1 against 69.7); sparrow is ahead
+on skylark-roof at gap 0 (84.0 against 87.4). The real jobs had spacing as
+`min_item_separation` and the edge margin as a narrower strip.
+
+Sparrow builds for wasm32 without shared-memory threads, so it could run one seed per
+web worker. Not adopted as the engine: the real jobs, which are what the app is for,
+come out worse without holes. Left open: sparrow as an extra run on strip jobs
+started from our nest, keeping the shorter, which only pays where holes do not matter.
+
 ## Not tried
 
 - **Several strip widths in Auto mode**, keeping the smallest bounding area. The
