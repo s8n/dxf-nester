@@ -200,13 +200,23 @@ impl NestSession {
         Ok(squeeze::tighten_moves(&self.ctx, &result) as f64)
     }
 
+    /// How many tightening runs the app makes (squeeze::TIGHTEN_RUNS).
+    #[wasm_bindgen(js_name = tightenRuns)]
+    pub fn tighten_runs() -> u32 {
+        squeeze::TIGHTEN_RUNS
+    }
+
     /// Start tightening a finished nest (a NestResult as JSON) on this
     /// session, with `moves` moves in all (squeeze::Squeeze). It replaces any
     /// phase in progress and lives in the session: run it with runPhase().
+    /// `seed` picks the run's random numbers (squeeze::SqueezeConfig::seed);
+    /// the app starts squeeze::TIGHTEN_RUNS runs, seeds 0 and up, and keeps
+    /// the best, as squeeze::squeeze_runs() does.
     #[wasm_bindgen(js_name = beginTighten)]
-    pub fn begin_tighten(&mut self, result_json: &str, moves: f64) -> Result<(), JsError> {
+    pub fn begin_tighten(&mut self, result_json: &str, moves: f64, seed: f64) -> Result<(), JsError> {
         let result: NestResult = serde_json::from_str(result_json).map_err(|e| JsError::new(&format!("bad result: {e}")))?;
-        let run = squeeze::Squeeze::new(&self.ctx, &result, moves.max(0.0) as u64, squeeze::SqueezeConfig::default());
+        let cfg = squeeze::SqueezeConfig { seed: seed.max(0.0) as u64, ..squeeze::SqueezeConfig::default() };
+        let run = squeeze::Squeeze::new(&self.ctx, &result, moves.max(0.0) as u64, cfg);
         self.phase = Some(Phase::Tighten(run));
         Ok(())
     }
@@ -398,6 +408,12 @@ pub fn nest_json(parts_json: &str, opts_json: &str, improve: usize) -> Result<St
 #[wasm_bindgen(js_name = improveFrom)]
 pub fn improve_from(start: usize, attempts: usize) -> bool {
     driver::improve_from(start, attempts)
+}
+
+/// How many improvement layouts are planned at a time (driver::IMPROVE_BATCH).
+#[wasm_bindgen(js_name = improveBatch)]
+pub fn improve_batch() -> usize {
+    driver::IMPROVE_BATCH
 }
 
 /// How many balanced rounds follow the first passes at most (driver::MAX_BALANCE_ROUNDS).

@@ -8,7 +8,7 @@ import wasmUrl from '../../nest-core/pkg/nest_core_bg.wasm?url'
  * Each kind says how it starts; running, reading the best and ending are the
  * same for all ('phase-run', 'phase-end').
  */
-export type PhaseStart = { phase: 'tighten'; from: NestResult; moves: number }
+export type PhaseStart = { phase: 'tighten'; from: NestResult; moves: number; seed: number }
 
 export type WorkerRequest =
   | { kind: 'init'; parts: NestPart[]; opts: NestOptions }
@@ -64,7 +64,7 @@ async function handle(msg: WorkerRequest): Promise<void> {
       return
     }
     if (msg.kind === 'phase-begin') {
-      if (msg.phase === 'tighten') beginTighten(ctx, msg.from, msg.moves)
+      if (msg.phase === 'tighten') beginTighten(ctx, msg.from, msg.moves, msg.seed)
       return
     }
     if (msg.kind === 'phase-run') {

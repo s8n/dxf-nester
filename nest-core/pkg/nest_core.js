@@ -30,13 +30,17 @@ export class NestSession {
      * Start tightening a finished nest (a NestResult as JSON) on this
      * session, with `moves` moves in all (squeeze::Squeeze). It replaces any
      * phase in progress and lives in the session: run it with runPhase().
+     * `seed` picks the run's random numbers (squeeze::SqueezeConfig::seed);
+     * the app starts squeeze::TIGHTEN_RUNS runs, seeds 0 and up, and keeps
+     * the best, as squeeze::squeeze_runs() does.
      * @param {string} result_json
      * @param {number} moves
+     * @param {number} seed
      */
-    beginTighten(result_json, moves) {
+    beginTighten(result_json, moves, seed) {
         const ptr0 = passStringToWasm0(result_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.nestsession_beginTighten(this.__wbg_ptr, ptr0, len0, moves);
+        const ret = wasm.nestsession_beginTighten(this.__wbg_ptr, ptr0, len0, moves, seed);
         if (ret[1]) {
             throw takeFromExternrefTable0(ret[0]);
         }
@@ -486,6 +490,14 @@ export class NestSession {
         }
         return ret[0] !== 0;
     }
+    /**
+     * How many tightening runs the app makes (squeeze::TIGHTEN_RUNS).
+     * @returns {number}
+     */
+    static tightenRuns() {
+        const ret = wasm.nestsession_tightenRuns();
+        return ret >>> 0;
+    }
 }
 if (Symbol.dispose) NestSession.prototype[Symbol.dispose] = NestSession.prototype.free;
 
@@ -540,6 +552,15 @@ export function compactPlacements(parts_json, placements_json, margin, gap) {
     } finally {
         wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
     }
+}
+
+/**
+ * How many improvement layouts are planned at a time (driver::IMPROVE_BATCH).
+ * @returns {number}
+ */
+export function improveBatch() {
+    const ret = wasm.improveBatch();
+    return ret >>> 0;
 }
 
 /**

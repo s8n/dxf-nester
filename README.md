@@ -68,14 +68,18 @@ top with the parts, settings and result as three tabs below it.
   do; each time that works, the strip is shortened again. With no sheet (*Auto*) the
   strip is the nest's own bounding box, which keeps its width and gets shorter. It is
   slow but finds fits the search does not: with the default amount of work, some 7 to
-  10 seconds, the average density goes from 76.8 % to 81.3 % on the academic strip
-  jobs and from 71.8 % to 73.4 % on real jobs put on a strip, and the bounding box of
-  the same real jobs with no sheet gets 2 % smaller on average; some jobs gain several
-  points and others nothing. *Always* runs it on every such nest, *Automatic* only
+  10 seconds a run, one run takes the average density from 76.8 % to 81.3 % on the
+  academic strip jobs and from 71.8 % to 73.4 % on real jobs put on a strip, and the
+  bounding box of the same real jobs with no sheet gets 2 % smaller on average; some
+  jobs gain several points and others nothing. Which run ends best is largely luck, so
+  the app makes 8 runs with their own random numbers, one per worker, and keeps the
+  best: about 1.4 points more on the academic strips and 0.6 on the real ones than a
+  single run. With 8 workers that takes the time of one run; with fewer, the runs
+  queue. *Always* runs it on every such nest, *Automatic* only
   where it tends to pay: when the search left the nest under 83 % dense and the job
   has fewer than 30 different parts (a rule derived on strips). The amount
-  of work is a number of moves, not seconds, so the same job gives the same nest on
-  any machine; left empty it is 400,000 divided by the number of orientations a part
+  of work is a number of moves per run, not seconds, and the number of runs is fixed,
+  so the same job gives the same nest on any machine; left empty it is 400,000 divided by the number of orientations a part
   can take (100,000 with quarter turns). Every smaller nest is shown as it is found,
   **Stop** keeps the smallest so far, and the result panel says how much it gained and
   how long it took. On fixed-size sheets it does nothing, and the settings say so.

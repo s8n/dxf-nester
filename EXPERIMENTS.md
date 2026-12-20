@@ -26,6 +26,8 @@ projects and the repository's fixtures.
 | A squared-up orientation for parts drawn askew | 8 to 40 % less stock on such jobs, nothing else changed | `fe680a5` |
 | At spacing 0, shared cut line weighed against the leftover instead of always deciding first | 0.6 % less stock on the spacing-0 sheet jobs for 1.5 % less shared line; LifeTrac at spacing 0 −5.9 % | `driver.rs` `SHARED_WORTH`; see below |
 | Ties between orientations decided by the part's weight, as a per-pass option (`PassSpec.level`); parts drawn askew measured by their smallest box | `case-skewed` 2 sheets → 1 (−6.9 %); real jobs on sheets unchanged; see below | `nest.rs`, `driver.rs` |
+| Grid search's collision check and contact count written as loops with nothing carried from word to word, and WebAssembly SIMD switched on (`.cargo/config.toml`) | Same nests; 24 benchmark jobs 41.9 s → 34.2 s from the rewrite alone, → 29.6 s with SIMD (−29 %); SIMD on the old loops: 40.5 s | `grid.rs` `row_conflicts`, `row_overlap`; see Speed below |
+| Push-apart in 8 runs with their own seeds, keeping the best | Gain over the nest handed in: academic 4.98 → 6.39 points of density, real strips 1.60 → 2.18; best of 4 gets most of it (6.21, 2.11). In the app one run per worker, so on 8 workers the same wall time | `squeeze.rs` `TIGHTEN_RUNS`, `squeeze_runs`; below |
 | Push-apart, as "Tighten the nest" (in the app: Automatic by default, so only where its rule expects a gain; off in the crate's own options; strips only) | Academic density 76.8 → 81.5 % on average in about 10 s, better than the ordinary search given the same time on 15 of 16 jobs; with it off nothing changes | `12c5aa8`, `6939047`, `squeeze.rs`; below |
 
 ### Which way a part faces when two orientations fit equally well
@@ -447,6 +449,27 @@ and on the 16 academic strips at 450 and 1000. Every layout checked: no faults.
   shortest, should get much of that in the same wall time. Not built yet; it stays
   deterministic if the number of runs is fixed rather than taken from the core
   count.
+
+### Push-apart: several runs, keeping the best
+
+Built after the above: `SqueezeConfig::seed` seeds the random numbers (the order of
+each sweep, where a restart cuts, which large parts swap), and the app runs
+`TIGHTEN_RUNS` = 8 runs of the full default budget, seeds 0 to 7, one per worker,
+keeping the smallest (of equals, the lowest seed). The crate's `nest()` does the same
+with `squeeze_runs` set. Measured natively on the 16 academic and 14 real strip jobs:
+200 layouts, then 8 runs at the default budget each (`examples/squeeze.rs --seeds 8`),
+every result checked, no faults. Gain in points of density over the nest handed in:
+
+| | seed 0 | best of 2 | best of 4 | best of 8 | mean single run |
+|---|---|---|---|---|---|
+| Academic (16) | 4.98 | 5.94 | 6.21 | 6.39 | 4.89 |
+| Real strips (14) | 1.60 | 1.88 | 2.11 | 2.18 | 1.78 |
+
+The extra runs gain where push-apart gains at all: dighe1 +19.9 → +27.8, case-x3
++2.4 → +7.6, han +9.6 → +11.5, jakobs1 +2.4 → +4.8; the seven real jobs that gain
+nothing from one run gain nothing from eight (at most 0.17). Best of 4 gets most of
+it, but 8 keeps a machine with 8 workers busy at no cost in wall time. On fewer
+workers the runs queue: 3 workers take about three times as long as one run.
 
 ## Tried and not adopted
 
@@ -902,6 +925,13 @@ placed fewer parts in any variant.
 
 ### Speed
 
+- **WebAssembly SIMD**: switching on `simd128` alone changed nothing (24 jobs: 41.5 s
+  → 42.0 s), because the collision check's inner loop carried bits from one word to
+  the next and remembered the last collision, which the compiler does not vectorize.
+  Rewritten as a pass that only asks whether a row collides (each word from its own
+  and the previous mask word, ORed together) and, only then, a scan back for the last
+  collision, it is 18 % faster as plain code and 29 % with SIMD, nests identical.
+  Adopted (see above).
 - **Searching on a coarser grid, finishing on the fine one**: the extra layouts on a
   grid half as fine, the best four re-run at full resolution. Worse at equal layouts
   (+1.2 % stock, 6 better / 17 worse, 43 % of the time) and at equal time (400 coarse

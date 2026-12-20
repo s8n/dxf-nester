@@ -284,6 +284,60 @@ pub fn band_mask(src: &BitGrid, band_rows: usize) -> BitGrid {
     out
 }
 
+/// Word `i` of a mask row moved right by `shift` bits (0 to 31) within the
+/// row: its own bits shifted up, plus what spills over from the word before.
+#[inline(always)]
+fn shifted_word(row: &[u32], i: usize, shift: usize) -> u32 {
+    if shift == 0 {
+        row[i]
+    } else if i == 0 {
+        row[0] << shift
+    } else {
+        (row[i] << shift) | (row[i - 1] >> (32 - shift))
+    }
+}
+
+/// The OR over a row of the mask's words (moved right by `shift` bits) ANDed
+/// with the occupancy's: non-zero if any cell collides. Not counting the word
+/// the last one spills into. Written as plain loops over zipped slices, with
+/// no state carried from word to word, so that the compiler vectorizes them
+/// (with the simd128 target feature on WebAssembly).
+#[inline(always)]
+fn row_conflicts(mask_row: &[u32], occ_row: &[u32], shift: usize) -> u32 {
+    let n = mask_row.len();
+    let occ_row = &occ_row[..n];
+    if shift == 0 {
+        return mask_row.iter().zip(occ_row).fold(0, |acc, (m, o)| acc | (m & o));
+    }
+    let back = 32 - shift;
+    let first = (mask_row[0] << shift) & occ_row[0];
+    mask_row[1..]
+        .iter()
+        .zip(&mask_row[..n - 1])
+        .zip(&occ_row[1..])
+        .fold(first, |acc, ((m, before), o)| acc | (((m << shift) | (before >> back)) & o))
+}
+
+/// The number of a row's mask cells (moved right by `shift` bits) on set
+/// occupancy cells, not counting the word the last one spills into.
+#[inline(always)]
+fn row_overlap(mask_row: &[u32], occ_row: &[u32], shift: usize) -> u32 {
+    let n = mask_row.len();
+    let occ_row = &occ_row[..n];
+    if shift == 0 {
+        return mask_row.iter().zip(occ_row).map(|(m, o)| (m & o).count_ones()).sum();
+    }
+    let back = 32 - shift;
+    let first = ((mask_row[0] << shift) & occ_row[0]).count_ones();
+    first
+        + mask_row[1..]
+            .iter()
+            .zip(&mask_row[..n - 1])
+            .zip(&occ_row[1..])
+            .map(|((m, before), o)| (((m << shift) | (before >> back)) & o).count_ones())
+            .sum::<u32>()
+}
+
 /// Test whether `mask` placed with its origin at (ox, oy) overlaps set bits of `occ`.
 /// Returns 0 when free; on collision returns a skip distance d >= 1 such that
 /// placements at ox+1 .. ox+d-1 all collide too.
@@ -297,34 +351,27 @@ pub fn collide(occ: &BitGrid, mask: &BitGrid, ox: usize, oy: usize) -> usize {
     for mask_y in 0..mask.h {
         let mask_base = mask_y * mask_words;
         let occ_base = (oy + mask_y) * occ_words + word_offset;
-        let mut carry = 0u32;
-        let mut conf_at: isize = -1;
-        let mut conf_bits = 0u32;
-        for i in 0..mask_words {
-            let mask_word = mask_data[mask_base + i];
-            let bits: u32;
-            if shift == 0 {
-                bits = mask_word;
-            } else {
-                bits = (mask_word << shift) | carry;
-                carry = mask_word >> (32 - shift);
-            }
-            let conflict = bits & occ_data[occ_base + i];
-            if conflict != 0 {
-                conf_at = i as isize;
-                conf_bits = conflict;
-            }
-        }
-        if carry != 0 {
-            let conflict = carry & occ_data[occ_base + mask_words];
-            if conflict != 0 {
-                conf_at = mask_words as isize;
-                conf_bits = conflict;
-            }
-        }
-        if conf_at < 0 {
+        let mask_row = &mask_data[mask_base..mask_base + mask_words];
+        let occ_row = &occ_data[occ_base..occ_base + mask_words];
+        // First whether anything in the row collides, in one pass the compiler
+        // can vectorize; only then where the rightmost collision is.
+        let carry = if shift == 0 { 0 } else { mask_row[mask_words - 1] >> (32 - shift) };
+        let carry_conflict = if carry != 0 { carry & occ_data[occ_base + mask_words] } else { 0 };
+        if carry_conflict == 0 && row_conflicts(mask_row, occ_row, shift) == 0 {
             continue;
         }
+        let (conf_at, conf_bits) = if carry_conflict != 0 {
+            (mask_words as isize, carry_conflict)
+        } else {
+            let mut i = mask_words - 1;
+            loop {
+                let conflict = shifted_word(mask_row, i, shift) & occ_row[i];
+                if conflict != 0 {
+                    break (i as isize, conflict);
+                }
+                i -= 1;
+            }
+        };
         // Rightmost conflicting occupancy column (absolute) and the mask column on it.
         let conflict_col = (((word_offset as isize + conf_at) as i64) << 5) + (31 - conf_bits.leading_zeros() as i64);
         let mask_col = conflict_col - ox as i64;
@@ -449,20 +496,14 @@ pub fn overlap_count(occ: &BitGrid, mask: &BitGrid, ox: usize, oy: usize) -> u32
     for mask_y in 0..mask.h {
         let mask_base = mask_y * mask_words;
         let occ_base = (oy + mask_y) * occ_words + word_offset;
-        let mut carry = 0u32;
-        for i in 0..mask_words {
-            let mask_word = mask_data[mask_base + i];
-            let overlap: u32;
-            if shift == 0 {
-                overlap = mask_word & occ_data[occ_base + i];
-            } else {
-                overlap = ((mask_word << shift) | carry) & occ_data[occ_base + i];
-                carry = mask_word >> (32 - shift);
+        let mask_row = &mask_data[mask_base..mask_base + mask_words];
+        let occ_row = &occ_data[occ_base..occ_base + mask_words];
+        count += row_overlap(mask_row, occ_row, shift);
+        if shift != 0 {
+            let carry = mask_row[mask_words - 1] >> (32 - shift);
+            if carry != 0 {
+                count += (carry & occ_data[occ_base + mask_words]).count_ones();
             }
-            count += overlap.count_ones();
-        }
-        if carry != 0 {
-            count += (carry & occ_data[occ_base + mask_words]).count_ones();
         }
     }
     count

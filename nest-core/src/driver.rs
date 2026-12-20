@@ -55,6 +55,14 @@ pub struct NestResult {
 /// How many balanced rounds follow stage 1 at most.
 pub const MAX_BALANCE_ROUNDS: usize = 8;
 
+/// The improvement search plans its layouts in batches of this many, each
+/// batch from the best pass after the one before (so later ones climb from
+/// it and deal across the best sheet count so far). The app runs a batch on
+/// its workers at once, so it is also the most workers the search can keep
+/// busy; it is fixed, not taken from the machine, so that a job gives the
+/// same nest everywhere.
+pub const IMPROVE_BATCH: usize = 8;
+
 /// Grid for PassResult::span_area: this many rows and columns per sheet.
 const SPAN_STEPS: usize = 256;
 
@@ -956,7 +964,7 @@ pub fn nest_in<F: FnMut(usize, usize)>(ctx: &mut NestContext, improve: usize, on
     let mut tried = 0;
     while tried < improve {
         // In batches, so that later specs deal across the best sheet count so far.
-        let size = (improve - tried).min(8);
+        let size = (improve - tried).min(IMPROVE_BATCH);
         let (best_pass, from) = best.as_ref().expect("a first pass");
         let batch = plan_improve(ctx, best_pass, tried, size, if improve_from(tried, improve) { Some(from) } else { None });
         total += instance_count * batch.len();
@@ -967,7 +975,7 @@ pub fn nest_in<F: FnMut(usize, usize)>(ctx: &mut NestContext, improve: usize, on
     }
     let result = finalize(ctx, &best.expect("a first pass").0);
     match ctx.opts.squeeze {
-        Some(budget) if budget > 0 => crate::squeeze::squeeze(ctx, &result, budget),
+        Some(budget) if budget > 0 => crate::squeeze::squeeze_runs(ctx, &result, budget, ctx.opts.squeeze_runs.unwrap_or(1)),
         _ => result,
     }
 }

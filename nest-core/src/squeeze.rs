@@ -71,11 +71,17 @@ pub struct SqueezeConfig {
     pub reach: usize,
     /// Print each length tried and how it ended, to stderr.
     pub trace: bool,
+    /// Seeds the random numbers (the order of each sweep, where a restart
+    /// cuts, which large parts swap). Runs that differ only in this end
+    /// differently, and on a real job which one ends best is mostly luck
+    /// (EXPERIMENTS.md), so several runs, keeping the best, pay; see
+    /// squeeze_runs().
+    pub seed: u64,
 }
 
 impl Default for SqueezeConfig {
     fn default() -> SqueezeConfig {
-        SqueezeConfig { cells: 450.0, shrink: 0.002, grow: 0.005, max_stall: 200, strikes: 3, restart: 8, root: true, floor: 0.02, reach: 1, trace: false }
+        SqueezeConfig { cells: 450.0, shrink: 0.002, grow: 0.005, max_stall: 200, strikes: 3, restart: 8, root: true, floor: 0.02, reach: 1, trace: false, seed: 0 }
     }
 }
 
@@ -676,6 +682,27 @@ pub fn squeeze(ctx: &NestContext, result: &NestResult, budget: u64) -> NestResul
     run.best().clone()
 }
 
+/// How many push-apart runs the app makes of a nest, each with its own seed
+/// and the full budget, one per worker, keeping the best: the number is fixed
+/// so that a job gives the same nest on any machine. See EXPERIMENTS.md.
+pub const TIGHTEN_RUNS: u32 = 8;
+
+/// `runs` push-apart runs of `budget` moves each, seeds 0, 1, …, keeping the
+/// best (the smallest squeeze_measure(); of equals, the lowest seed). One run
+/// is squeeze().
+pub fn squeeze_runs(ctx: &NestContext, result: &NestResult, budget: u64, runs: u32) -> NestResult {
+    let mut best: Option<NestResult> = None;
+    for seed in 0..runs.max(1) {
+        let mut run = Squeeze::new(ctx, result, budget, SqueezeConfig { seed: seed as u64, ..SqueezeConfig::default() });
+        run.run(ctx, budget);
+        let candidate = run.best();
+        if best.as_ref().map_or(true, |b| squeeze_measure(ctx, candidate) < squeeze_measure(ctx, b)) {
+            best = Some(candidate.clone());
+        }
+    }
+    best.expect("one run at least")
+}
+
 /// squeeze() with settings, and a report. `observe` is called with the best
 /// layout so far whenever there is a new one and every 1024 moves; if it
 /// returns true the search stops there (for measuring: the layout is the one
@@ -906,7 +933,7 @@ impl Run {
             best_coarse: f64::INFINITY,
             incumbent,
             best_len: squeeze_measure(ctx, result),
-            rng: Rng::new(0),
+            rng: Rng::new(cfg.seed),
             stage: Stage::Start,
             fails: 0,
             len,

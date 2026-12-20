@@ -1,0 +1,7 @@
+# WebAssembly SIMD (128-bit vectors): the grid search's inner loops
+# (nest-core/src/grid.rs) are written so the compiler vectorizes them. Every
+# current browser supports it (Safari since 16.4). Here, not in a build
+# script, so that a local build, CI and the check that the committed wasm
+# matches its source all build the same module.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]

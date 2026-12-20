@@ -7,6 +7,9 @@
 //!       length at each, and the number of moves that budget comes to
 //!   cargo run --release --example squeeze -- job.json --orientations
 //!       the mean number of orientations per part, and nothing else
+//!   cargo run --release --example squeeze -- job.json --seeds N
+//!       nest with 200 layouts, then N push-apart runs at the default budget,
+//!       seeds 0 to N-1: each run's final density, and the seconds it took
 //!   cargo run --release --example squeeze -- job.json --improve N
 //!       the ordinary search with N layouts, for comparison at equal time
 //!
@@ -16,7 +19,7 @@
 use nest_core::check::layout_faults;
 use nest_core::driver::{nest_in, NestResult};
 use nest_core::nest::{NestContext, NestOptions, NestPart};
-use nest_core::squeeze::{squeeze_with, SqueezeConfig};
+use nest_core::squeeze::{squeeze_with, tighten_moves, SqueezeConfig};
 use serde::Deserialize;
 use std::time::Instant;
 
@@ -51,6 +54,22 @@ fn main() {
             count += part.count as usize;
         }
         println!("{}", serde_json::json!({ "job": job.id, "orientations": sum as f64 / count.max(1) as f64 }));
+        return;
+    }
+    if let Some(seeds) = arg(&args, "--seeds") {
+        let seeds: u64 = seeds.parse().unwrap();
+        let start = nest_in(&mut ctx, 200, &mut |_, _| {});
+        let budget = tighten_moves(&ctx, &start);
+        let mut runs = Vec::new();
+        for seed in 0..seeds {
+            let cfg = SqueezeConfig { seed, ..SqueezeConfig::default() };
+            let t0 = Instant::now();
+            let (best, _) = squeeze_with(&ctx, &start, budget, &cfg, &mut |_, _| false);
+            let secs = t0.elapsed().as_secs_f64();
+            let faults = layout_faults(&ctx, &best, 4000.0).len();
+            runs.push(serde_json::json!({ "seed": seed, "density": density(length(&best)), "secs": secs, "faults": faults }));
+        }
+        println!("{}", serde_json::json!({ "job": job.id, "budget": budget, "start": density(length(&start)), "runs": runs }));
         return;
     }
     if let Some(improve) = arg(&args, "--improve") {

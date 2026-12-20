@@ -293,7 +293,7 @@ describe('nest', () => {
 
     for (const chunk of [1, 37, 500, moves]) {
       const worker = createNestContext(parts, opts)!
-      beginTighten(worker, start, moves)
+      beginTighten(worker, start, moves, 0)
       let step = runPhase(worker, chunk)
       let better = step.better ? 1 : 0
       while (!step.finished) {

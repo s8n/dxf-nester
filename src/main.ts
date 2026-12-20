@@ -9,6 +9,7 @@ import {
   betterPass,
   createNestContext,
   finalizeNest,
+  improveBatch,
   improveFrom,
   initCore,
   maxBalanceRounds,
@@ -17,6 +18,7 @@ import {
   planStage1,
   tightenMoves,
   tightenRecommended,
+  tightenRuns,
 } from './nest/core'
 import type { NestContext, NestOptions, NestPart, NestResult, PassResult, PassSpec } from './nest/core'
 import wasmUrl from '../nest-core/pkg/nest_core_bg.wasm?url'
@@ -36,6 +38,8 @@ const state = {
   result: null as NestResult | null,
   tab: 'parts' as 'parts' | 'nested',
   pool: null as Worker[] | null,
+  /** A worker beside the pool that finalizes improvements for display while the pool searches on. */
+  spare: null as Worker | null,
   /** Set while the keep-improving search or tightening runs: call it to stop and keep the best result so far. */
   stopImproving: null as (() => void) | null,
 }
@@ -495,15 +499,18 @@ async function startNest(): Promise<void> {
   // Workers join per stage as needed: stage 2 can plan more passes than stage
   // 1, and each worker holds its own mask cache, so don't start idle ones.
   // Workers left over from the previous nest are reused before new ones start.
+  const startWorker = (): Worker => {
+    const worker = idleWorkers.pop() ?? new NestWorker()
+    worker.onerror = null
+    worker.postMessage({ kind: 'init', parts: nestParts, opts } satisfies WorkerRequest)
+    return worker
+  }
   const growPool = (specs: number): void => {
     const want = Math.max(1, Math.min(maxWorkers(), specs))
-    while (pool.length < want) {
-      const worker = idleWorkers.pop() ?? new NestWorker()
-      worker.onerror = null
-      worker.postMessage({ kind: 'init', parts: nestParts, opts } satisfies WorkerRequest)
-      pool.push(worker)
-    }
+    while (pool.length < want) pool.push(startWorker())
   }
+  // The spare worker, started the first time it is asked for.
+  const spare = (): Worker => (state.spare ??= startWorker())
   growPool(stage1.length)
   state.pool = pool
   els.nestBtn.disabled = true
@@ -513,7 +520,7 @@ async function startNest(): Promise<void> {
   els.busy.hidden = false
   els.progress.hidden = false
   els.progress.value = 0
-  void orchestrateNest(ctx, stage1, pool, growPool, performance.now())
+  void orchestrateNest(ctx, stage1, pool, growPool, spare, performance.now())
 }
 
 /** Workers that finished a nest cleanly, kept (with their compiled wasm) for the next one. */
@@ -533,6 +540,7 @@ async function orchestrateNest(
   stage1: PassSpec[],
   pool: Worker[],
   growPool: (specs: number) => void,
+  spare: () => Worker,
   t0: number
 ): Promise<void> {
   const fractions: number[] = []
@@ -589,16 +597,16 @@ async function orchestrateNest(
     let busy = false
     let stopped = false
     if (improve) {
-      const ended = await keepImproving(ctx, best, bestSpec, pool, growPool, t0, attempts, seq)
+      const ended = await keepImproving(ctx, best, bestSpec, pool, growPool, spare, t0, attempts, seq)
       if (!ended) return // cancelled outright
       search = ended.stats
       busy = ended.busy
       stopped = ended.stopped
     }
-    // Then tightening, on one worker; Stop during the search ends the whole nest.
+    // Then tightening, on as many workers as it makes runs; Stop during the search ends the whole nest.
     let tightened: TightenStats | undefined
     if (tighten !== 'off' && !stopped && state.result && state.parts === parts) {
-      const out = await tightenNest(ctx, state.result, pool[0], pool, t0, tighten)
+      const out = await tightenNest(ctx, state.result, pool, growPool, t0, tighten)
       if (out === null) return
       tightened = out
     }
@@ -618,10 +626,6 @@ async function orchestrateNest(
  * straight away. Nothing found here can make the result worse. A count, not a
  * time: the same job then gives the same result on any machine.
  */
-/** Layouts per batch. Fixed, not the worker count: each batch is planned from
- * the best result so far, so its size is part of what makes a run reproducible. */
-const IMPROVE_BATCH = 8
-
 /** What the keep-improving search did: layouts tried, how many times one beat
  * the best so far, and what that added up to against the first result. */
 interface SearchStats {
@@ -644,6 +648,7 @@ async function keepImproving(
   bestSpec: PassSpec,
   pool: Worker[],
   growPool: (specs: number) => void,
+  spare: () => Worker,
   t0: number,
   attempts: number,
   seq: number
@@ -673,9 +678,30 @@ async function keepImproving(
   let next = 0
   // Workers left mid-pass by Stop cannot be reused.
   let busy = false
+  // Improvements are finalized for display on the spare worker while the
+  // pool goes on searching. One at a time; if more come meanwhile, only the
+  // latest is shown next.
+  let displaying: Promise<void> | null = null
+  let waiting: PassResult | null = null
+  const display = (pass: PassResult): void => {
+    if (displaying) {
+      waiting = pass
+      return
+    }
+    const sheets = state.result?.sheets.length
+    displaying = finalizeOnWorker(spare(), ctx, pass).then((result) => {
+      displaying = null
+      if (state.pool !== pool || state.parts !== parts) return
+      // Keep the user's view unless the sheets themselves changed.
+      showResult(result, performance.now() - t0, result.sheets.length !== sheets, false)
+      const latest = waiting
+      waiting = null
+      if (latest) display(latest)
+    })
+  }
   try {
     while (!stopped && next < attempts && state.pool === pool && state.parts === parts) {
-      const specs = planImprove(ctx, best, next, Math.min(IMPROVE_BATCH, attempts - next), improveFrom(next, attempts) ? bestSpec : null)
+      const specs = planImprove(ctx, best, next, Math.min(improveBatch(), attempts - next), improveFrom(next, attempts) ? bestSpec : null)
       next += specs.length
       const batch = runSpecsOnPool(pool, specs, seq, [], () => {})
       seq += specs.length
@@ -696,13 +722,11 @@ async function keepImproving(
       })
       if (better && state.pool === pool && state.parts === parts) {
         improved++
-        const sheets = state.result?.sheets.length
-        const result = await finalizeOnWorker(pool[0], ctx, best)
-        if (state.pool !== pool || state.parts !== parts) break
-        // Keep the user's view unless the sheets themselves changed.
-        showResult(result, performance.now() - t0, result.sheets.length !== sheets, false)
+        display(best)
       }
     }
+    // The last improvement on screen before the search reports.
+    while (displaying && state.pool === pool) await displaying
   } finally {
     state.stopImproving = null
   }
@@ -725,8 +749,10 @@ async function keepImproving(
 type TightenStats =
   | { skipped: 'fixed sheets' | 'automatic' }
   | {
+      /** Moves made over all runs, and each run's budget. */
       moves: number
       budget: number
+      runs: number
       seconds: number
       /** A strip (its length is what shrinks) or no sheet (the bounding box's area is). */
       strip: boolean
@@ -742,17 +768,19 @@ const PHASE_CHUNK_MS = 150
 
 /**
  * Tighten the nest on screen (push-apart: a strip gets shorter, a nest
- * without a sheet a smaller bounding box) on one worker, in
- * chunks of moves: the chunk size follows the machine's speed, which does not
- * change the nest. Every smaller nest is shown as it is found. Stop ends it
- * after the chunk in flight, keeping the best so far. Returns what it did;
- * null if the nest was cancelled meanwhile.
+ * without a sheet a smaller bounding box). tightenRuns() runs, each with its
+ * own seed and the full budget, spread over the workers and kept apart, each
+ * in chunks of moves sized to the machine's speed (neither changes the nest).
+ * The best of them wins: the smallest strip or box, of equals the lowest
+ * seed. A smaller nest than the one on screen is shown as soon as any run
+ * finds it. Stop ends every run after its chunk in flight, keeping the best so
+ * far. Returns what it did; null if the nest was cancelled meanwhile.
  */
 async function tightenNest(
   ctx: NestContext,
   from: NestResult,
-  worker: Worker,
   pool: Worker[],
+  growPool: (specs: number) => void,
   t0: number,
   mode: 'auto' | 'always'
 ): Promise<TightenStats | null> {
@@ -760,56 +788,89 @@ async function tightenNest(
   if (mode === 'auto' && !tightenRecommended(ctx, from)) return { skipped: 'automatic' }
   const parts = state.parts
   const budget = Math.max(1, Math.round(num(els.tightenMoves, tightenMoves(ctx, from))))
+  const runs = tightenRuns()
   const started = performance.now()
   const strip = ctx.opts.sheetWidth != null
   const dims = (result: NestResult): [number, number] => [result.sheets[0]?.usedW ?? 0, result.sheets[0]?.usedH ?? 0]
+  // What tightening makes smaller, as the crate measures it (squeeze_measure).
+  const measure = (result: NestResult): number => {
+    const [w, h] = dims(result)
+    return strip ? h : w * h
+  }
   const before = dims(from)
-  let after = before
+  // The best nest of any run, and its run; the nest handed in until one is smaller.
+  let best = from
+  let bestSeed = -1
   let found = 0
   let stopped = false
+  let failed = false
   state.stopImproving = () => {
     stopped = true
   }
   els.cancelBtn.textContent = 'Stop'
-  const showProgress = (done: number): void => {
-    els.progress.value = budget > 0 ? done / budget : 1
-    const gain = tightenGain(strip, before, after)
+  const doneByRun = new Array<number>(runs).fill(0)
+  const showProgress = (): void => {
+    const done = doneByRun.reduce((sum, moves) => sum + moves, 0)
+    els.progress.value = done / (budget * runs)
+    const gain = tightenGain(strip, before, dims(best))
     const gainText = gain > 0 ? `, ${strip ? 'strip' : 'nest'} ${(gain * 100).toFixed(1)} % ${strip ? 'shorter' : 'smaller'}` : ''
-    els.busyText.textContent = `tightening · ${done.toLocaleString('en-US')} / ${budget.toLocaleString('en-US')} moves${gainText}`
+    els.busyText.textContent = `tightening · ${runs} runs · ${Math.round((100 * done) / (budget * runs))} %${gainText}`
   }
-  showProgress(0)
-  let done = 0
-  try {
-    worker.postMessage({ kind: 'phase-begin', phase: 'tighten', from, moves: budget } satisfies WorkerRequest)
-    let chunk = 200
-    for (;;) {
-      const chunkStart = performance.now()
-      const step = await runPhaseOnWorker(worker, chunk)
-      if (state.pool !== pool) return null
-      if (state.parts !== parts) break
-      done = step.done
-      if (step.best) {
-        found++
-        after = dims(step.best)
-        showResult(step.best, performance.now() - t0, false, false)
-      }
-      showProgress(done)
-      if (step.finished || stopped) break
-      // Aim the next chunk at PHASE_CHUNK_MS.
-      const elapsedMs = Math.max(1, performance.now() - chunkStart)
-      chunk = Math.round(Math.min(100_000, Math.max(50, (chunk * PHASE_CHUNK_MS) / elapsedMs)))
+  showProgress()
+  // A smaller nest from run `seed`, or an equal one from a lower seed, takes over.
+  const offer = (candidate: NestResult, seed: number): void => {
+    const size = measure(candidate)
+    const bestSize = measure(best)
+    if (size < bestSize || (bestSeed >= 0 && size === bestSize && seed < bestSeed)) {
+      if (size < bestSize) found++
+      best = candidate
+      bestSeed = seed
+      showResult(candidate, performance.now() - t0, false, false)
     }
-    worker.postMessage({ kind: 'phase-end' } satisfies WorkerRequest)
-  } catch (err) {
-    if (state.pool !== pool) return null
-    // The worker may be dead or mid-chunk: not one to keep.
-    pool.splice(pool.indexOf(worker), 1)
-    worker.terminate()
-    message(`Tightening failed: ${err instanceof Error ? err.message : String(err)}. The nest shown is the best before it.`, 'warn')
+  }
+  growPool(runs)
+  const workers = pool.slice(0, Math.min(runs, pool.length))
+  let nextSeed = 0
+  // One worker: runs seeds from the shared queue until none is left or it is stopped.
+  const drive = async (worker: Worker): Promise<void> => {
+    while (!stopped && !failed && nextSeed < runs) {
+      const seed = nextSeed++
+      worker.postMessage({ kind: 'phase-begin', phase: 'tighten', from, moves: budget, seed } satisfies WorkerRequest)
+      let chunk = 200
+      for (;;) {
+        const chunkStart = performance.now()
+        const step = await runPhaseOnWorker(worker, chunk)
+        if (state.pool !== pool || state.parts !== parts) return
+        doneByRun[seed] = step.done
+        if (step.best) offer(step.best, seed)
+        showProgress()
+        if (step.finished || stopped) break
+        // Aim the next chunk at PHASE_CHUNK_MS.
+        const elapsedMs = Math.max(1, performance.now() - chunkStart)
+        chunk = Math.round(Math.min(100_000, Math.max(50, (chunk * PHASE_CHUNK_MS) / elapsedMs)))
+      }
+      worker.postMessage({ kind: 'phase-end' } satisfies WorkerRequest)
+    }
+  }
+  try {
+    await Promise.all(
+      workers.map((worker) =>
+        drive(worker).catch((err) => {
+          if (state.pool !== pool) return
+          failed = true
+          // The worker may be dead or mid-chunk: not one to keep.
+          pool.splice(pool.indexOf(worker), 1)
+          worker.terminate()
+          message(`Tightening failed: ${err instanceof Error ? err.message : String(err)}. The nest shown is the best before it.`, 'warn')
+        })
+      )
+    )
   } finally {
     state.stopImproving = null
   }
-  return { moves: done, budget, seconds: (performance.now() - started) / 1000, strip, before, after, found, stopped }
+  if (state.pool !== pool) return null
+  const done = doneByRun.reduce((sum, moves) => sum + moves, 0)
+  return { moves: done, budget, runs, seconds: (performance.now() - started) / 1000, strip, before, after: dims(best), found, stopped }
 }
 
 /** How much smaller tightening made a nest: a strip by length, a nest without a sheet by bounding area. */
@@ -896,6 +957,17 @@ function stopPool(keepWorkers: boolean): void {
     }
   }
   state.pool = null
+  // The spare worker is idle by now unless the nest was cancelled mid-redraw.
+  if (state.spare) {
+    if (keepWorkers && idleWorkers.length < maxWorkers()) {
+      state.spare.onmessage = null
+      state.spare.onerror = null
+      idleWorkers.push(state.spare)
+    } else {
+      state.spare.terminate()
+    }
+    state.spare = null
+  }
   els.cancelBtn.hidden = true
   els.busy.hidden = true
   els.progress.hidden = true
@@ -989,7 +1061,7 @@ function showStats(result: NestResult, elapsedMs: number, search?: SearchStats, 
   }
   // Tightening that did not run (fixed sheets, or Automatic judging it not worth it) gets no row.
   if (tightened && !('skipped' in tightened)) {
-    const work = `${tightened.moves.toLocaleString('en-US')} moves in ${tightened.seconds.toFixed(1)} s${tightened.stopped ? ', stopped' : ''}`
+    const work = `${tightened.runs} runs, ${tightened.moves.toLocaleString('en-US')} moves in ${tightened.seconds.toFixed(1)} s${tightened.stopped ? ', stopped' : ''}`
     const { strip, before, after } = tightened
     const gain = tightenGain(strip, before, after)
     const change = strip ? `${fmt(before[1])} → ${fmt(after[1])} u` : `${fmt(before[0])} × ${fmt(before[1])} → ${fmt(after[0])} × ${fmt(after[1])} u`

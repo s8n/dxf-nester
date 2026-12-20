@@ -125,6 +125,11 @@ pub struct NestOptions {
     /// chunks on a worker).
     #[serde(default)]
     pub squeeze: Option<u64>,
+    /// With `squeeze`: that many runs of it, each with its own seed and the
+    /// full budget, keeping the best (squeeze::squeeze_runs). Default 1; the
+    /// app makes squeeze::TIGHTEN_RUNS, one per worker.
+    #[serde(default)]
+    pub squeeze_runs: Option<u32>,
 }
 
 /// One greedy placement pass: an instance order, a

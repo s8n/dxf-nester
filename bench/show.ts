@@ -14,7 +14,7 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { beginTighten, createNestContext, endPhase, phaseBest, runPhase, tightenMoves } from '../src/nest/core'
+import { beginTighten, createNestContext, endPhase, phaseBest, runPhase, tightenMoves, tightenRuns } from '../src/nest/core'
 import type { NestPart, NestResult } from '../src/nest/core'
 import { nestJob, BENCH_DIR, jobAvailable, loadJob, measure, readManifest } from './lib'
 import type { Job, LoadedJob } from './lib'
@@ -131,17 +131,26 @@ function reportJob(job: Job): { report: JobReport; line: string } {
   const start = performance.now()
   let result = nestJob(loaded, improve)
   const seconds = (performance.now() - start) / 1000
-  // Tightening, as the app's "always" runs it: the default amount of work.
+  // Tightening, as the app's "always" runs it: the default amount of work, in
+  // tightenRuns() runs with their own seeds, keeping the best (of equals, the
+  // lowest seed).
   let tightened: JobReport['tightened'] = null
   if (tighten && result.sheetH == null && result.failures.length === 0 && result.placements.length >= 2) {
     const before = measure(loaded, result).consumed
     const ctx = createNestContext(loaded.parts, loaded.opts)!
     const moves = tightenMoves(ctx, result)
     const tightenStart = performance.now()
-    beginTighten(ctx, result, moves)
-    const done = runPhase(ctx, moves).done
-    result = phaseBest(ctx)
-    endPhase(ctx)
+    const size = (nest: typeof result): number =>
+      loaded.opts.sheetWidth != null ? nest.sheets[0].usedH : nest.sheets[0].usedW * nest.sheets[0].usedH
+    const from = result
+    let done = 0
+    for (let seed = 0; seed < tightenRuns(); seed++) {
+      beginTighten(ctx, from, moves, seed)
+      done += runPhase(ctx, moves).done
+      const candidate = phaseBest(ctx)
+      if (size(candidate) < size(result)) result = candidate
+      endPhase(ctx)
+    }
     tightened = { moves: done, seconds: (performance.now() - tightenStart) / 1000, before }
   }
   const { mode, box, length, consumed, ideal, utilization } = measure(loaded, result)

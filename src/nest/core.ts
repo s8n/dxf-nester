@@ -13,6 +13,7 @@ import initCore, {
   improveFrom as coreImproveFrom,
   initSync as initCoreSync,
   maxBalanceRounds as coreMaxBalanceRounds,
+  improveBatch as coreImproveBatch,
   nest as coreNest,
 } from '../../nest-core/pkg/nest_core'
 import type { Pt } from '../geom'
@@ -80,9 +81,11 @@ export interface NestOptions {
    * push-apart (nest-core/src/squeeze.rs), a slow mode that lets parts
    * overlap to shorten the strip further. The app calls it "Tighten the
    * nest" and runs it in chunks with beginTighten() instead; nest() with
-   * this set gives the same nest.
+   * this set and squeezeRuns at tightenRuns() gives the same nest.
    */
   squeeze?: number
+  /** With `squeeze`: that many runs, seeds 0 and up, keeping the best. Default 1. */
+  squeezeRuns?: number
 }
 
 export interface Placement {
@@ -235,6 +238,11 @@ export function improveFrom(start: number, attempts: number): boolean {
   return coreImproveFrom(start, attempts)
 }
 
+/** How many improvement layouts are planned at a time, each batch from the best so far (driver::IMPROVE_BATCH). */
+export function improveBatch(): number {
+  return coreImproveBatch()
+}
+
 /** How often the balanced stage is repeated at most, each time from a result that saved a sheet. */
 export function maxBalanceRounds(): number {
   return coreMaxBalanceRounds()
@@ -274,14 +282,23 @@ export interface PhaseProgress {
 }
 
 /**
- * Start tightening a finished nest (push-apart: strips only; anything else is
- * finished at once and left as it is) with `moves` moves in all. The phase
- * lives in this context: run every chunk on the same one. The nest does not
- * depend on how it is chunked, nor on which context of the same parts and
- * options runs it.
+ * How many tightening runs the app makes of a nest, each with its own seed and
+ * the full budget, keeping the best (squeeze::TIGHTEN_RUNS). Fixed, so that a
+ * job gives the same nest on any machine.
  */
-export function beginTighten(ctx: NestContext, result: NestResult, moves: number): void {
-  ctx.session.beginTighten(JSON.stringify(result), moves)
+export function tightenRuns(): number {
+  return NestSession.tightenRuns()
+}
+
+/**
+ * Start tightening a finished nest (push-apart: strips only; anything else is
+ * finished at once and left as it is) with `moves` moves in all and random
+ * numbers from `seed`. The phase lives in this context: run every chunk on the
+ * same one. The nest does not depend on how it is chunked, nor on which
+ * context of the same parts and options runs it.
+ */
+export function beginTighten(ctx: NestContext, result: NestResult, moves: number, seed: number): void {
+  ctx.session.beginTighten(JSON.stringify(result), moves, seed)
 }
 
 /** Up to `work` more units of the phase in progress. */
