@@ -41,7 +41,7 @@
     "lasersaur": {
       "repo": "https://github.com/nortd/lasersaur",
       "commit": "ade8005696caaefb7bd1f6b6d5dee32a37487602",
-      "license": "not stated in the repository; fetch only, do not redistribute",
+      "license": "CC-BY-SA-4.0 (stated in the project wiki, github.com/nortd/lasersaur/wiki/license)",
       "paths": [
         "docs/jobfiles"
       ]
@@ -106,7 +106,7 @@
     "reprappro-mendel": {
       "repo": "https://github.com/reprappro/Mendel",
       "commit": "764c79b54fda19b809c08d653e87af644017ceb9",
-      "license": "not stated in the repository; fetch only, do not redistribute",
+      "license": "GPL (stated in the project wiki, github.com/reprappro/Mendel/wiki)",
       "paths": [
         "dxf/3mmSheet.DXF",
         "dxf/6mmSheet.DXF"
