@@ -68,6 +68,24 @@ body {
   font-weight: 600;
 }
 
+/* The version and the source link beside the title: a phone's only. */
+.brand-meta {
+  display: none;
+}
+
+/* Small print: what u stands for, in the settings; the privacy note, under the drop zone. */
+.units-note,
+.local-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.units-note {
+  align-self: center;
+  max-width: 90px;
+}
+
 #settings-main {
   display: flex;
   flex-wrap: wrap;
@@ -651,6 +669,24 @@ label.checkbox input {
 
 @media (max-width: 1100px) {
   /* Room for the settings and the button in one row. */
+  .units-note {
+    max-width: 64px;
+    font-size: 10.5px;
+  }
+
+  #more-btn {
+    padding: 0 10px;
+  }
+
+  /* The title is hidden here; it must not take a gap in the bar either. */
+  .brand {
+    position: absolute;
+  }
+
+  .actions #nest-btn {
+    padding: 0 18px;
+  }
+
   #toolbar h1 {
     position: absolute;
     width: 1px;
@@ -660,12 +696,12 @@ label.checkbox input {
   }
 
   .field {
-    width: 88px;
+    width: 80px;
   }
 
   .field.wide,
   .field:has(select) {
-    width: 124px;
+    width: 118px;
   }
 
   .busy,
@@ -750,17 +786,57 @@ label.checkbox input {
     display: contents;
   }
 
+  .brand {
+    position: static;
+    order: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 8px 8px 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+
   #toolbar h1 {
     position: static;
     width: auto;
     height: auto;
     clip-path: none;
-    order: 0;
     margin: 0;
-    padding: 12px 16px;
     font-size: 17px;
-    background: var(--panel);
-    border-bottom: 1px solid var(--border);
+  }
+
+  .brand-meta {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  /* 44 px to tap. */
+  .source-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    color: var(--muted);
+  }
+
+  .source-icon:hover {
+    color: var(--text);
+  }
+
+  /* The footer's copies of the version and the source link. */
+  footer {
+    display: none;
+  }
+
+  .units-note {
+    grid-column: 1 / -1;
+    max-width: none;
   }
 
   #viewport {
@@ -885,6 +961,7 @@ label.checkbox input {
   .actions #to-settings-btn {
     grid-column: 1 / -1;
     height: 48px;
+    padding: 0 28px;
   }
 
   /* On the Parts tab the next step is the settings, not nesting. */

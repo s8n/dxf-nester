@@ -92,7 +92,24 @@ export class CanvasView {
       },
       { passive: false },
     )
-    new ResizeObserver(() => this.request()).observe(canvas)
+    // On a resize, redraw at once: the observer runs before the browser paints,
+    // so the old picture is never shown stretched to the new size (switching
+    // tabs on a phone resizes the preview). The view keeps its centre.
+    let size = { w: canvas.clientWidth, h: canvas.clientHeight }
+    new ResizeObserver(() => {
+      const now = { w: canvas.clientWidth, h: canvas.clientHeight }
+      if (now.w === size.w && now.h === size.h) return
+      if (size.w > 0 && size.h > 0) {
+        this.view.x += (now.w - size.w) / 2
+        this.view.y += (now.h - size.h) / 2
+      }
+      size = now
+      if (this.raf) {
+        cancelAnimationFrame(this.raf)
+        this.raf = 0
+      }
+      this.draw()
+    }).observe(canvas)
   }
 
   private raf = 0

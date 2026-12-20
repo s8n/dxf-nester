@@ -1267,7 +1267,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-panel-t
 }
 els.resetSettings.addEventListener('click', resetSettings)
 
-document.getElementById('app-version')!.textContent = __APP_VERSION__
+for (const el of document.querySelectorAll('.app-version')) el.textContent = __APP_VERSION__
 loadSettings()
 els.sheetMode.dispatchEvent(new Event('change'))
 
