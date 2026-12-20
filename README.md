@@ -20,6 +20,12 @@ Open the app, drop one or more `.dxf` files (or click *load demo parts*), tweak 
 settings, hit **Nest parts**, and download the nested DXF. All distances are in the
 drawing units of your DXF.
 
+The window has the settings you change between nests in a bar along the top, the parts
+and their quantities on the left, the preview in the middle and the result with the
+download on the right; everything else is behind **More settings**. On a narrower
+window the result moves to a bar along the bottom, and on a phone the preview sits on
+top with the parts, settings and result as three tabs below it.
+
 ## Features
 
 - **Spacing between parts** — minimum clearance between adjacent parts. After nesting,
@@ -56,7 +62,7 @@ drawing units of your DXF.
   best so far. How much it gains depends on the job: a lot where irregular
   parts leave gaps that a different order fills, nothing where the first nest is
   already tight.
-- **Tighten the nest** (Advanced, *Automatic* by default; for *Fixed width* and *Auto*) —
+- **Tighten the nest** (More settings, *Automatic* by default; for *Fixed width* and *Auto*) —
   after the search, the strip is made a little shorter than the nest, so that parts
   overlap, and parts are moved one at a time to where they overlap least until none
   do; each time that works, the strip is shortened again. With no sheet (*Auto*) the
@@ -100,7 +106,7 @@ sheets in one DXF, side by side as in the preview, or a `nested-sheet-N.dxf` for
 sheet, each with its sheet at the origin. (The browser may ask once whether the page
 may download several files.) With a single sheet the button just downloads.
 
-One export option is under Advanced:
+One export option is under More settings:
 
 - **Export each part as a block** (experimental): every placed part is written as a DXF block
   of its own, placed by one `INSERT`, instead of loose entities. A program that
@@ -132,7 +138,7 @@ layouts that are equal on the earlier ones.
    a free area, splitting it in two, is worse than the same part at its edge even
    though the area used is identical.
 
-Goals 3 and 4 can be swapped (Advanced → *At spacing 0, prefer*). They do pull apart:
+Goals 3 and 4 can be swapped (More settings → *At spacing 0, prefer*). They do pull apart:
 packing everything tightly onto one sheet shares the most cut line, while spreading
 parts into the windows of frames on every sheet can leave more to reuse.
 
@@ -143,8 +149,8 @@ and what the placement rules should aim at.
 How it is measured (`nest-core/src/leftover.rs`, and `shared_cut_length` in `driver.rs`):
 
 - **Leftover:** the free space of each sheet, windows inside parts included, is taken
-  apart into rectangles, the most valuable first. Three Advanced settings say what a
-  piece is worth:
+  apart into rectangles, the most valuable first. Three settings under More settings
+  say what a piece is worth:
   - *Smallest offcut worth keeping* (default 3 % of a sheet, or of the nest's bounding
     box when there is no fixed sheet): anything smaller is scrap.
   - *Narrowest offcut worth keeping* (default 10 % of the sheet's short side): a
@@ -200,7 +206,7 @@ parts are slid together again, and the result is kept if it ranks better by the
 optimization goal.
 
 Positions are searched on a grid, the **nesting resolution** (auto-chosen from sheet
-and part sizes, overridable under *Advanced*). Each part is rasterized into exactly the
+and part sizes, overridable under *More settings*). Each part is rasterized into exactly the
 cells it reaches into, so parts never overlap and never sit closer than the spacing.
 The grid only finds a free spot; the position itself is exact: parts are slid on their
 real outlines until they are the spacing away from their neighbours, either as each one

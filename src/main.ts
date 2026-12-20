@@ -74,7 +74,10 @@ const els = {
   joinTol: $<HTMLInputElement>('opt-join-tol'),
   curveTol: $<HTMLInputElement>('opt-curve-tol'),
   mergeTol: $<HTMLInputElement>('opt-merge-tol'),
-  advanced: $<HTMLDetailsElement>('advanced'),
+  app: $('app'),
+  moreBtn: $<HTMLButtonElement>('more-btn'),
+  moreSettings: $('more-settings'),
+  moreClose: $<HTMLButtonElement>('more-close'),
   resetSettings: $<HTMLButtonElement>('reset-settings'),
   nestBtn: $<HTMLButtonElement>('nest-btn'),
   cancelBtn: $<HTMLButtonElement>('cancel-btn'),
@@ -110,7 +113,7 @@ const buildOpts = () => ({
 
 // Chromium's duplicate-tab / session restore refills form controls without
 // firing events, skips hidden ones, and ignores <details> state, which used to
-// leave the sidebar half-restored and out of sync with the visible rows. The
+// leave the settings half-restored and out of sync with the visible rows. The
 // controls opt out of browser restore via autocomplete="off"; instead every
 // setting is saved to localStorage and restored deterministically on startup
 // (after which the sheet-mode visibility sync below runs).
@@ -143,7 +146,7 @@ const settingControls: Record<string, HTMLInputElement | HTMLSelectElement> = {
 }
 
 function saveSettings(): void {
-  const data: Record<string, string | boolean> = { advancedOpen: els.advanced.open }
+  const data: Record<string, string | boolean> = {}
   for (const [key, el] of Object.entries(settingControls)) {
     data[key] = el instanceof HTMLInputElement && el.type === 'checkbox' ? el.checked : el.value
   }
@@ -164,7 +167,6 @@ function resetSettings(): void {
       el.value = el.defaultValue
     }
   }
-  els.advanced.open = false
   els.sheetMode.dispatchEvent(new Event('change')) // resync dependent row visibility
   try {
     localStorage.removeItem(SETTINGS_KEY)
@@ -193,7 +195,6 @@ function loadSettings(): void {
       el.value = value
     }
   }
-  if (typeof values.advancedOpen === 'boolean') els.advanced.open = values.advancedOpen
 }
 
 // ---------- messages ----------
@@ -362,7 +363,7 @@ function drawParts(ctx: CanvasRenderingContext2D, view: { k: number; x: number; 
     drawPartShape(ctx, view, slot.part, pose, partColor(slot.part.id, 0.45), partColor(slot.part.id, 1))
     if (slot.part.count !== 1) {
       const center = canvasView.toScreen({ x: slot.x + slot.part.width / 2, y: slot.y + slot.part.height / 2 })
-      ctx.fillStyle = '#e6edf3'
+      ctx.fillStyle = '#ecedee'
       ctx.font = '600 13px system-ui'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
@@ -390,7 +391,7 @@ function drawNested(ctx: CanvasRenderingContext2D, view: { k: number; x: number;
     const a = canvasView.toScreen({ x: offsetX, y: 0 })
     const b = canvasView.toScreen({ x: offsetX + w, y: h })
     ctx.fillStyle = 'rgba(255,255,255,0.03)'
-    ctx.strokeStyle = '#3b4759'
+    ctx.strokeStyle = '#6e737b'
     ctx.lineWidth = 1
     ctx.setLineDash([6, 4])
     ctx.beginPath()
@@ -399,7 +400,7 @@ function drawNested(ctx: CanvasRenderingContext2D, view: { k: number; x: number;
     ctx.stroke()
     ctx.setLineDash([])
     // Dimension label.
-    ctx.fillStyle = '#8b98a9'
+    ctx.fillStyle = '#9a9ea5'
     ctx.font = '11px system-ui'
     ctx.textAlign = 'left'
     ctx.textBaseline = 'bottom'
@@ -908,11 +909,14 @@ function finishNest(result: NestResult, elapsedMs: number, askedResolution: numb
 /**
  * Put a result on screen. `fit`: also zoom the preview to it. `first`: this is
  * a new nest, not an improved version of the one showing — an update leaves
- * the sidebar alone, so a quantity being typed is not disturbed.
+ * the parts list alone, so a quantity being typed is not disturbed.
  */
 function showResult(result: NestResult, elapsedMs: number, fit: boolean, first = true): void {
   state.result = result
-  if (first) syncUi()
+  if (first) {
+    syncUi()
+    showPanel('result')
+  }
   // With several sheets the download button opens a choice of one file or one per sheet.
   const severalSheets = result.sheets.length > 1
   els.downloadBtn.textContent = severalSheets ? 'Download nested DXF ▾' : 'Download nested DXF'
@@ -1127,7 +1131,32 @@ for (const el of Object.values(settingControls)) {
   el.addEventListener('change', saveSettings)
   el.addEventListener('input', saveSettings)
 }
-els.advanced.addEventListener('toggle', saveSettings)
+
+// "More settings": a drawer over the right side of the window.
+function setMoreSettingsOpen(open: boolean): void {
+  els.moreSettings.hidden = !open
+  els.moreBtn.setAttribute('aria-expanded', String(open))
+  if (open) els.moreClose.focus()
+  else els.moreBtn.focus()
+}
+els.moreBtn.addEventListener('click', () => setMoreSettingsOpen(els.moreSettings.hidden))
+els.moreClose.addEventListener('click', () => setMoreSettingsOpen(false))
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !els.moreSettings.hidden) setMoreSettingsOpen(false)
+})
+document.addEventListener('pointerdown', (e) => {
+  const target = e.target as HTMLElement
+  if (!els.moreSettings.hidden && !target.closest('#more-settings') && !target.closest('#more-btn')) setMoreSettingsOpen(false)
+})
+
+// On a phone the page shows one section at a time under the preview (see style.css).
+type Panel = 'parts' | 'settings' | 'result'
+function showPanel(panel: Panel): void {
+  els.app.dataset.panel = panel
+}
+for (const button of document.querySelectorAll<HTMLButtonElement>('[data-panel-tab]')) {
+  button.addEventListener('click', () => showPanel(button.dataset.panelTab as Panel))
+}
 els.resetSettings.addEventListener('click', resetSettings)
 
 document.getElementById('app-version')!.textContent = __APP_VERSION__

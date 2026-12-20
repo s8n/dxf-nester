@@ -90,8 +90,8 @@ everyone's.
 
 ### Push-apart (overlap minimisation): "Tighten the nest"
 
-`nest-core/src/squeeze.rs`; in the app "Tighten the nest" under Advanced, off by
-default (crate option `squeeze`: a budget in moves; with it off every nest is as
+`nest-core/src/squeeze.rs`; in the app "Tighten the nest" under More settings, Automatic
+by default there (crate option `squeeze`, off by default: a budget in moves; with it off every nest is as
 before, the golden records and the benchmark unchanged). For strips and for nests
 without a sheet (see "Push-apart without a sheet" below). After the
 ordinary search, the finished nest is put on a grid of its own; then the strip is
