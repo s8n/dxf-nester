@@ -15,6 +15,13 @@ serde = { version = "1", features = ["derive"] }
 # float_roundtrip: parse floats correctly rounded so JSON from the JS side
 # yields bit-identical f64s (required for exact TS-engine equivalence).
 serde_json = { version = "1", features = ["float_roundtrip"] }
+# Threads: a part's orientations searched at once (nest.rs search_orientations).
+# Natively a plain rayon pool; on the web it needs a threaded WebAssembly build
+# (see the README).
+rayon = { version = "1", optional = true }
+
+[features]
+threads = ["dep:rayon"]
 
 [profile.release]
 opt-level = 3

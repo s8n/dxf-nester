@@ -937,8 +937,11 @@ fn scan_row(occ: &BitGrid, mask: &Mask, max_x: usize, pad: usize, y: usize, x0: 
 /// Row top_nest is always free at x = 0, so the scan ends there at the latest.
 /// Resumes from the mask's previous fit on this sheet (see `Sheet::fits`).
 /// With `overhang` the position may reach OVERHANG pixels past the far edges.
-fn find_fit(
-    sheet: &mut Sheet,
+/// Only reads the sheet: the grids must already have the rows it reads
+/// (ensure_search_rows), and what it found is returned to be remembered
+/// (FitMemo::remember), so that several searches can run at once.
+fn search_fit(
+    sheet: &Sheet,
     mask_index: usize,
     mask: &Mask,
     inner_w_px: f64,
@@ -950,19 +953,19 @@ fn find_fit(
     cap: Option<(usize, usize)>,
     // Search Sheet::hull instead of the plain occupancy (needs `cap`; not remembered).
     hull: bool,
-) -> Option<(usize, usize)> {
+) -> (Option<(usize, usize)>, FitMemo) {
     let overhang_px = if overhang { OVERHANG as f64 } else { 0.0 };
     // Positions are whole pixels, but the part's far edge is checked exactly.
     let max_x = (inner_w_px - mask.w_px + PX_EPS).floor() + overhang_px;
     if max_x < 0.0 {
-        return None;
+        return (None, FitMemo::Nothing);
     }
     let mut max_x = max_x as usize;
     let mut y_limit: Option<usize> = match inner_h_px {
         Some(inner_h) => {
             let max_y = (inner_h - mask.h_px + PX_EPS).floor() + overhang_px;
             if max_y < 0.0 {
-                return None;
+                return (None, FitMemo::Nothing);
             }
             Some(max_y as usize)
         }
@@ -988,7 +991,7 @@ fn find_fit(
         None => (if overhang { &sheet.fits_over } else { &sheet.fits }).get(&mask_index).copied(),
     };
     let prev = match known {
-        Some(None) => return None,
+        Some(None) => return (None, FitMemo::Nothing),
         Some(Some(pos)) => Some(pos),
         None => None,
     };
@@ -1005,13 +1008,12 @@ fn find_fit(
         let room = |row: usize, len: usize| free_run.get(row).map_or(true, |&run| run == u32::MAX || run as usize >= len);
         room(y + pad + mask.key_row, mask.key_run) && mask.probes.iter().all(|&(row, len)| room(y + pad + row, len))
     };
-    let grid: &mut BitGrid = if hull { sheet.hull.as_mut().expect("hull grid") } else { &mut sheet.occ };
+    let grid: &BitGrid = if hull { sheet.hull.as_ref().expect("hull grid") } else { &sheet.occ };
     let mut found: Option<(usize, usize)> = None;
     let mut y = 0usize;
     if let Some((prev_x, prev_y)) = prev {
         if room_in(prev_y) {
-            grid.ensure_rows(prev_y + pad + mask.h);
-            found = scan_row(&*grid, mask, max_x, pad, prev_y, prev_x).map(|x| (x, prev_y));
+            found = scan_row(grid, mask, max_x, pad, prev_y, prev_x).map(|x| (x, prev_y));
         }
         y = prev_y + 1;
     }
@@ -1021,14 +1023,13 @@ fn find_fit(
             y = end + 1;
             continue;
         }
-        grid.ensure_rows(end + pad + mask.h);
         let mut x = 0usize;
         while x <= max_x {
             // A cell of the band mask stands for a cell of the mask on every
             // row of the band, so where the band mask's longest stretch has
             // no room, no row of the band has a free position either.
             if mask.band_run > 0 {
-                match next_room(&*grid, y + pad + mask.band_row, x + pad + mask.band_col, mask.band_run, false) {
+                match next_room(grid, y + pad + mask.band_row, x + pad + mask.band_col, mask.band_run, false) {
                     Some(room_col) => x = room_col - pad - mask.band_col,
                     None => break,
                 }
@@ -1036,13 +1037,13 @@ fn find_fit(
                     break;
                 }
             }
-            let skip = collide(&*grid, &mask.band, x + pad, y + pad);
+            let skip = collide(grid, &mask.band, x + pad, y + pad);
             if skip == 0 {
                 // Everything left of x collides on every band row.
                 let mut row = y;
                 while row <= end && found.is_none() {
                     if room_in(row) {
-                        found = scan_row(&*grid, mask, max_x, pad, row, x).map(|fit_x| (fit_x, row));
+                        found = scan_row(grid, mask, max_x, pad, row, x).map(|fit_x| (fit_x, row));
                     }
                     row += 1;
                 }
@@ -1054,17 +1055,48 @@ fn find_fit(
     }
     found
     };
-    if hull {
-        return found;
-    }
-    if let Some((cap_x, cap_y)) = cap {
-        sheet.fits_cap[slot].insert(mask_index, (cap_x, cap_y, found));
-    } else if overhang {
-        sheet.fits_over.insert(mask_index, found);
+    let memo = if hull {
+        FitMemo::Nothing
+    } else if let Some((cap_x, cap_y)) = cap {
+        FitMemo::Capped { slot, mask_index, cap_x, cap_y, found }
     } else {
-        sheet.fits.insert(mask_index, found);
+        FitMemo::Plain { overhang, mask_index, found }
+    };
+    (found, memo)
+}
+
+/// What a fit search found, for the sheet's memory of where each mask fitted
+/// last (Sheet::fits and the like), so that the next search resumes there.
+enum FitMemo {
+    Nothing,
+    Plain { overhang: bool, mask_index: usize, found: Option<(usize, usize)> },
+    Capped { slot: usize, mask_index: usize, cap_x: usize, cap_y: usize, found: Option<(usize, usize)> },
+}
+
+impl FitMemo {
+    fn remember(self, sheet: &mut Sheet) {
+        match self {
+            FitMemo::Nothing => {}
+            FitMemo::Plain { overhang, mask_index, found } => {
+                (if overhang { &mut sheet.fits_over } else { &mut sheet.fits }).insert(mask_index, found);
+            }
+            FitMemo::Capped { slot, mask_index, cap_x, cap_y, found } => {
+                sheet.fits_cap[slot].insert(mask_index, (cap_x, cap_y, found));
+            }
+        }
     }
-    found
+}
+
+/// Make the sheet's grids tall enough for any search of a mask `mask_h` rows
+/// high: a search reads no row past the top of the nest plus the mask and the
+/// padding (a resumed search starts at or below the top, and the scan stops
+/// there). The rows added are empty, so this changes no answer.
+fn ensure_search_rows(sheet: &mut Sheet, pad: usize, mask_h: usize) {
+    let rows = sheet.top_nest + pad + mask_h + 1;
+    sheet.occ.ensure_rows(rows);
+    if let Some(hull) = sheet.hull.as_mut() {
+        hull.ensure_rows(rows);
+    }
 }
 
 fn new_sheet(ctx: &NestContext) -> Sheet {
@@ -1118,15 +1150,88 @@ fn best_on_sheet(ctx: &mut NestContext, part_index: usize, sheet: &mut Sheet, ov
     let mut best_span: i64 = i64::MAX;
     let rotations = ctx.rotations_for(part_index);
     let level = ctx.level;
+    // The part's orientations, as masks, each once: two orientations with the
+    // same mask find the same spots, and the second could never beat the first.
+    let mut mask_indices: Vec<usize> = Vec::new();
     for mirror_index in 0..ctx.mirrors.len() {
         let mirrored = ctx.mirrors[mirror_index];
         for &rot in &rotations {
-            let Some(mask_index) = ctx.get_mask(part_index, rot, mirrored) else { continue };
-            let (inner_w, pad, pad_c) = (ctx.inner_w, ctx.pad, ctx.pad_c);
-            let (inner_w_px, inner_h_px) = (ctx.inner_w_px, ctx.inner_h_px);
+            if let Some(mask_index) = ctx.get_mask(part_index, rot, mirrored) {
+                if !mask_indices.contains(&mask_index) {
+                    mask_indices.push(mask_index);
+                }
+            }
+        }
+    }
+    let (inner_w, pad, pad_c) = (ctx.inner_w, ctx.pad, ctx.pad_c);
+    let (inner_w_px, inner_h_px) = (ctx.inner_w_px, ctx.inner_h_px);
+    let tallest = mask_indices.iter().map(|&mask_index| ctx.masks[mask_index].h).max().unwrap_or(0);
+    ensure_search_rows(sheet, pad, tallest);
+    // Where each orientation could go: its lowest-left fit, and with fill the
+    // spots inside what the sheet already uses. Searches only read the sheet,
+    // so the orientations are searched at once where threads are available;
+    // what they found is remembered and scored afterwards, in order, so the
+    // nest is the same either way.
+    let masks = &ctx.masks;
+    let sheet_now: &Sheet = sheet;
+    let search = |&mask_index: &usize| -> ([Option<(usize, usize)>; 4], Vec<FitMemo>) {
+        let mask = &masks[mask_index];
+        let mut memos = Vec::new();
+        let mut candidates = [None, None, None, None];
+        // PassSpec.fill: how much a position would add to what the sheet
+        // already uses: length for a strip, bounding-box area otherwise.
+        let growth = |x: usize, y: usize| -> i64 {
+            let w = sheet_now.used_w.max(x + mask.w) as i64;
+            let h = sheet_now.used_h.max(y + mask.h) as i64;
+            if strip {
+                h - sheet_now.used_h as i64
+            } else {
+                w * h - (sheet_now.used_w * sheet_now.used_h) as i64
+            }
+        };
+        let (found, memo) = search_fit(sheet_now, mask_index, mask, inner_w_px, inner_h_px, pad, overhang, None, false);
+        memos.push(memo);
+        let Some(pos) = found else { return (candidates, memos) };
+        candidates[0] = Some(pos);
+        // The lowest spot may lie outside what is used so far while a hole
+        // or gap inside it is free: look for one of those too.
+        if fill > 0 && !strip && growth(pos.0, pos.1) > 0 && sheet_now.used_w >= mask.w && sheet_now.used_h >= mask.h {
+            let cap = (sheet_now.used_w - mask.w, sheet_now.used_h - mask.h);
+            let (found, memo) = search_fit(sheet_now, mask_index, mask, inner_w_px, inner_h_px, pad, false, Some(cap), false);
+            candidates[1] = found;
+            memos.push(memo);
+        }
+        // The lowest spot may also be slack beside the nest while a window is free.
+        if fill > 0
+            && !strip
+            && sheet_now.hull.is_some()
+            && sheet_now.used_w >= mask.w
+            && sheet_now.used_h >= mask.h
+            && span_growth(sheet_now, pos.0, pos.1, mask.w, mask.h) > 0
+        {
+            let cap = (sheet_now.used_w - mask.w, sheet_now.used_h - mask.h);
+            candidates[3] = search_fit(sheet_now, mask_index, mask, inner_w_px, inner_h_px, pad, false, Some(cap), true).0;
+        }
+        // Or one that makes the nest taller but no wider (PassSpec.stack).
+        if fill == 2 && !strip && growth(pos.0, pos.1) > 0 && sheet_now.used_w >= mask.w {
+            let cap = (sheet_now.used_w - mask.w, usize::MAX);
+            let (found, memo) = search_fit(sheet_now, mask_index, mask, inner_w_px, inner_h_px, pad, false, Some(cap), false);
+            candidates[2] = found;
+            memos.push(memo);
+        }
+        (candidates, memos)
+    };
+    let searched: Vec<([Option<(usize, usize)>; 4], Vec<FitMemo>)> = search_orientations(&mask_indices, search);
+    let mut found_by_mask = Vec::with_capacity(searched.len());
+    for (candidates, memos) in searched {
+        for memo in memos {
+            memo.remember(sheet);
+        }
+        found_by_mask.push(candidates);
+    }
+    for (&mask_index, candidates) in mask_indices.iter().zip(found_by_mask) {
+        {
             let mask = &ctx.masks[mask_index];
-            // PassSpec.fill: how much a position would add to what the sheet
-            // already uses: length for a strip, bounding-box area otherwise.
             let growth = |sheet: &Sheet, x: usize, y: usize| -> i64 {
                 let w = sheet.used_w.max(x + mask.w) as i64;
                 let h = sheet.used_h.max(y + mask.h) as i64;
@@ -1136,30 +1241,6 @@ fn best_on_sheet(ctx: &mut NestContext, part_index: usize, sheet: &mut Sheet, ov
                     w * h - (sheet.used_w * sheet.used_h) as i64
                 }
             };
-            let Some(pos) = find_fit(sheet, mask_index, mask, inner_w_px, inner_h_px, pad, overhang, None, false) else { continue };
-            let mut candidates = [Some(pos), None, None, None];
-            // The lowest spot may lie outside what is used so far while a hole
-            // or gap inside it is free: look for one of those too.
-            if fill > 0 && !strip && growth(sheet, pos.0, pos.1) > 0 && sheet.used_w >= mask.w && sheet.used_h >= mask.h {
-                let cap = (sheet.used_w - mask.w, sheet.used_h - mask.h);
-                candidates[1] = find_fit(sheet, mask_index, mask, inner_w_px, inner_h_px, pad, false, Some(cap), false);
-            }
-            // The lowest spot may also be slack beside the nest while a window is free.
-            if fill > 0
-                && !strip
-                && sheet.hull.is_some()
-                && sheet.used_w >= mask.w
-                && sheet.used_h >= mask.h
-                && span_growth(sheet, pos.0, pos.1, mask.w, mask.h) > 0
-            {
-                let cap = (sheet.used_w - mask.w, sheet.used_h - mask.h);
-                candidates[3] = find_fit(sheet, mask_index, mask, inner_w_px, inner_h_px, pad, false, Some(cap), true);
-            }
-            // Or one that makes the nest taller but no wider (PassSpec.stack).
-            if fill == 2 && !strip && growth(sheet, pos.0, pos.1) > 0 && sheet.used_w >= mask.w {
-                let cap = (sheet.used_w - mask.w, usize::MAX);
-                candidates[2] = find_fit(sheet, mask_index, mask, inner_w_px, inner_h_px, pad, false, Some(cap), false);
-            }
             for (x, y) in candidates.into_iter().flatten() {
                 let added = if fill > 0 { growth(sheet, x, y) } else { 0 };
                 if sheet_best.is_some() && added > best_growth {
@@ -1194,6 +1275,26 @@ fn best_on_sheet(ctx: &mut NestContext, part_index: usize, sheet: &mut Sheet, ov
         }
     }
     sheet_best
+}
+
+/// Run `search` on every mask, in order of the result. With the `threads`
+/// feature the masks are searched on rayon's thread pool (on the web, threads
+/// that share the WebAssembly memory); without it, one after another. The
+/// result is the same.
+fn search_orientations<T, F>(mask_indices: &[usize], search: F) -> Vec<T>
+where
+    T: Send,
+    F: Fn(&usize) -> T + Sync,
+{
+    #[cfg(feature = "threads")]
+    {
+        use rayon::prelude::*;
+        if mask_indices.len() > 1 {
+            let search = &search;
+            return mask_indices.par_iter().map(|mask_index| search(mask_index)).collect();
+        }
+    }
+    mask_indices.iter().map(search).collect()
 }
 
 /// Whether centre of mass `a` lies clearly lower than `b`, or as low and
