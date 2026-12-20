@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "bench:fetch": "node bench/fetch.mjs",
-    "bench:show": "vite-node bench/show.ts && node bench/report.mjs",
+    "bench:show": "vite-node bench/show.ts -- --tighten && node bench/report.mjs",
     "bench": "vite-node bench/run.ts --",
     "typecheck": "tsc --noEmit"
   },
