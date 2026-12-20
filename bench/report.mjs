@@ -1,21 +1,47 @@
 #!/usr/bin/env node
-// Turn bench/out/nests.json (written by show.ts) into a page of drawings.
+// Turn bench/out/nests.json (written by show.ts) into two pages of drawings:
 //
-//   node bench/report.mjs              writes bench/out/nests.html (open it in a browser)
-//   node bench/report.mjs --fragment   the same without the <html> shell
+//   bench/out/nests/          every job, to look at privately
+//   bench/out/nests-public/   only drawings published under a licence, to share
+//
+// Each folder holds:
+//   index.html      the page, opened in a browser as it is
+//   fragment.html   the same without the <html> shell, to publish as an artifact
+//   runs/<version>.html   this run's content alone, which the page's run picker loads
+//   runs/index.json       the runs the picker lists, newest first
+//
+// runs/index.json is added to, not replaced: put the published page's copy there
+// before running this, and older runs stay in the picker. Their runs/<version>.html
+// files stay with the published page.
 
-import { readFileSync, writeFileSync } from 'node:fs'
+import { execSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const reports = JSON.parse(readFileSync(join(here, 'out', 'nests.json'), 'utf8'))
-const fragment = process.argv.includes('--fragment')
 
-const esc = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const esc = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const pct = (fraction) => `${(fraction * 100).toFixed(1)} %`
 const num = (value) => (value >= 100 ? value.toFixed(0) : value >= 10 ? value.toFixed(1) : value.toFixed(2))
 const secs = (seconds) => (seconds < 10 ? `${seconds.toFixed(1)} s` : `${seconds.toFixed(0)} s`)
+
+// The code the nests came from. Results written before show.ts recorded it get
+// the checkout's version now, the same way.
+const version = reports[0]?.version ?? (() => {
+  const git = (args) => execSync(`git ${args}`, { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } }).trim()
+  try {
+    return `v${git('log -1 --date=format-local:%Y%m%d%H%M --format=%cd')}-${git('rev-parse --short=7 HEAD')}`
+  } catch {
+    return 'dev'
+  }
+})()
+const ranAt = reports[0]?.ranAt ?? new Date().toISOString()
+const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+
+// A drawing may be shown publicly when its project states a licence.
+const licensed = (report) => !report.license.startsWith('not stated')
 
 // Reports written before jobs without a sheet existed have no mode.
 const modeOf = (report) => report.mode ?? (report.length != null ? 'strip' : 'sheets')
@@ -24,173 +50,328 @@ const variant = (report) => {
   const id = report.id.replace(/-gap0$/, '')
   return id.endsWith('-strip') ? 'strip' : id.endsWith('-auto') ? 'auto' : ''
 }
+const academic = (report) => report.id.startsWith('esicup-')
+
 const groups = [
-  ['Real projects', 'Drawings from public open-hardware repositories, on stock sizes I picked for them.', (report) => !report.id.startsWith('esicup-') && report.source !== 'this repository' && !variant(report)],
-  ['Your fixtures', 'The two files already in the repository.', (report) => report.source === 'this repository' && !variant(report)],
-  ['Real projects on a strip', 'The same drawings on a strip as wide as the short side of their sheet, as short as possible. Drawn with the strip running left to right.', (report) => variant(report) === 'strip'],
-  ['Real projects with no sheet', 'The same drawings with no sheet given (the app\'s Auto setting): the nest is judged by the area of its bounding box, the dashed outline. Drawn with its length running left to right.', (report) => variant(report) === 'auto'],
-  ['Academic instances', 'ESICUP strip-packing benchmarks: a strip of fixed width, as short as possible. Drawn with the strip running left to right. <b>Best published</b> is the highest density reported for the instance, to compare with Material used: from Gardeyn, Vanden Berghe &amp; Wauters (2025, arXiv:2509.13329), whose solver sparrow ran 20 minutes per instance, and for one instance from the record solutions in sparrow\'s repository. Each job also gives the best figure from before sparrow and that of PackingSolver (Fontan 2023) under the same 20 minutes, as that paper reports them. They are long searches: a ceiling to measure against, where the nests here took seconds.', (report) => report.id.startsWith('esicup-')],
+  {
+    id: 'sheets',
+    title: 'Real projects on sheets',
+    blurb: ['Drawings from open-hardware projects, each on a sheet size that suits it.'],
+    pick: (report) => !academic(report) && report.source !== 'this repository' && !variant(report),
+  },
+  {
+    id: 'fixtures',
+    title: 'Repository fixtures',
+    blurb: ['The two drawings in the repository’s own tests.'],
+    pick: (report) => report.source === 'this repository' && !variant(report),
+  },
+  {
+    id: 'strips',
+    title: 'Real projects on a strip',
+    blurb: ['The same drawings on a strip as wide as the short side of their sheet, made as short as possible. Strips run left to right.'],
+    pick: (report) => variant(report) === 'strip',
+  },
+  {
+    id: 'auto',
+    title: 'Real projects with no sheet',
+    blurb: ['The same drawings with no sheet at all, the app’s Auto setting. What counts is the area of the nest’s bounding box, the dashed outline.'],
+    pick: (report) => variant(report) === 'auto',
+  },
+  {
+    id: 'academic',
+    title: 'Academic instances',
+    blurb: [
+      'ESICUP strip-packing benchmarks: a strip of fixed width, made as short as possible.',
+      '<b>Best published</b> is the highest density reported for the instance, measured the same way as material used. It comes from Gardeyn, Vanden Berghe &amp; Wauters (2025, arXiv:2509.13329), whose solver sparrow ran 20 minutes per instance; each job also lists the best figure from before sparrow and PackingSolver’s (Fontan 2023) in the same 20 minutes. These are long searches, a ceiling to measure against: the nests here take seconds.',
+    ],
+    pick: academic,
+  },
 ]
 
 const result = (report) => (report.box ? `${num(report.box[0])} × ${num(report.box[1])}` : report.length != null ? `length ${num(report.length)}` : `${report.sheets} sheet${report.sheets === 1 ? '' : 's'}`)
 // Stock consumed and the no-waste figure: in sheets, in strip length, or (no sheet) as an area.
 const amount = (report, value) => (modeOf(report) === 'auto' ? Math.round(value).toLocaleString('en-US') : modeOf(report) === 'strip' ? num(value) : `${value.toFixed(2)} sheets`)
-// The densities published for an academic instance, next to the nest's own
-// "material used" (the same measure: piece area over strip width times length).
+// The densities published for an academic instance, next to the nest's own material used.
 const published = (report) => {
   const reference = report.reference
   if (!reference) return ''
   if (reference.from === 'exact') return '100 % (a perfect fit exists: the pieces are a cut-up rectangle)'
-  const entries = [`${reference.best.toFixed(1)} % best published${reference.from === 'sparrow-records' ? ' (sparrow record solution)' : ' (sparrow, 20-minute runs)'}`]
+  const entries = [`${reference.best.toFixed(1)} % best${reference.from === 'sparrow-records' ? ' (sparrow record solution)' : ' (sparrow, 20 minutes)'}`]
   if (reference.previousBest != null && reference.previousBest < reference.best) entries.push(`${reference.previousBest.toFixed(1)} % before sparrow`)
-  if (reference.packingsolver != null) entries.push(`${reference.packingsolver.toFixed(1)} % PackingSolver, 20 minutes`)
+  if (reference.packingsolver != null) entries.push(`${reference.packingsolver.toFixed(1)} % PackingSolver`)
   return entries.join(' · ')
 }
+const gainOf = (report) => (report.tightened.before > 0 ? 1 - report.consumed / report.tightened.before : 0)
 // What tightening did to a job, where it ran.
 const tightening = (report) => {
   if (!report.tightened) return ''
-  const gain = report.tightened.before > 0 ? 1 - report.consumed / report.tightened.before : 0
+  const gain = gainOf(report)
   const work = `${report.tightened.moves.toLocaleString('en-US')} moves, ${secs(report.tightened.seconds)}`
   return gain > 1e-9 ? `${(gain * 100).toFixed(1)} % less, from ${amount(report, report.tightened.before)} (${work})` : `no gain (${work})`
 }
-const rotation = (report) => (report.rotationStep ? `${report.rotationStep}° steps` : 'no rotation')
+const rotation = (report) => (report.rotationStep ? `${report.rotationStep}° steps` : 'none')
+const sourceLine = (report) => {
+  if (report.source === 'this repository') return 'This repository · MIT'
+  const name = esc(report.source.replace('https://github.com/', ''))
+  return `<a href="${esc(report.source)}">${name}</a> · ${esc(report.license)}`
+}
 
-const row = (report) => `<tr${report.placed < report.pieces ? ' class="short"' : ''}>
-<th scope="row"><a href="#${report.id}">${esc(report.title)}</a></th>
-<td>${esc(report.stock)}</td><td>${report.gap}</td><td>${report.placed} / ${report.pieces}</td>
-<td>${result(report)}</td><td>${amount(report, report.consumed)}</td><td>${amount(report, report.ideal)}</td><td>${pct(report.utilization)}</td>${report.id.startsWith('esicup-') ? `<td>${report.reference ? `${report.reference.best.toFixed(1)} %` : '–'}</td>` : ''}<td>${secs(report.seconds)}</td></tr>`
+const columns = (withBest) => ['Job', 'Stock', 'Spacing', 'Placed', 'Result', 'Stock consumed', 'Parts alone', 'Material used', ...(withBest ? ['Best published'] : []), 'Time']
+const row = (report, withBest) => {
+  const cells = [
+    esc(report.stock),
+    report.gap,
+    `${report.placed} / ${report.pieces}`,
+    result(report),
+    amount(report, report.consumed),
+    amount(report, report.ideal),
+    pct(report.utilization),
+    ...(withBest ? [report.reference ? `${report.reference.best.toFixed(1)} %` : '–'] : []),
+    secs(report.seconds),
+  ]
+  const labels = columns(withBest).slice(1)
+  return `<tr${report.placed < report.pieces ? ' class="short"' : ''}><th scope="row"><a href="#${report.id}">${esc(report.title)}</a></th>${cells.map((cell, i) => `<td data-l="${labels[i]}">${cell}</td>`).join('')}</tr>`
+}
 
-const figure = (report) => `<figure id="${report.id}">
+const figure = (report) => {
+  const facts = [
+    ['Stock', esc(report.stock)],
+    ['Spacing', report.gap],
+    ['Rotation', rotation(report)],
+    ['Placed', `${report.placed} / ${report.pieces}`, report.placed < report.pieces],
+    ['Result', result(report)],
+    ['Stock consumed', amount(report, report.consumed)],
+    ['Parts alone', amount(report, report.ideal)],
+    ['Material used', pct(report.utilization)],
+    ['Time', secs(report.seconds)],
+  ]
+  const notes = [
+    report.tightened ? ['Tightening', tightening(report)] : null,
+    report.reference ? ['Published for this instance', published(report)] : null,
+  ].filter(Boolean)
+  return `<figure id="${report.id}">
 <figcaption>
 <h3>${esc(report.title)}</h3>
 <p class="kind">${esc(report.kind)}</p>
-<dl>
-<div><dt>Stock</dt><dd>${esc(report.stock)}</dd></div>
-<div><dt>Spacing</dt><dd>${report.gap}</dd></div>
-<div><dt>Rotation</dt><dd>${rotation(report)}</dd></div>
-<div><dt>Placed</dt><dd${report.placed < report.pieces ? ' class="bad"' : ''}>${report.placed} / ${report.pieces}</dd></div>
-<div><dt>Result</dt><dd>${result(report)}</dd></div>
-<div><dt>Stock consumed</dt><dd>${amount(report, report.consumed)}</dd></div>
-<div><dt>Parts alone</dt><dd>${amount(report, report.ideal)}</dd></div>
-<div><dt>Material used</dt><dd>${pct(report.utilization)}</dd></div>
-<div><dt>Time</dt><dd>${secs(report.seconds)}</dd></div>
-${report.tightened ? `<div><dt>Tightening</dt><dd>${tightening(report)}</dd></div>` : ''}
-${report.reference ? `<div><dt>Published for this instance</dt><dd>${published(report)}</dd></div>` : ''}
-</dl>
-${report.warnings.length ? `<p class="warn">${report.warnings.slice(0, 3).map(esc).join('<br>')}</p>` : ''}
 </figcaption>
 <div class="nest${modeOf(report) !== 'sheets' ? ' strip' : ''}">${report.svg}</div>
-<p class="src">${esc(report.source.replace('https://github.com/', ''))} · ${esc(report.license)}</p>
+<dl class="facts">${facts.map(([term, value, bad]) => `<div><dt>${term}</dt><dd${bad ? ' class="bad"' : ''}>${value}</dd></div>`).join('')}</dl>
+${notes.length ? `<dl class="notes">${notes.map(([term, value]) => `<div><dt>${term}</dt><dd>${value}</dd></div>`).join('')}</dl>` : ''}
+${report.warnings.length ? `<p class="warn">${report.warnings.slice(0, 3).map(esc).join('<br>')}</p>` : ''}
+<p class="src">${sourceLine(report)}</p>
 </figure>`
+}
 
-// With tightening: what it did, per kind of job it applies to.
-const tightenedLede = (() => {
-  const ran = reports.filter((report) => report.tightened)
-  if (!ran.length) return ''
-  const part = (label, matching) => {
-    if (!matching.length) return ''
-    const mean = matching.reduce((sum, report) => sum + (1 - report.consumed / report.tightened.before), 0) / matching.length
-    const gained = matching.filter((report) => report.consumed < report.tightened.before - 1e-9).length
-    return `${label}: ${(mean * 100).toFixed(1)} % less on average, ${gained} of ${matching.length} jobs smaller`
+// The run's headline figures: per kind of tightened job, and the academic jobs
+// against the best published.
+const headline = (chosen) => {
+  const items = []
+  const tightened = (label, matching) => {
+    if (!matching.length) return
+    const mean = matching.reduce((sum, report) => sum + gainOf(report), 0) / matching.length
+    const gained = matching.filter((report) => gainOf(report) > 1e-9).length
+    items.push([`${(mean * 100).toFixed(1)} %`, `less stock after tightening, ${label} (${gained} of ${matching.length} jobs)`])
   }
-  const parts = [
-    part('academic strips', ran.filter((report) => report.id.startsWith('esicup-'))),
-    part('real projects on a strip', ran.filter((report) => variant(report) === 'strip')),
-    part('real projects with no sheet', ran.filter((report) => variant(report) === 'auto')),
-  ].filter(Boolean)
-  return `<p class="lede"><b>Tightening.</b> Strips and nests without a sheet are shown after “Tighten the nest”, a setting the app leaves on Automatic (it then runs only where its rule expects a gain; here it is applied to every such job), at its default amount of work: parts are allowed to overlap in a shorter strip and are then pushed apart. Each such job says what it gained. In stock consumed, ${parts.join('; ')}. Fixed-size sheets are not affected.</p>`
-})()
+  const ran = chosen.filter((report) => report.tightened)
+  tightened('academic strips', ran.filter(academic))
+  tightened('real strips', ran.filter((report) => variant(report) === 'strip'))
+  tightened('no sheet', ran.filter((report) => variant(report) === 'auto'))
+  const scored = chosen.filter((report) => academic(report) && report.reference?.best)
+  if (scored.length) {
+    const ours = scored.reduce((sum, report) => sum + report.utilization * 100, 0) / scored.length
+    const best = scored.reduce((sum, report) => sum + report.reference.best, 0) / scored.length
+    items.push([`${ours.toFixed(1)} %`, `material used on the academic instances, against ${best.toFixed(1)} % best published`])
+  }
+  return items
+}
 
-const sections = groups
-  .map(([title, blurb, pick]) => {
-    const matching = reports.filter(pick)
-    if (!matching.length) return ''
-    return `<section>
-<h2>${title}</h2>
-<p class="blurb">${blurb}</p>
-<div class="scroll"><table>
-<thead><tr><th scope="col">Job</th><th scope="col">Stock</th><th scope="col">Spacing</th><th scope="col">Placed</th><th scope="col">Result</th><th scope="col">Stock consumed</th><th scope="col">Parts alone</th><th scope="col">Material used</th>${matching.some((report) => report.id.startsWith('esicup-')) ? '<th scope="col">Best published</th>' : ''}<th scope="col">Time</th></tr></thead>
-<tbody>${matching.map(row).join('')}</tbody>
+// One run's content: what the run picker swaps.
+const content = (chosen, isPublic) => {
+  const improve = chosen[0]?.improve
+  const sections = groups.map((group) => ({ ...group, matching: chosen.filter(group.pick) })).filter((group) => group.matching.length)
+  const withheld = reports.filter((report) => !licensed(report)).length
+  return `<header class="lead">
+<p class="run">Run of ${day(ranAt)} · code ${esc(version)}</p>
+<p>How the nester lays out each benchmark job: ${improve ? `the first nest plus ${improve} extra layouts, the app’s default` : 'the first nest alone'}. ${chosen.length} jobs, ${chosen.reduce((sum, report) => sum + report.pieces, 0)} pieces. Dashed outlines are sheets, and each part type has its own colour.</p>
+${chosen.some((report) => report.tightened) ? '<p>Strips and nests with no sheet are shown after tightening, at its default amount of work. The app runs it only where it expects a gain; here every such job gets it.</p>' : ''}
+${isPublic ? '<p>Every drawing belongs to the project named under it and is shown under that project’s licence.</p>' : withheld > 0 ? `<p>This page includes ${withheld} jobs whose projects state no licence; the page meant for sharing leaves them out.</p>` : ''}
+</header>
+<ul class="figures">${headline(chosen).map(([value, label]) => `<li><b>${value}</b><span>${label}</span></li>`).join('')}</ul>
+<dl class="terms">
+<div><dt>Stock consumed</dt><dd>On sheets: the sheets used, minus leftover worth keeping (free rectangles of at least 3 % of a sheet; narrow ones count in part or not at all). On a strip: the length used. With no sheet: the area of the bounding box.</dd></div>
+<div><dt>Parts alone</dt><dd>The same measure with no waste at all, the floor no nest can beat.</dd></div>
+<div><dt>Material used</dt><dd>Part area over the stock the nest takes up.</dd></div>
+</dl>
+<nav class="scroll">${sections.map((group) => `<a href="#${group.id}">${group.title}</a>`).join('')}</nav>
+${sections.map((group) => {
+  const withBest = group.matching.some(academic)
+  return `<section id="${group.id}">
+<h2>${group.title}</h2>
+${group.blurb.map((text) => `<p class="blurb">${text}</p>`).join('\n')}
+<div class="scroll"><table class="stack">
+<thead><tr>${columns(withBest).map((name) => `<th scope="col">${name}</th>`).join('')}</tr></thead>
+<tbody>${group.matching.map((report) => row(report, withBest)).join('')}</tbody>
 </table></div>
-${matching.map(figure).join('\n')}
+${group.matching.map(figure).join('\n')}
 </section>`
-  })
-  .join('\n')
+}).join('\n')}`
+}
 
-const page = `<title>Benchmark nests</title>
-<meta name="claude:viewport-fit-sides" content="cover">
-<meta name="claude:search" content="How the DXF nester currently lays out a set of benchmark jobs: real open-hardware drawings, repository fixtures and academic ESICUP strip-packing instances. Each job shows a drawing of the nest with sheets or strip length, material used and run time. A baseline to compare later changes against.">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
-<style>
-/* Layout: a workshop cut-list. One column; each job is a drawing on a sheet-coloured ground with its figures beside it. */
-:root {
-  --bg: #f3f5f7; --panel: #ffffff; --ink: #16202b; --muted: #5a6877; --rule: #d5dbe2;
-  --sheet: #e9edf1; --sheet-edge: #8795a4; --part-l: 46%; --part-a: 0.62; --edge-l: 28%;
-  --accent: #0b6e69; --bad: #b3261e;
-  --display: 'Space Grotesk', 'Inter', system-ui, sans-serif;
-  --body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0f151b; --panel: #161e27; --ink: #e4eaf0; --muted: #93a1b0; --rule: #2a3542;
-    --sheet: #0c1117; --sheet-edge: #55636f; --part-l: 58%; --part-a: 0.5; --edge-l: 74%;
-    --accent: #4fc4bb; --bad: #ff8a80; color-scheme: dark;
-  }
-}
-:root[data-theme="dark"] {
-  --bg: #0f151b; --panel: #161e27; --ink: #e4eaf0; --muted: #93a1b0; --rule: #2a3542;
-  --sheet: #0c1117; --sheet-edge: #55636f; --part-l: 58%; --part-a: 0.5; --edge-l: 74%;
-  --accent: #4fc4bb; --bad: #ff8a80; color-scheme: dark;
-}
-body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--body); }
-.wrap { max-width: 1180px; margin: 0 auto; padding-block: 2.5rem 4rem;
-  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
-  display: flex; flex-direction: column; gap: 3rem; }
-header { display: flex; flex-direction: column; gap: 0.6rem; }
-h1 { font: 600 2rem/1.15 var(--display); margin: 0; text-wrap: balance; }
-h2 { font: 600 1.35rem/1.2 var(--display); margin: 0; }
-h3 { font: 600 1.05rem/1.25 var(--display); margin: 0; text-wrap: balance; }
+const style = `<style>
+/* The app's own look: a charcoal workbench with one orange accent, system type. */
+:root { color-scheme: dark;
+  --bg: #141517; --panel: #1c1d20; --panel-2: #25272b; --border: #3a3d42; --border-strong: #6e737b;
+  --ink: #ecedee; --muted: #9a9ea5; --accent: #ff7a1a; --accent-text: #ff9a4d; --danger: #f87171;
+  --sans: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace; }
+* { box-sizing: border-box; min-width: 0; }
+body { background: var(--bg); color: var(--ink); font: 16px/1.6 var(--sans); overflow-x: clip; margin: 0; }
+.band { padding-left: max(5vw, 16px, env(safe-area-inset-left, 0px)); padding-right: max(5vw, 16px, env(safe-area-inset-right, 0px)); }
+.top { background: var(--panel); border-bottom: 1px solid var(--border); padding-block: 1.5rem; }
+.top .inner { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1rem 2rem; }
+.wrap { max-width: 1240px; margin: 0 auto; }
+main.wrap { padding-block: 2rem 4rem; display: flex; flex-direction: column; gap: 2.5rem; }
+h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.05; font-weight: 600; margin: 0; }
+h2 { font-size: 1.45rem; line-height: 1.2; font-weight: 600; margin: 0; }
+h3 { font-size: 1.05rem; line-height: 1.3; font-weight: 600; margin: 0; }
 p { margin: 0; }
-.lede, .blurb { color: var(--muted); max-width: 65ch; }
-section { display: flex; flex-direction: column; gap: 1.25rem; }
-.scroll { overflow-x: auto; }
-table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
-th, td { text-align: left; padding: 0.45rem 0.9rem 0.45rem 0; border-bottom: 1px solid var(--rule); white-space: nowrap; }
-thead th { font: 500 0.72rem/1.4 var(--body); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-tbody th { font-weight: 500; }
-td { font-family: var(--mono); font-size: 0.82rem; }
-a { color: var(--accent); text-decoration: none; }
+a { color: var(--accent-text); text-decoration: none; }
 a:hover, a:focus-visible { text-decoration: underline; }
-a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-tr.short td:nth-child(4), .bad { color: var(--bad); font-weight: 500; }
-figure { margin: 0; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 1.1rem;
-  display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; scroll-margin-top: 1rem; }
-figcaption { display: flex; flex-direction: column; gap: 0.35rem; }
-.kind { color: var(--muted); font-size: 0.9rem; }
-dl { display: flex; flex-wrap: wrap; gap: 0.4rem 1.6rem; margin: 0.35rem 0 0; }
-dl div { display: flex; flex-direction: column; }
-dt { font-size: 0.68rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-dd { margin: 0; font: 500 0.88rem/1.4 var(--mono); font-variant-numeric: tabular-nums; }
-.warn { color: var(--bad); font-size: 0.8rem; }
-.nest { background: var(--sheet); border-radius: 4px; padding: 10px; }
+a:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.picker { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem; color: var(--muted); }
+select { font: 16px var(--sans); color: var(--ink); background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 0.55rem 0.7rem; min-height: 44px; max-width: 100%; }
+.lead { display: flex; flex-direction: column; gap: 0.8rem; max-width: 68ch; color: var(--muted); }
+.lead .run { color: var(--accent-text); font-size: 0.9rem; }
+.figures { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1px; background: var(--border); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.figures li { background: var(--panel); padding: 1rem 1.1rem; display: flex; flex-direction: column; gap: 0.25rem; }
+.figures b { font-size: 2rem; line-height: 1.1; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+.figures span { color: var(--muted); font-size: 0.9rem; }
+.terms { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem 2rem; margin: 0; }
+.terms dt { font-weight: 600; }
+.terms dd { margin: 0.2rem 0 0; color: var(--muted); font-size: 0.95rem; }
+nav.scroll { display: flex; gap: 0.5rem; overflow-x: auto; padding-bottom: 0.25rem; }
+nav.scroll a { flex: none; border: 1px solid var(--border); border-radius: 999px; padding: 0.45rem 0.9rem; color: var(--ink); font-size: 0.9rem; }
+nav.scroll a:hover { border-color: var(--accent); text-decoration: none; }
+section { display: flex; flex-direction: column; gap: 1.1rem; scroll-margin-top: 1rem; }
+.blurb { color: var(--muted); max-width: 68ch; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
+th, td { text-align: left; padding: 0.5rem 1rem 0.5rem 0; border-bottom: 1px solid var(--border); white-space: nowrap; }
+thead th { font-size: 0.8rem; font-weight: 500; color: var(--muted); }
+tbody th { font-weight: 500; white-space: normal; min-width: 12rem; }
+td { font-family: var(--mono); font-size: 0.82rem; }
+tr.short td:nth-child(4), .bad { color: var(--danger); font-weight: 600; }
+figure { margin: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 1.1rem; display: flex; flex-direction: column; gap: 0.9rem; scroll-margin-top: 1rem; }
+figcaption { display: flex; flex-direction: column; gap: 0.2rem; }
+.kind { color: var(--muted); font-size: 0.92rem; }
+.nest { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 10px; }
 .nest svg { display: block; width: 100%; height: auto; max-height: 78vh; }
 .nest.strip svg { max-height: 46vh; }
-.sheet { fill: none; stroke: var(--sheet-edge); stroke-width: 1.2; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
-.part { fill: hsl(var(--h) 58% var(--part-l) / var(--part-a)); fill-rule: evenodd; stroke: hsl(var(--h) 50% var(--edge-l)); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
-.open { fill: none; stroke: hsl(var(--h) 50% var(--edge-l)); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.src { font: 0.72rem/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
-</style>
-<div class="wrap">
-<header>
-<h1>Benchmark nests</h1>
-<p class="lede">How the nester lays out each benchmark job today: ${reports[0]?.improve ? `the first nest plus ${reports[0].improve} extra layouts, the app's default` : 'the first nest, with no extra layouts tried'}. ${reports.length} jobs, ${reports.reduce((sum, report) => sum + report.pieces, 0)} pieces in total. Dashed outlines are sheets; every part type has its own colour.</p>
-${tightenedLede}
-<p class="lede"><b>Stock consumed</b> is the absolute measure: for sheets, the sheets used minus the leftover worth keeping (free rectangles of at least 3 % of a sheet, narrow ones counted in part or not at all, the drop from a frame's window included), so one small part on a ninth sheet costs a fraction, not a whole sheet. For a strip it is the used length, and with no sheet the area of the nest's bounding box. <b>Parts alone</b> is the same unit with no waste at all, the floor no nest can beat.</p>
-</header>
-${sections}
-</div>`
+.sheet { fill: rgb(255 255 255 / 0.03); stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
+.part { fill: hsl(var(--h) 65% 58% / 0.45); fill-rule: evenodd; stroke: hsl(var(--h) 65% 58%); stroke-width: 1.2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.open { fill: none; stroke: hsl(var(--h) 65% 58%); stroke-width: 1; vector-effect: non-scaling-stroke; }
+dl.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 0.6rem 1.2rem; margin: 0; }
+dl.facts div, dl.notes div { display: flex; flex-direction: column; }
+dt { font-size: 0.8rem; color: var(--muted); }
+dd { margin: 0; }
+dl.facts dd { font: 500 0.9rem/1.4 var(--mono); font-variant-numeric: tabular-nums; }
+dl.notes { display: flex; flex-direction: column; gap: 0.6rem; margin: 0; border-top: 1px solid var(--border); padding-top: 0.8rem; }
+dl.notes dd { font-size: 0.92rem; }
+.warn { color: var(--danger); font-size: 0.85rem; }
+.src { font-size: 0.82rem; color: var(--muted); overflow-wrap: anywhere; }
+#loading { color: var(--muted); }
+@media (max-width: 600px) {
+  table { font-size: 13px; }
+  .stack thead { display: none; }
+  .stack tr { display: grid; padding-block: 10px; border-bottom: 1px solid var(--border); }
+  .stack th, .stack td { border: 0; white-space: normal; padding: 3px 0; }
+  .stack td { display: flow-root; padding-inline-start: 8.5em; }
+  .stack td::before { content: attr(data-l); float: inline-start; width: 8em; margin-inline-start: -8.5em; color: var(--muted); font-family: var(--sans); }
+}
+</style>`
 
-const outFile = join(here, 'out', fragment ? 'nests.fragment.html' : 'nests.html')
-writeFileSync(outFile, fragment ? page : `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${page.replace('<div class="wrap">', '</head><body><div class="wrap">')}</body></html>`)
-console.log(`wrote ${outFile}`)
+// The run picker: lists runs/index.json and swaps in a run's content. It falls
+// back to this run alone where the file cannot be fetched (a page opened from disk).
+const script = `<script>
+{
+  const select = document.getElementById('run')
+  const main = document.getElementById('content')
+  const current = select.value
+  const cache = new Map([[current, main.innerHTML]])
+  fetch('runs/index.json').then((response) => (response.ok ? response.json() : [])).then((runs) => {
+    if (!Array.isArray(runs) || !runs.length) return
+    select.textContent = ''
+    for (const run of runs) {
+      const option = document.createElement('option')
+      option.value = run.version
+      option.textContent = run.label
+      select.append(option)
+    }
+    select.value = current
+    select.disabled = runs.length < 2
+  }).catch(() => {})
+  select.addEventListener('change', async () => {
+    const wanted = select.value
+    if (!cache.has(wanted)) {
+      main.innerHTML = '<p id="loading">Loading that run…</p>'
+      try {
+        const response = await fetch('runs/' + encodeURIComponent(wanted) + '.html')
+        if (!response.ok) throw new Error(response.status)
+        cache.set(wanted, await response.text())
+      } catch {
+        main.innerHTML = '<p id="loading">That run could not be loaded.</p>'
+        return
+      }
+    }
+    if (select.value === wanted) main.innerHTML = cache.get(wanted)
+  })
+}
+</script>`
+
+const variants = [
+  {
+    folder: 'nests',
+    title: 'All benchmark nests',
+    search: 'Every benchmark job of the DXF nester, including drawings whose projects state no licence: real open-hardware parts on sheets, strips and with no sheet, repository fixtures and academic ESICUP strip-packing instances. Each job shows a drawing of the nest with stock consumed, material used and run time, and a picker switches between earlier runs. A private benchmark report.',
+    pick: () => true,
+    isPublic: false,
+  },
+  {
+    folder: 'nests-public',
+    title: 'Benchmark nests',
+    search: 'How the DXF nester lays out a set of benchmark jobs: openly licensed hardware drawings on sheets, strips and with no sheet, repository fixtures and academic ESICUP strip-packing instances. Each job shows a drawing of the nest with stock consumed, material used and run time, and a picker switches between earlier runs. A benchmark report on a dark workbench background.',
+    pick: licensed,
+    isPublic: true,
+  },
+]
+
+for (const page of variants) {
+  const chosen = reports.filter(page.pick)
+  const folder = join(here, 'out', page.folder)
+  mkdirSync(join(folder, 'runs'), { recursive: true })
+  const body = content(chosen, page.isPublic)
+  writeFileSync(join(folder, 'runs', `${version}.html`), body)
+
+  // The picker's list: this run joins what is already there.
+  const indexFile = join(folder, 'runs', 'index.json')
+  const known = existsSync(indexFile) ? JSON.parse(readFileSync(indexFile, 'utf8')) : []
+  const label = `${day(ranAt)} · ${version}`
+  const runs = [{ version, label, ranAt }, ...known.filter((run) => run.version !== version)].sort((a, b) => b.ranAt.localeCompare(a.ranAt))
+  writeFileSync(indexFile, JSON.stringify(runs, null, 1))
+
+  const html = `<title>${page.title}</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="${esc(page.search)}">
+${style}
+<div class="top band"><div class="wrap inner">
+<h1>${page.title}</h1>
+<label class="picker" for="run">Run<select id="run" disabled>${runs.map((run) => `<option value="${esc(run.version)}"${run.version === version ? ' selected' : ''}>${esc(run.label)}</option>`).join('')}</select></label>
+</div></div>
+<main id="content" class="wrap band">
+${body}
+</main>
+${script}`
+  writeFileSync(join(folder, 'fragment.html'), html)
+  writeFileSync(join(folder, 'index.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${html.replace(`<div class="top band">`, '</head><body><div class="top band">')}</body></html>`)
+  console.log(`wrote ${folder}: ${chosen.length} jobs, run ${version}, ${runs.length} run${runs.length === 1 ? '' : 's'} listed`)
+}

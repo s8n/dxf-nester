@@ -299,9 +299,19 @@ strip modes can be judged on real parts and not only on the academic ones.
 
 ```bash
 npm run bench:fetch   # download the drawings into bench/data/ (needs git)
-npm run bench:show    # nest every job (200 extra layouts each, strips tightened), write bench/out/nests.html with a drawing of each
+npm run bench:show    # nest every job (200 extra layouts each, strips tightened) and draw each on two pages (below)
 npm run bench         # nest every job and compare stock consumed with bench/baseline.json
 ```
+
+`bench:show` writes two pages, each in a folder of its own: `bench/out/nests/` with
+every job, and `bench/out/nests-public/` with only the drawings whose projects state a
+licence (several give none, so their drawings are fetched for testing but not shown to
+others). Open `index.html` to look at one; `fragment.html` is the same page without the
+document shell, for publishing. Each page has a picker of earlier runs: a run's content
+also goes to `runs/<version>.html` (the version as the app's footer gives it), and
+`runs/index.json` lists the runs. That list is added to, not replaced, so to keep the
+older runs, put the published page's `runs/index.json` in the folder before building
+and publish the new run's file next to the ones already there.
 
 "Stock consumed" is the sheets used minus the leftover worth keeping, as defined under
 the optimization goal (for a strip, the used length), so one small part on an extra

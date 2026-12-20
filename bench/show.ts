@@ -12,6 +12,7 @@
 // engine (one pass after the other, so slower than the app's worker pool).
 
 import { spawn } from 'node:child_process'
+import { execSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -251,5 +252,20 @@ const worker = async (): Promise<void> => {
 await Promise.all(Array.from({ length: parallel }, worker))
 const outDir = join(BENCH_DIR, 'out')
 mkdirSync(outDir, { recursive: true })
-writeFileSync(join(outDir, 'nests.json'), JSON.stringify(reports.map((report) => ({ ...report, improve, tighten }))))
+// The code the nests came from, as the app's footer names it (vite.config.ts):
+// v<commit date, UTC>-<short hash>, "+" with uncommitted changes.
+function codeVersion(): string {
+  const git = (args: string): string => execSync(`git ${args}`, { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } }).trim()
+  try {
+    const stamp = git('log -1 --date=format-local:%Y%m%d%H%M --format=%cd')
+    const hash = git('rev-parse --short=7 HEAD')
+    const dirty = git('status --porcelain --untracked-files=no') !== ''
+    return `v${stamp}-${hash}${dirty ? '+' : ''}`
+  } catch {
+    return 'dev'
+  }
+}
+const version = codeVersion()
+const ranAt = new Date().toISOString()
+writeFileSync(join(outDir, 'nests.json'), JSON.stringify(reports.map((report) => ({ ...report, improve, tighten, version, ranAt }))))
 console.log(`\nwrote ${join(outDir, 'nests.json')}`)
