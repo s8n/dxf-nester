@@ -8,6 +8,8 @@
 //   npx vite-node bench/show.ts -- --reuse old.json strip auto   nest only jobs whose id contains a word
 //                                            and take every other job's result from old.json, marked as carried
 //                                            over (a job whose definition changed since is nested again)
+//   npx vite-node bench/show.ts -- --machine-note "laptop on battery"   with the machine's details
+//                                            (recorded with every result), what they cannot tell
 //   npx vite-node bench/show.ts -- --tighten then "Tighten the nest" at its default amount of work, where it applies,
 //                                            in its 8 runs at once on 8 threads, as the app runs them on its workers
 //                                            (strips and jobs without a sheet); each job keeps its figure from before
@@ -18,6 +20,7 @@
 import { spawn } from 'node:child_process'
 import { execSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
@@ -71,6 +74,19 @@ export interface JobReport {
   fingerprint?: string
   /** Taken from an earlier run (--reuse) rather than nested in this one. */
   carried?: boolean
+  /** The machine the job ran on: its times mean little without it. */
+  machine?: Machine
+}
+
+export interface Machine {
+  cpu: string
+  /** Logical cores the process could use. */
+  cores: number
+  memoryGB: number
+  os: string
+  node: string
+  /** What the numbers cannot tell, given with --machine-note (say, a cloud container). */
+  note?: string
 }
 
 function draw(loaded: LoadedJob, result: NestResult): string {
@@ -135,7 +151,7 @@ const tighten = args.includes('--tighten')
 const flagValue = (name: string): string | null => (args.indexOf(name) >= 0 ? (args[args.indexOf(name) + 1] ?? '') : null)
 const parallel = Math.max(1, parseInt(flagValue('--parallel') ?? '1', 10) || 1)
 const only1 = flagValue('--job')
-const valued = ['--improve', '--parallel', '--job', '--reuse']
+const valued = ['--improve', '--parallel', '--job', '--reuse', '--machine-note']
 // --reuse FILE: results of an earlier run (its nests.json) to take every job from
 // that is not nested again; --new: nest the jobs FILE does not have.
 const reuseFile = flagValue('--reuse')
@@ -299,7 +315,16 @@ function codeVersion(): string {
 }
 const version = codeVersion()
 const ranAt = new Date().toISOString()
-const reports = slots.map((slot) => (slot.report!.carried ? slot.report! : { ...slot.report!, improve, tighten, version, ranAt }))
+const note = flagValue('--machine-note')
+const machine: Machine = {
+  cpu: os.cpus()[0]?.model.replace(/\s+/g, ' ').trim() ?? 'unknown',
+  cores: os.availableParallelism?.() ?? os.cpus().length,
+  memoryGB: Math.round(os.totalmem() / 2 ** 30),
+  os: `${os.type()} ${os.release()} ${os.arch()}`,
+  node: process.version,
+  ...(note ? { note } : {}),
+}
+const reports = slots.map((slot) => (slot.report!.carried ? slot.report! : { ...slot.report!, improve, tighten, version, ranAt, machine }))
 writeFileSync(join(outDir, 'nests.json'), JSON.stringify(reports))
 console.log(`\nwrote ${join(outDir, 'nests.json')}`)
 // --pages: then draw the two pages from it (bench/report.mjs).

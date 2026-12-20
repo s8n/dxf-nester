@@ -209,6 +209,22 @@ const headline = (chosen) => {
   return items
 }
 
+// The machines the times were taken on: one line per run the jobs come from.
+const machineText = (machine) => machine ? `${machine.cpu}, ${machine.cores} cores, ${machine.memoryGB} GB, ${machine.os}, Node ${machine.node.replace(/^v/, '')}${machine.note ? ` (${machine.note})` : ''}` : 'not recorded'
+const machines = (chosen) => {
+  const byRun = new Map()
+  for (const report of chosen) {
+    const key = `${report.version}|${report.ranAt}`
+    if (!byRun.has(key)) byRun.set(key, { report, count: 0 })
+    byRun.get(key).count++
+  }
+  const runs = [...byRun.values()].sort((a, b) => (b.report.ranAt ?? '').localeCompare(a.report.ranAt ?? ''))
+  const lines = runs.map(({ report, count }) => runs.length === 1
+    ? `Times were taken on ${esc(machineText(report.machine))}. They depend on the machine: a faster one takes less time, and tightening runs its 8 runs side by side on as many cores as it has.`
+    : `${count} jobs from the run of ${day(report.ranAt)}: ${esc(machineText(report.machine))}.`)
+  return runs.length === 1 ? `<p class="machine">${lines[0]}</p>` : `<p class="machine">Times depend on the machine they were taken on:</p><ul class="machine">${lines.map((line) => `<li>${line}</li>`).join('')}</ul>`
+}
+
 // One run's content: what the run picker swaps.
 const content = (chosen, isPublic) => {
   const improve = chosen[0]?.improve
@@ -216,6 +232,7 @@ const content = (chosen, isPublic) => {
   const withheld = reports.filter((report) => !licensed(report)).length
   return `<header class="lead">
 <p class="run">Run of ${day(ranAt)} · code ${esc(version)}</p>
+${machines(chosen)}
 <p>How the nester lays out each benchmark job: ${improve ? `the first nest plus ${improve} extra layouts, the app’s default` : 'the first nest alone'}. ${chosen.length} jobs, ${chosen.reduce((sum, report) => sum + report.pieces, 0)} pieces. Dashed outlines are sheets, and each part type has its own colour.</p>
 ${chosen.some((report) => report.tightened) ? '<p>Strips and nests with no sheet are shown after tightening, at its default amount of work. The app runs it only where it expects a gain; here every such job gets it.</p>' : ''}
 ${(() => {
@@ -277,6 +294,8 @@ a:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outlin
 select { font: 16px var(--sans); color: var(--ink); background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 0.55rem 0.7rem; min-height: 44px; max-width: 100%; }
 .lead { display: flex; flex-direction: column; gap: 0.8rem; max-width: 68ch; color: var(--muted); }
 .lead .run { color: var(--accent-text); font-size: 0.9rem; }
+.lead .machine { font-size: 0.9rem; }
+ul.machine { margin: -0.4rem 0 0; padding-left: 1.2rem; }
 .figures { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1px; background: var(--border); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .figures li { background: var(--panel); padding: 1rem 1.1rem; display: flex; flex-direction: column; gap: 0.25rem; }
 .figures b { font-size: 2rem; line-height: 1.1; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
