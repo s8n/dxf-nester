@@ -4,7 +4,8 @@
 //   npx vite-node bench/show.ts              all jobs whose files are present
 //   npx vite-node bench/show.ts case voron   only jobs whose id contains a word
 //   npx vite-node bench/show.ts -- --parallel 8   nest up to 8 jobs at a time, each in its own process
-//   npx vite-node bench/show.ts -- --tighten then "Tighten the nest" at its default amount of work, where it applies
+//   npx vite-node bench/show.ts -- --tighten then "Tighten the nest" at its default amount of work, where it applies,
+//                                            in its 8 runs at once on 8 threads, as the app runs them on its workers
 //                                            (strips and jobs without a sheet); each job keeps its figure from before
 //
 // Uses nest(), the same sequence of passes the app runs, on the same Rust
@@ -14,7 +15,8 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { beginTighten, createNestContext, endPhase, phaseBest, runPhase, tightenMoves, tightenRuns } from '../src/nest/core'
+import { Worker } from 'node:worker_threads'
+import { createNestContext, tightenMoves, tightenRuns } from '../src/nest/core'
 import type { NestPart, NestResult } from '../src/nest/core'
 import { nestJob, BENCH_DIR, jobAvailable, loadJob, measure, readManifest } from './lib'
 import type { Job, LoadedJob } from './lib'
@@ -124,16 +126,28 @@ const only1 = flagValue('--job')
 const valued = ['--improve', '--parallel', '--job']
 const words = args.filter((arg, i) => !arg.startsWith('--') && !valued.includes(args[i - 1]))
 
+/** One tightening run on a thread of its own (bench/tighten-worker.mjs). */
+function tightenRunApart(loaded: LoadedJob, from: NestResult, moves: number, seed: number): Promise<{ best: NestResult; done: number }> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./tighten-worker.mjs', import.meta.url), {
+      workerData: { parts: loaded.parts, opts: loaded.opts, from, moves, seed },
+    })
+    worker.once('message', resolve)
+    worker.once('error', reject)
+    worker.once('exit', (code) => code !== 0 && reject(new Error(`tightening run ${seed} stopped (exit ${code})`)))
+  })
+}
+
 /** Nest one job and describe the result; also the line printed for it. */
-function reportJob(job: Job): { report: JobReport; line: string } {
+async function reportJob(job: Job): Promise<{ report: JobReport; line: string }> {
   const loaded = loadJob(job)
   const pieces = loaded.parts.reduce((sum, p) => sum + p.count, 0)
   const start = performance.now()
   let result = nestJob(loaded, improve)
   const seconds = (performance.now() - start) / 1000
   // Tightening, as the app's "always" runs it: the default amount of work, in
-  // tightenRuns() runs with their own seeds, keeping the best (of equals, the
-  // lowest seed).
+  // tightenRuns() runs with their own seeds, each on a thread of its own as
+  // the app gives each a worker, keeping the best (of equals, the lowest seed).
   let tightened: JobReport['tightened'] = null
   if (tighten && result.sheetH == null && result.failures.length === 0 && result.placements.length >= 2) {
     const before = measure(loaded, result).consumed
@@ -143,13 +157,11 @@ function reportJob(job: Job): { report: JobReport; line: string } {
     const size = (nest: typeof result): number =>
       loaded.opts.sheetWidth != null ? nest.sheets[0].usedH : nest.sheets[0].usedW * nest.sheets[0].usedH
     const from = result
+    const runs = await Promise.all(Array.from({ length: tightenRuns() }, (_, seed) => tightenRunApart(loaded, from, moves, seed)))
     let done = 0
-    for (let seed = 0; seed < tightenRuns(); seed++) {
-      beginTighten(ctx, from, moves, seed)
-      done += runPhase(ctx, moves).done
-      const candidate = phaseBest(ctx)
-      if (size(candidate) < size(result)) result = candidate
-      endPhase(ctx)
+    for (const run of runs) {
+      done += run.done
+      if (size(run.best) < size(result)) result = run.best
     }
     tightened = { moves: done, seconds: (performance.now() - tightenStart) / 1000, before }
   }
@@ -212,7 +224,7 @@ function reportJobApart(job: Job): Promise<{ report: JobReport; line: string }> 
 if (only1 != null) {
   const job = manifest.jobs.find((j) => j.id === only1)
   if (!job) throw new Error(`no job ${only1}`)
-  process.stdout.write(JSON.stringify(reportJob(job)) + '\n', () => process.exit(0))
+  process.stdout.write(JSON.stringify(await reportJob(job)) + '\n', () => process.exit(0))
   await new Promise(() => {})
 }
 
@@ -231,7 +243,7 @@ let next = 0
 const worker = async (): Promise<void> => {
   while (next < wanted.length) {
     const index = next++
-    const { report, line } = parallel > 1 ? await reportJobApart(wanted[index]) : reportJob(wanted[index])
+    const { report, line } = parallel > 1 ? await reportJobApart(wanted[index]) : await reportJob(wanted[index])
     reports[index] = report
     console.log(line)
   }
