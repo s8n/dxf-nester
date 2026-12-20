@@ -911,9 +911,13 @@ function finishNest(result: NestResult, elapsedMs: number, askedResolution: numb
  * a new nest, not an improved version of the one showing — an update leaves
  * the parts list alone, so a quantity being typed is not disturbed.
  */
+/** How long the first nest of the run on screen took, before any extra search or tightening. */
+let initialNestMs = 0
+
 function showResult(result: NestResult, elapsedMs: number, fit: boolean, first = true): void {
   state.result = result
   if (first) {
+    initialNestMs = elapsedMs
     syncUi()
     showPanel('result')
   }
@@ -966,7 +970,10 @@ function showStats(result: NestResult, elapsedMs: number, search?: SearchStats, 
   }
   if (result.sharedCut != null) rows.push(['Shared cut line', `${fmt(result.sharedCut)} u`])
   rows.push(['Resolution', `${result.resolution.toFixed(3)} u/px`])
-  rows.push(['Nest time', elapsedMs < 9500 ? `${(elapsedMs / 1000).toFixed(2)} s` : `${(elapsedMs / 1000).toFixed(1)} s`])
+  // The whole run, and how much of it the first nest took when more came after it.
+  const seconds = (ms: number): string => (ms < 9500 ? `${(ms / 1000).toFixed(2)} s` : `${(ms / 1000).toFixed(1)} s`)
+  const later = elapsedMs - initialNestMs > 50
+  rows.push(['Nest time', later ? `${seconds(elapsedMs)} (initial: ${seconds(initialNestMs)})` : seconds(elapsedMs)])
   if (search) {
     rows.push(['Extra search', `${search.tried} layouts in ${search.seconds.toFixed(1)} s`])
     // "Material used" counts whole sheets, so it only moves when a sheet is
@@ -978,20 +985,16 @@ function showStats(result: NestResult, elapsedMs: number, search?: SearchStats, 
     const times = `${search.improved} better layout${search.improved === 1 ? '' : 's'} found`
     rows.push(['Gain', search.improved === 0 ? 'none: the first nest was the best found' : `${gains.join(', ') || 'larger offcuts'} (${times})`])
   }
-  if (tightened) {
-    let text: string
-    if ('skipped' in tightened) {
-      text = tightened.skipped === 'fixed sheets' ? 'not for fixed-size sheets' : 'automatic: not run for these parts'
-    } else {
-      const work = `${tightened.moves.toLocaleString('en-US')} moves in ${tightened.seconds.toFixed(1)} s${tightened.stopped ? ', stopped' : ''}`
-      const { strip, before, after } = tightened
-      const gain = tightenGain(strip, before, after)
-      const change = strip ? `${fmt(before[1])} → ${fmt(after[1])} u` : `${fmt(before[0])} × ${fmt(before[1])} → ${fmt(after[0])} × ${fmt(after[1])} u`
-      text =
-        tightened.found > 0 && gain > 0
-          ? `${strip ? 'strip' : 'nest'} ${(gain * 100).toFixed(1)} % ${strip ? 'shorter' : 'smaller'}, ${change} (${work})`
-          : `no ${strip ? 'shorter strip' : 'smaller nest'} found (${work})`
-    }
+  // Tightening that did not run (fixed sheets, or Automatic judging it not worth it) gets no row.
+  if (tightened && !('skipped' in tightened)) {
+    const work = `${tightened.moves.toLocaleString('en-US')} moves in ${tightened.seconds.toFixed(1)} s${tightened.stopped ? ', stopped' : ''}`
+    const { strip, before, after } = tightened
+    const gain = tightenGain(strip, before, after)
+    const change = strip ? `${fmt(before[1])} → ${fmt(after[1])} u` : `${fmt(before[0])} × ${fmt(before[1])} → ${fmt(after[0])} × ${fmt(after[1])} u`
+    const text =
+      tightened.found > 0 && gain > 0
+        ? `${strip ? 'strip' : 'nest'} ${(gain * 100).toFixed(1)} % ${strip ? 'shorter' : 'smaller'}, ${change} (${work})`
+        : `no ${strip ? 'shorter strip' : 'smaller nest'} found (${work})`
     rows.push(['Tightening', text])
   }
   els.stats.innerHTML = ''
