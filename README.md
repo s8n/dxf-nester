@@ -314,6 +314,18 @@ also goes to `runs/<version>.html` (the version as the app's footer gives it), a
 older runs, put the published page's `runs/index.json` in the folder before building
 and publish the new run's file next to the ones already there.
 
+A run need not nest every job. `npm run bench:show -- --reuse old.json --new` nests
+only the jobs that `old.json` (an earlier `nests.json`) lacks, and
+`npm run bench:show -- --reuse old.json strip auto esicup` only those whose id holds
+one of the words, for instance after a change to tightening, which touches only
+strips and jobs with no sheet. Every other job is taken from `old.json` and marked on
+the pages as from an earlier run. Each result carries a fingerprint of what it depends
+on besides the nester (the job's definition, the commit of its files, the amount of
+work); a job whose fingerprint has changed is nested again whatever was asked. Results
+from different code are only comparable when the change cannot affect those jobs, so
+choose the jobs to nest again with that in mind. The published private page keeps the
+latest run's `nests.json` as `data/nests.json` to start the next run from.
+
 "Stock consumed" is the sheets used minus the leftover worth keeping, as defined under
 the optimization goal (for a strip, the used length), so one small part on an extra
 sheet costs a fraction of a sheet, not a whole one.

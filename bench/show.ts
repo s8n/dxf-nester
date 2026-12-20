@@ -4,6 +4,10 @@
 //   npx vite-node bench/show.ts              all jobs whose files are present
 //   npx vite-node bench/show.ts case voron   only jobs whose id contains a word
 //   npx vite-node bench/show.ts -- --parallel 8   nest up to 8 jobs at a time, each in its own process
+//   npx vite-node bench/show.ts -- --reuse old.json --new   nest only the jobs old.json does not have
+//   npx vite-node bench/show.ts -- --reuse old.json strip auto   nest only jobs whose id contains a word
+//                                            and take every other job's result from old.json, marked as carried
+//                                            over (a job whose definition changed since is nested again)
 //   npx vite-node bench/show.ts -- --tighten then "Tighten the nest" at its default amount of work, where it applies,
 //                                            in its 8 runs at once on 8 threads, as the app runs them on its workers
 //                                            (strips and jobs without a sheet); each job keeps its figure from before
@@ -13,13 +17,13 @@
 
 import { spawn } from 'node:child_process'
 import { execSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import { createNestContext, tightenMoves, tightenRuns } from '../src/nest/core'
 import type { NestPart, NestResult } from '../src/nest/core'
-import { nestJob, BENCH_DIR, jobAvailable, loadJob, measure, readManifest } from './lib'
+import { nestJob, BENCH_DIR, jobAvailable, jobFingerprint, loadJob, measure, readManifest } from './lib'
 import type { Job, LoadedJob } from './lib'
 
 export interface JobReport {
@@ -60,6 +64,13 @@ export interface JobReport {
   reference: { from: string; best: number; previousBest?: number; packingsolver?: number } | null
   warnings: string[]
   svg: string
+  /** The code the result came from (as the app's footer gives it), when it ran, and
+   * what it depended on (jobFingerprint); written with the results. */
+  version?: string
+  ranAt?: string
+  fingerprint?: string
+  /** Taken from an earlier run (--reuse) rather than nested in this one. */
+  carried?: boolean
 }
 
 function draw(loaded: LoadedJob, result: NestResult): string {
@@ -124,7 +135,12 @@ const tighten = args.includes('--tighten')
 const flagValue = (name: string): string | null => (args.indexOf(name) >= 0 ? (args[args.indexOf(name) + 1] ?? '') : null)
 const parallel = Math.max(1, parseInt(flagValue('--parallel') ?? '1', 10) || 1)
 const only1 = flagValue('--job')
-const valued = ['--improve', '--parallel', '--job']
+const valued = ['--improve', '--parallel', '--job', '--reuse']
+// --reuse FILE: results of an earlier run (its nests.json) to take every job from
+// that is not nested again; --new: nest the jobs FILE does not have.
+const reuseFile = flagValue('--reuse')
+const onlyNew = args.includes('--new')
+const fingerprintOf = (job: Job): string => jobFingerprint(job, manifest, { improve, tighten })
 const words = args.filter((arg, i) => !arg.startsWith('--') && !valued.includes(args[i - 1]))
 
 /** One tightening run on a thread of its own (bench/tighten-worker.mjs). */
@@ -229,23 +245,39 @@ if (only1 != null) {
   await new Promise(() => {})
 }
 
-const wanted: Job[] = []
+// Without --reuse: the jobs named (all if none). With it: every job, those named
+// (or new, with --new) nested now and the rest taken from the earlier run where
+// its result is still valid.
+const earlier = new Map<string, JobReport>()
+if (reuseFile != null) for (const report of JSON.parse(readFileSync(reuseFile, 'utf8')) as JobReport[]) earlier.set(report.id, report)
+const named = (job: Job): boolean => words.some((word) => job.id.includes(word))
+const slots: { job: Job; report?: JobReport }[] = []
 for (const job of manifest.jobs) {
-  if (words.length && !words.some((word) => job.id.includes(word))) continue
+  if (reuseFile == null && words.length && !named(job)) continue
   if (!jobAvailable(job)) {
     console.log(`${job.id}: files missing, skipped (run: node bench/fetch.mjs)`)
     continue
   }
-  wanted.push(job)
+  const before = earlier.get(job.id)
+  const again = reuseFile == null || named(job) || (onlyNew && !before)
+  if (!again && before && before.fingerprint === fingerprintOf(job)) {
+    // The figures stay as they were; the labels follow the manifest as it is now.
+    const source = manifest.sources[job.source]
+    slots.push({ job, report: { ...before, title: job.title, kind: job.kind, source: source.repo ?? 'this repository', license: source.license, carried: true } })
+  } else {
+    if (!again) console.log(`${job.id}: ${before ? 'changed since the earlier run' : 'not in the earlier run'}, nested again`)
+    slots.push({ job })
+  }
 }
+const wanted = slots.filter((slot) => !slot.report)
+console.log(`${wanted.length} jobs to nest${reuseFile != null ? `, ${slots.length - wanted.length} carried over from ${reuseFile}` : ''}`)
 // Up to `parallel` jobs at a time; the report keeps the manifest's order.
-const reports: JobReport[] = new Array(wanted.length)
 let next = 0
 const worker = async (): Promise<void> => {
   while (next < wanted.length) {
-    const index = next++
-    const { report, line } = parallel > 1 ? await reportJobApart(wanted[index]) : await reportJob(wanted[index])
-    reports[index] = report
+    const slot = wanted[next++]
+    const { report, line } = parallel > 1 ? await reportJobApart(slot.job) : await reportJob(slot.job)
+    slot.report = { ...report, fingerprint: fingerprintOf(slot.job) }
     console.log(line)
   }
 }
@@ -267,5 +299,8 @@ function codeVersion(): string {
 }
 const version = codeVersion()
 const ranAt = new Date().toISOString()
-writeFileSync(join(outDir, 'nests.json'), JSON.stringify(reports.map((report) => ({ ...report, improve, tighten, version, ranAt }))))
+const reports = slots.map((slot) => (slot.report!.carried ? slot.report! : { ...slot.report!, improve, tighten, version, ranAt }))
+writeFileSync(join(outDir, 'nests.json'), JSON.stringify(reports))
 console.log(`\nwrote ${join(outDir, 'nests.json')}`)
+// --pages: then draw the two pages from it (bench/report.mjs).
+if (args.includes('--pages')) execSync(`"${process.execPath}" ${JSON.stringify(join(BENCH_DIR, 'report.mjs'))}`, { stdio: 'inherit' })

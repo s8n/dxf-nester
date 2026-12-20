@@ -27,9 +27,12 @@ const pct = (fraction) => `${(fraction * 100).toFixed(1)} %`
 const num = (value) => (value >= 100 ? value.toFixed(0) : value >= 10 ? value.toFixed(1) : value.toFixed(2))
 const secs = (seconds) => (seconds < 10 ? `${seconds.toFixed(1)} s` : `${seconds.toFixed(0)} s`)
 
-// The code the nests came from. Results written before show.ts recorded it get
-// the checkout's version now, the same way.
-const version = reports[0]?.version ?? (() => {
+// The run: the code the jobs nested in it came from, and when. Jobs carried over
+// from an earlier run (show.ts --reuse) keep their own. Results written before
+// show.ts recorded a version get the checkout's version now, the same way.
+const fresh = reports.filter((report) => !report.carried)
+const latest = [...(fresh.length ? fresh : reports)].sort((a, b) => (b.ranAt ?? '').localeCompare(a.ranAt ?? ''))[0]
+const version = latest?.version ?? (() => {
   const git = (args) => execSync(`git ${args}`, { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } }).trim()
   try {
     return `v${git('log -1 --date=format-local:%Y%m%d%H%M --format=%cd')}-${git('rev-parse --short=7 HEAD')}`
@@ -37,7 +40,7 @@ const version = reports[0]?.version ?? (() => {
     return 'dev'
   }
 })()
-const ranAt = reports[0]?.ranAt ?? new Date().toISOString()
+const ranAt = latest?.ranAt ?? new Date().toISOString()
 // The app as Cloudflare Pages deployed it. Each deploy has an address of its own,
 // named by Cloudflare's deployment id (not the commit), which its check on the
 // commit in GitHub reports; found with gh. None for uncommitted code ("+"), a
@@ -150,7 +153,7 @@ const row = (report, withBest) => {
     secs(report.seconds),
   ]
   const labels = columns(withBest).slice(1)
-  return `<tr${report.placed < report.pieces ? ' class="short"' : ''}><th scope="row"><a href="#${report.id}">${esc(report.title)}</a></th>${cells.map((cell, i) => `<td data-l="${labels[i]}">${cell}</td>`).join('')}</tr>`
+  return `<tr${report.placed < report.pieces ? ' class="short"' : ''}><th scope="row"><a href="#${report.id}">${esc(report.title)}</a>${report.carried ? ' <span class="carried">earlier run</span>' : ''}</th>${cells.map((cell, i) => `<td data-l="${labels[i]}">${cell}</td>`).join('')}</tr>`
 }
 
 const figure = (report) => {
@@ -168,10 +171,11 @@ const figure = (report) => {
   const notes = [
     report.tightened ? ['Tightening', tightening(report)] : null,
     report.reference ? ['Published for this instance', published(report)] : null,
+    report.carried ? ['Earlier run', `Taken from the run of ${day(report.ranAt)} (code ${esc(report.version)}): this job was not nested again.`] : null,
   ].filter(Boolean)
   return `<figure id="${report.id}">
 <figcaption>
-<h3>${esc(report.title)}</h3>
+<h3>${esc(report.title)}${report.carried ? ' <span class="carried">earlier run</span>' : ''}</h3>
 <p class="kind">${esc(report.kind)}</p>
 </figcaption>
 <div class="nest${modeOf(report) !== 'sheets' ? ' strip' : ''}">${report.svg}</div>
@@ -214,6 +218,12 @@ const content = (chosen, isPublic) => {
 <p class="run">Run of ${day(ranAt)} · code ${esc(version)}</p>
 <p>How the nester lays out each benchmark job: ${improve ? `the first nest plus ${improve} extra layouts, the app’s default` : 'the first nest alone'}. ${chosen.length} jobs, ${chosen.reduce((sum, report) => sum + report.pieces, 0)} pieces. Dashed outlines are sheets, and each part type has its own colour.</p>
 ${chosen.some((report) => report.tightened) ? '<p>Strips and nests with no sheet are shown after tightening, at its default amount of work. The app runs it only where it expects a gain; here every such job gets it.</p>' : ''}
+${(() => {
+  const carried = chosen.filter((report) => report.carried)
+  if (!carried.length) return ''
+  const runs = [...new Set(carried.map((report) => `${day(report.ranAt)} (${report.version})`))]
+  return `<p>Only some jobs were nested in this run. ${carried.length} of ${chosen.length} are taken from ${runs.length === 1 ? `the run of ${esc(runs[0])}` : `earlier runs (${esc(runs.join(', '))})`}: nothing they depend on has changed since, so they would come out the same. Each is marked <span class="carried">earlier run</span>.</p>`
+})()}
 ${isPublic ? '<p>Every drawing belongs to the project named under it and is shown under that project’s license.</p>' : withheld > 0 ? `<p>This page includes ${withheld} jobs whose projects state no license; the page meant for sharing leaves them out.</p>` : ''}
 </header>
 <ul class="figures">${headline(chosen).map(([value, label]) => `<li><b>${value}</b><span>${label}</span></li>`).join('')}</ul>
@@ -303,6 +313,7 @@ dl.facts dd { font: 500 0.9rem/1.4 var(--mono); font-variant-numeric: tabular-nu
 dl.notes { display: flex; flex-direction: column; gap: 0.6rem; margin: 0; border-top: 1px solid var(--border); padding-top: 0.8rem; }
 dl.notes dd { font-size: 0.92rem; }
 .warn { color: var(--danger); font-size: 0.85rem; }
+.carried { display: inline-block; font-size: 0.75rem; font-weight: 500; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 0 0.5rem; white-space: nowrap; vertical-align: 0.1em; }
 .src { font-size: 0.82rem; color: var(--muted); overflow-wrap: anywhere; }
 #loading { color: var(--muted); }
 @media (max-width: 600px) {

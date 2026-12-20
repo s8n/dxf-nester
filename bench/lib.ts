@@ -3,6 +3,7 @@
 // app; ESICUP instances (the academic irregular-nesting benchmarks) are read
 // from their XML directly.
 
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -75,6 +76,18 @@ export interface Manifest {
   sources: Record<string, Source>
   references?: Record<string, { what: string; repo?: string; commit?: string; path?: string; license?: string }>
   jobs: Job[]
+}
+
+/**
+ * What a job's result depends on, besides the nester itself: its definition, the
+ * files' repository and commit, and how it is run. A saved result whose
+ * fingerprint differs from the job's now is out of date. (The license is left out:
+ * correcting it changes no nest.)
+ */
+export function jobFingerprint(job: Job, manifest: Manifest, run: { improve: number; tighten: boolean }): string {
+  const source = manifest.sources[job.source]
+  const what = JSON.stringify({ job, repo: source?.repo ?? null, commit: source?.commit ?? null, paths: source?.paths ?? [], run })
+  return createHash('sha256').update(what).digest('hex').slice(0, 16)
 }
 
 export function readManifest(): Manifest {
