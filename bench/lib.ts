@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseDxf } from '../src/dxf/parse'
+import { transformEntity } from '../src/dxf/transform'
 import type { Entity } from '../src/dxf/types'
 import { polygonArea } from '../src/geom'
 import type { Pt } from '../src/geom'
@@ -42,6 +43,15 @@ export interface Job {
   grouping?: GroupingMode
   /** Copies of every part (DXF jobs; default 1). ESICUP carries its own quantities. */
   copies?: number
+  /** Copies of the parts in one file, by its path in `files` (DXF jobs): for kits
+   * that cut some parts several times. Multiplies `copies`; files not listed: 1. */
+  counts?: Record<string, number>
+  /** Only entities on these layers (DXF jobs; default all): for drawings that carry
+   * engraving, notes or dimensions on layers of their own. */
+  layers?: string[]
+  /** Multiply every coordinate (DXF jobs; default 1): for drawings in metres or
+   * other units, so that sizes, spacing and tolerances are in millimetres. */
+  scale?: number
   /** Leave out parts that are only open lines. Some drawings carry the outline
    * of the sheet they were laid out on, or dimension lines, as loose polylines;
    * someone nesting the file would delete those first. */
@@ -109,14 +119,16 @@ export function loadJob(job: Job): LoadedJob {
     resetPartIds()
     parts = []
     for (const file of job.files) {
-      const { entities, warnings: fileWarnings } = parseDxf(readFileSync(jobFile(job, file), 'utf8'))
+      const { entities: drawn, warnings: fileWarnings } = parseDxf(readFileSync(jobFile(job, file), 'utf8'))
+      const kept = job.layers ? drawn.filter((entity) => job.layers!.includes(entity.layer)) : drawn
+      const entities = job.scale ? kept.map((entity) => transformEntity(entity as Entity, { scale: job.scale }, 0.05)) : kept
       for (const text of fileWarnings) warnings.push(`${file}: ${text}`)
       const label = file.split('/').pop()!.replace(/\.dxf$/i, '')
       const built = buildParts(label, entities as Entity[], { mode: job.grouping ?? 'auto', joinTol: 0.01, curveTol: 0.05 })
       for (const part of built) {
         if (job.closedOnly && part.rings.length === 0) continue
         names.set(part.id, part.name)
-        parts.push({ id: part.id, rings: part.rings, opens: part.opens, width: part.width, height: part.height, area: part.area, count: job.copies ?? 1 })
+        parts.push({ id: part.id, rings: part.rings, opens: part.opens, width: part.width, height: part.height, area: part.area, count: (job.copies ?? 1) * (job.counts?.[file] ?? 1) })
       }
     }
   }

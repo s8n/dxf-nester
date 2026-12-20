@@ -292,8 +292,9 @@ runs the crate's own.
 
 `bench/` holds a set of nesting jobs to judge changes against: drawings from public
 open-hardware projects (a printer enclosure, laser-cut machine parts, routed frame
-panels, WikiHouse plywood blocks), the fixtures in this repository, and the academic
-ESICUP strip-packing instances. Fourteen of the real jobs also appear on a strip
+panels, WikiHouse plywood blocks, hexapod robots, a plywood haptic device, a ring-gear
+clock, a plywood chair), the fixtures in this repository, and the academic ESICUP
+strip-packing instances. Nineteen of the real jobs also appear on a strip
 (`<job>-strip`: as wide as the short side of their sheet, no length limit), so that
 strip modes can be judged on real parts and not only on the academic ones.
 

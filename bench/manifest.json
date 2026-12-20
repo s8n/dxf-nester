@@ -134,6 +134,87 @@
       "commit": null,
       "license": "this repository",
       "paths": []
+    },
+    "woodenhaptics": {
+      "repo": "https://github.com/WoodenHaptics/WoodenHaptics",
+      "commit": "86ecdba9f9618120c6791161f010fab01db244c1",
+      "license": "CC-BY-SA-4.0",
+      "paths": [
+        "Mechanics/lasercut_drawings/dxf"
+      ]
+    },
+    "hexy": {
+      "repo": "https://github.com/ArcBotics/Hexy",
+      "commit": "24f102c8ee4b9c28789e41e2c1284f9aa9e3df9c",
+      "license": "CC-BY-SA-3.0",
+      "paths": [
+        "Battery_bottom/Battery_bottom.DXF",
+        "Battery_bottom_standoff/Battery_bottom_standoff.DXF",
+        "Board plate/Board plate.DXF",
+        "Body_brace/Body_brace.DXF",
+        "Body_horn/Body_horn.DXF",
+        "Body_pivot/Body_pivot.DXF",
+        "Calf_horn/Calf_horn.DXF",
+        "Calf_pivot/Calf_pivot.DXF",
+        "Face_plate/Face_plate.DXF",
+        "Foot/Foot.DXF",
+        "Hip_back_side/Hip_back_side.DXF",
+        "Hip_horn_side/Hip_horn_side.DXF",
+        "Hip_pivot_side/Hip_pivot_side.DXF",
+        "Hip_top_side/Hip_top_side.DXF",
+        "Neck_bottom/Neck_bottom.DXF",
+        "Neck_brace/Neck_brace.DXF",
+        "Neck_top/Neck_top.DXF",
+        "Screwdriver grip/Screwdriver grip.DXF",
+        "Thigh_bottom/Thigh_bottom.dxf",
+        "Thigh_middle/Thigh_middle.DXF",
+        "Thigh_top/Thigh_top.dxf"
+      ]
+    },
+    "stubby": {
+      "repo": "https://github.com/thebiguno/stubby",
+      "commit": "cf035f87f5e0db456b389bfb873c8a4382a24857",
+      "license": "CC-BY-SA-4.0 (stated on the project page, hackaday.io/project/770-stubby-the-teaching-hexapod)",
+      "paths": [
+        "frame/frame_3dof_radial_laser.dxf"
+      ]
+    },
+    "clockwork": {
+      "repo": "https://github.com/becauseimclever/Clockwork",
+      "commit": "69e9e3afb560c754a6d038ced3ba872ef9c5bd15",
+      "license": "AGPL-3.0",
+      "paths": [
+        "exports/Fusion/dxf/outer-bearing-tab-3-mm-plywood-reinforcement-plate-p11-rear-id-x4.dxf",
+        "exports/Fusion/dxf/front-retainer-quarter-p01-p02-rear-x4.dxf",
+        "exports/Fusion/dxf/hour-gear-p12-dovetail-quarter-rear-x4.dxf",
+        "exports/Fusion/dxf/millisecond-3-mm-plywood-front-retainer-plates-01-x3.dxf",
+        "exports/Fusion/dxf/millisecond-plywood-track-sector-01-x6.dxf",
+        "exports/Fusion/dxf/minute-gear-plywood-backer-p15-rear-id-x7.dxf",
+        "exports/Fusion/dxf/minute-gear-plywood-backer-p16-rear-id-x1.dxf",
+        "exports/Fusion/dxf/minute-ring-axial-retainer-p17-rear-id-x3.dxf",
+        "exports/Fusion/dxf/plywood-cavity-cover-opposite-side-x2.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p19-p20-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p20-p21-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p21-p22-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p23-p24-rear-x1.dxf",
+        "exports/Fusion/dxf/seconds-plywood-retainer-plate-1-x3.dxf",
+        "exports/Fusion/dxf/seconds-gear-3-mm-plywood-track-sector-01.dxf",
+        "exports/Fusion/dxf/seconds-gear-3-mm-plywood-track-sector-02-x5.dxf",
+        "exports/Fusion/dxf/shared-minute-second-scale-plywood-half-lower.dxf",
+        "exports/Fusion/dxf/shared-minute-second-scale-plywood-half-upper.dxf"
+      ]
+    },
+    "alex-chair": {
+      "repo": "https://github.com/Obrary/Alex-Chair",
+      "commit": "cf4fbbfefa0b007747ebf8854124f8b6b08c7b9b",
+      "license": "CC-BY-SA-4.0",
+      "paths": [
+        "Interchange-Files/RightLeg.dxf",
+        "Interchange-Files/LeftLeg.dxf",
+        "Interchange-Files/FrontBoard.dxf",
+        "Interchange-Files/BackBoard.dxf",
+        "Interchange-Files/HingeProfileFINISHED.dxf"
+      ]
     }
   },
   "jobs": [
@@ -1195,6 +1276,339 @@
       "note": "Job itopie-plates with no spacing between parts (it has 3 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
     },
     {
+      "id": "woodenhaptics",
+      "title": "WoodenHaptics haptic device",
+      "kind": "laser-cut plywood mechanism, gimbal bodies, drums and arms",
+      "source": "woodenhaptics",
+      "format": "dxf",
+      "files": [
+        "Mechanics/lasercut_drawings/dxf/base_A2_sheet_1_of_2.DXF",
+        "Mechanics/lasercut_drawings/dxf/base_A2_sheet_2_of_2.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_a_A2_sheet.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_b_A3_sheet_1_of_1.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_c_A4_sheet_1_of_1.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_c_prim_A3_sheet_1_of_1.DXF"
+      ],
+      "scale": 1000,
+      "sheet": {
+        "width": 594,
+        "height": 420,
+        "margin": 5
+      },
+      "gap": 2,
+      "closedOnly": true
+    },
+    {
+      "id": "woodenhaptics-gap0",
+      "title": "WoodenHaptics haptic device, spacing 0",
+      "kind": "laser-cut plywood mechanism, gimbal bodies, drums and arms",
+      "source": "woodenhaptics",
+      "format": "dxf",
+      "files": [
+        "Mechanics/lasercut_drawings/dxf/base_A2_sheet_1_of_2.DXF",
+        "Mechanics/lasercut_drawings/dxf/base_A2_sheet_2_of_2.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_a_A2_sheet.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_b_A3_sheet_1_of_1.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_c_A4_sheet_1_of_1.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_c_prim_A3_sheet_1_of_1.DXF"
+      ],
+      "scale": 1000,
+      "sheet": {
+        "width": 594,
+        "height": 420,
+        "margin": 5
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job woodenhaptics with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
+      "id": "hexy",
+      "title": "Hexy the Hexapod",
+      "kind": "laser-cut hexapod robot kit, rounded horns, hips and thighs",
+      "source": "hexy",
+      "format": "dxf",
+      "files": [
+        "Battery_bottom/Battery_bottom.DXF",
+        "Battery_bottom_standoff/Battery_bottom_standoff.DXF",
+        "Board plate/Board plate.DXF",
+        "Body_brace/Body_brace.DXF",
+        "Body_horn/Body_horn.DXF",
+        "Body_pivot/Body_pivot.DXF",
+        "Calf_horn/Calf_horn.DXF",
+        "Calf_pivot/Calf_pivot.DXF",
+        "Face_plate/Face_plate.DXF",
+        "Foot/Foot.DXF",
+        "Hip_back_side/Hip_back_side.DXF",
+        "Hip_horn_side/Hip_horn_side.DXF",
+        "Hip_pivot_side/Hip_pivot_side.DXF",
+        "Hip_top_side/Hip_top_side.DXF",
+        "Neck_bottom/Neck_bottom.DXF",
+        "Neck_brace/Neck_brace.DXF",
+        "Neck_top/Neck_top.DXF",
+        "Screwdriver grip/Screwdriver grip.DXF",
+        "Thigh_bottom/Thigh_bottom.dxf",
+        "Thigh_middle/Thigh_middle.DXF",
+        "Thigh_top/Thigh_top.dxf"
+      ],
+      "counts": {
+        "Body_brace/Body_brace.DXF": 2,
+        "Calf_horn/Calf_horn.DXF": 6,
+        "Calf_pivot/Calf_pivot.DXF": 6,
+        "Foot/Foot.DXF": 6,
+        "Hip_back_side/Hip_back_side.DXF": 6,
+        "Hip_horn_side/Hip_horn_side.DXF": 6,
+        "Hip_pivot_side/Hip_pivot_side.DXF": 6,
+        "Hip_top_side/Hip_top_side.DXF": 6,
+        "Neck_bottom/Neck_bottom.DXF": 2,
+        "Thigh_bottom/Thigh_bottom.dxf": 6,
+        "Thigh_middle/Thigh_middle.DXF": 12,
+        "Thigh_top/Thigh_top.dxf": 6
+      },
+      "sheet": {
+        "width": 300,
+        "height": 200,
+        "margin": 3
+      },
+      "gap": 1,
+      "closedOnly": true
+    },
+    {
+      "id": "hexy-gap0",
+      "title": "Hexy the Hexapod, spacing 0",
+      "kind": "laser-cut hexapod robot kit, rounded horns, hips and thighs",
+      "source": "hexy",
+      "format": "dxf",
+      "files": [
+        "Battery_bottom/Battery_bottom.DXF",
+        "Battery_bottom_standoff/Battery_bottom_standoff.DXF",
+        "Board plate/Board plate.DXF",
+        "Body_brace/Body_brace.DXF",
+        "Body_horn/Body_horn.DXF",
+        "Body_pivot/Body_pivot.DXF",
+        "Calf_horn/Calf_horn.DXF",
+        "Calf_pivot/Calf_pivot.DXF",
+        "Face_plate/Face_plate.DXF",
+        "Foot/Foot.DXF",
+        "Hip_back_side/Hip_back_side.DXF",
+        "Hip_horn_side/Hip_horn_side.DXF",
+        "Hip_pivot_side/Hip_pivot_side.DXF",
+        "Hip_top_side/Hip_top_side.DXF",
+        "Neck_bottom/Neck_bottom.DXF",
+        "Neck_brace/Neck_brace.DXF",
+        "Neck_top/Neck_top.DXF",
+        "Screwdriver grip/Screwdriver grip.DXF",
+        "Thigh_bottom/Thigh_bottom.dxf",
+        "Thigh_middle/Thigh_middle.DXF",
+        "Thigh_top/Thigh_top.dxf"
+      ],
+      "counts": {
+        "Body_brace/Body_brace.DXF": 2,
+        "Calf_horn/Calf_horn.DXF": 6,
+        "Calf_pivot/Calf_pivot.DXF": 6,
+        "Foot/Foot.DXF": 6,
+        "Hip_back_side/Hip_back_side.DXF": 6,
+        "Hip_horn_side/Hip_horn_side.DXF": 6,
+        "Hip_pivot_side/Hip_pivot_side.DXF": 6,
+        "Hip_top_side/Hip_top_side.DXF": 6,
+        "Neck_bottom/Neck_bottom.DXF": 2,
+        "Thigh_bottom/Thigh_bottom.dxf": 6,
+        "Thigh_middle/Thigh_middle.DXF": 12,
+        "Thigh_top/Thigh_top.dxf": 6
+      },
+      "sheet": {
+        "width": 300,
+        "height": 200,
+        "margin": 3
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job hexy with no spacing between parts (it has 1 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
+      "id": "stubby",
+      "title": "Stubby the Teaching Hexapod",
+      "kind": "laser-cut hexapod frame, radial legs and links",
+      "source": "stubby",
+      "format": "dxf",
+      "files": [
+        "frame/frame_3dof_radial_laser.dxf"
+      ],
+      "layers": [
+        "cutting"
+      ],
+      "sheet": {
+        "width": 300,
+        "height": 200,
+        "margin": 3
+      },
+      "gap": 1,
+      "closedOnly": true
+    },
+    {
+      "id": "stubby-gap0",
+      "title": "Stubby the Teaching Hexapod, spacing 0",
+      "kind": "laser-cut hexapod frame, radial legs and links",
+      "source": "stubby",
+      "format": "dxf",
+      "files": [
+        "frame/frame_3dof_radial_laser.dxf"
+      ],
+      "layers": [
+        "cutting"
+      ],
+      "sheet": {
+        "width": 300,
+        "height": 200,
+        "margin": 3
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job stubby with no spacing between parts (it has 1 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
+      "id": "clockwork",
+      "title": "Clockwork ring-gear clock, 3 mm parts",
+      "kind": "laser-cut plywood clock, large ring sectors and small plates",
+      "source": "clockwork",
+      "format": "dxf",
+      "files": [
+        "exports/Fusion/dxf/outer-bearing-tab-3-mm-plywood-reinforcement-plate-p11-rear-id-x4.dxf",
+        "exports/Fusion/dxf/front-retainer-quarter-p01-p02-rear-x4.dxf",
+        "exports/Fusion/dxf/hour-gear-p12-dovetail-quarter-rear-x4.dxf",
+        "exports/Fusion/dxf/millisecond-3-mm-plywood-front-retainer-plates-01-x3.dxf",
+        "exports/Fusion/dxf/millisecond-plywood-track-sector-01-x6.dxf",
+        "exports/Fusion/dxf/minute-gear-plywood-backer-p15-rear-id-x7.dxf",
+        "exports/Fusion/dxf/minute-gear-plywood-backer-p16-rear-id-x1.dxf",
+        "exports/Fusion/dxf/minute-ring-axial-retainer-p17-rear-id-x3.dxf",
+        "exports/Fusion/dxf/plywood-cavity-cover-opposite-side-x2.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p19-p20-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p20-p21-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p21-p22-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p23-p24-rear-x1.dxf",
+        "exports/Fusion/dxf/seconds-plywood-retainer-plate-1-x3.dxf",
+        "exports/Fusion/dxf/seconds-gear-3-mm-plywood-track-sector-01.dxf",
+        "exports/Fusion/dxf/seconds-gear-3-mm-plywood-track-sector-02-x5.dxf",
+        "exports/Fusion/dxf/shared-minute-second-scale-plywood-half-lower.dxf",
+        "exports/Fusion/dxf/shared-minute-second-scale-plywood-half-upper.dxf"
+      ],
+      "counts": {
+        "exports/Fusion/dxf/outer-bearing-tab-3-mm-plywood-reinforcement-plate-p11-rear-id-x4.dxf": 4,
+        "exports/Fusion/dxf/front-retainer-quarter-p01-p02-rear-x4.dxf": 4,
+        "exports/Fusion/dxf/hour-gear-p12-dovetail-quarter-rear-x4.dxf": 4,
+        "exports/Fusion/dxf/millisecond-3-mm-plywood-front-retainer-plates-01-x3.dxf": 3,
+        "exports/Fusion/dxf/millisecond-plywood-track-sector-01-x6.dxf": 6,
+        "exports/Fusion/dxf/minute-gear-plywood-backer-p15-rear-id-x7.dxf": 7,
+        "exports/Fusion/dxf/minute-ring-axial-retainer-p17-rear-id-x3.dxf": 3,
+        "exports/Fusion/dxf/plywood-cavity-cover-opposite-side-x2.dxf": 2,
+        "exports/Fusion/dxf/seconds-plywood-retainer-plate-1-x3.dxf": 3,
+        "exports/Fusion/dxf/seconds-gear-3-mm-plywood-track-sector-02-x5.dxf": 5
+      },
+      "layers": [
+        "CUT"
+      ],
+      "sheet": {
+        "width": 600,
+        "height": 400,
+        "margin": 5
+      },
+      "gap": 2,
+      "closedOnly": true
+    },
+    {
+      "id": "clockwork-gap0",
+      "title": "Clockwork ring-gear clock, 3 mm parts, spacing 0",
+      "kind": "laser-cut plywood clock, large ring sectors and small plates",
+      "source": "clockwork",
+      "format": "dxf",
+      "files": [
+        "exports/Fusion/dxf/outer-bearing-tab-3-mm-plywood-reinforcement-plate-p11-rear-id-x4.dxf",
+        "exports/Fusion/dxf/front-retainer-quarter-p01-p02-rear-x4.dxf",
+        "exports/Fusion/dxf/hour-gear-p12-dovetail-quarter-rear-x4.dxf",
+        "exports/Fusion/dxf/millisecond-3-mm-plywood-front-retainer-plates-01-x3.dxf",
+        "exports/Fusion/dxf/millisecond-plywood-track-sector-01-x6.dxf",
+        "exports/Fusion/dxf/minute-gear-plywood-backer-p15-rear-id-x7.dxf",
+        "exports/Fusion/dxf/minute-gear-plywood-backer-p16-rear-id-x1.dxf",
+        "exports/Fusion/dxf/minute-ring-axial-retainer-p17-rear-id-x3.dxf",
+        "exports/Fusion/dxf/plywood-cavity-cover-opposite-side-x2.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p19-p20-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p20-p21-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p21-p22-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p23-p24-rear-x1.dxf",
+        "exports/Fusion/dxf/seconds-plywood-retainer-plate-1-x3.dxf",
+        "exports/Fusion/dxf/seconds-gear-3-mm-plywood-track-sector-01.dxf",
+        "exports/Fusion/dxf/seconds-gear-3-mm-plywood-track-sector-02-x5.dxf",
+        "exports/Fusion/dxf/shared-minute-second-scale-plywood-half-lower.dxf",
+        "exports/Fusion/dxf/shared-minute-second-scale-plywood-half-upper.dxf"
+      ],
+      "counts": {
+        "exports/Fusion/dxf/outer-bearing-tab-3-mm-plywood-reinforcement-plate-p11-rear-id-x4.dxf": 4,
+        "exports/Fusion/dxf/front-retainer-quarter-p01-p02-rear-x4.dxf": 4,
+        "exports/Fusion/dxf/hour-gear-p12-dovetail-quarter-rear-x4.dxf": 4,
+        "exports/Fusion/dxf/millisecond-3-mm-plywood-front-retainer-plates-01-x3.dxf": 3,
+        "exports/Fusion/dxf/millisecond-plywood-track-sector-01-x6.dxf": 6,
+        "exports/Fusion/dxf/minute-gear-plywood-backer-p15-rear-id-x7.dxf": 7,
+        "exports/Fusion/dxf/minute-ring-axial-retainer-p17-rear-id-x3.dxf": 3,
+        "exports/Fusion/dxf/plywood-cavity-cover-opposite-side-x2.dxf": 2,
+        "exports/Fusion/dxf/seconds-plywood-retainer-plate-1-x3.dxf": 3,
+        "exports/Fusion/dxf/seconds-gear-3-mm-plywood-track-sector-02-x5.dxf": 5
+      },
+      "layers": [
+        "CUT"
+      ],
+      "sheet": {
+        "width": 600,
+        "height": 400,
+        "margin": 5
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job clockwork with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
+      "id": "alex-chair",
+      "title": "Obrary Alex chair",
+      "kind": "CNC plywood chair, a few large curved parts, drawn in inches",
+      "source": "alex-chair",
+      "format": "dxf",
+      "files": [
+        "Interchange-Files/RightLeg.dxf",
+        "Interchange-Files/LeftLeg.dxf",
+        "Interchange-Files/FrontBoard.dxf",
+        "Interchange-Files/BackBoard.dxf",
+        "Interchange-Files/HingeProfileFINISHED.dxf"
+      ],
+      "sheet": {
+        "width": 96,
+        "height": 48,
+        "margin": 0.5
+      },
+      "gap": 0.5,
+      "closedOnly": true
+    },
+    {
+      "id": "alex-chair-gap0",
+      "title": "Obrary Alex chair, spacing 0",
+      "kind": "CNC plywood chair, a few large curved parts, drawn in inches",
+      "source": "alex-chair",
+      "format": "dxf",
+      "files": [
+        "Interchange-Files/RightLeg.dxf",
+        "Interchange-Files/LeftLeg.dxf",
+        "Interchange-Files/FrontBoard.dxf",
+        "Interchange-Files/BackBoard.dxf",
+        "Interchange-Files/HingeProfileFINISHED.dxf"
+      ],
+      "sheet": {
+        "width": 96,
+        "height": 48,
+        "margin": 0.5
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job alex-chair with no spacing between parts (it has 0.5 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
       "id": "case",
       "title": "Case (repository fixture)",
       "kind": "interlocking half-frames around panels",
@@ -2030,6 +2444,334 @@
       "note": "Job itopie-plates-strip with no spacing between parts (it has 3 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
     },
     {
+      "id": "woodenhaptics-strip",
+      "title": "WoodenHaptics haptic device, on a strip",
+      "kind": "laser-cut plywood mechanism, gimbal bodies, drums and arms; strip 420 wide",
+      "source": "woodenhaptics",
+      "format": "dxf",
+      "files": [
+        "Mechanics/lasercut_drawings/dxf/base_A2_sheet_1_of_2.DXF",
+        "Mechanics/lasercut_drawings/dxf/base_A2_sheet_2_of_2.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_a_A2_sheet.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_b_A3_sheet_1_of_1.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_c_A4_sheet_1_of_1.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_c_prim_A3_sheet_1_of_1.DXF"
+      ],
+      "scale": 1000,
+      "sheet": {
+        "width": 420,
+        "margin": 5
+      },
+      "gap": 2,
+      "closedOnly": true,
+      "note": "Job woodenhaptics on an endless strip as wide as the short side of its sheet (594 x 420), with the same spacing and rotations: a real strip job, for judging push-apart."
+    },
+    {
+      "id": "woodenhaptics-strip-gap0",
+      "title": "WoodenHaptics haptic device, on a strip, spacing 0",
+      "kind": "laser-cut plywood mechanism, gimbal bodies, drums and arms; strip 420 wide",
+      "source": "woodenhaptics",
+      "format": "dxf",
+      "files": [
+        "Mechanics/lasercut_drawings/dxf/base_A2_sheet_1_of_2.DXF",
+        "Mechanics/lasercut_drawings/dxf/base_A2_sheet_2_of_2.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_a_A2_sheet.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_b_A3_sheet_1_of_1.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_c_A4_sheet_1_of_1.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_c_prim_A3_sheet_1_of_1.DXF"
+      ],
+      "scale": 1000,
+      "sheet": {
+        "width": 420,
+        "margin": 5
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job woodenhaptics-strip with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
+      "id": "hexy-strip",
+      "title": "Hexy the Hexapod, on a strip",
+      "kind": "laser-cut hexapod robot kit, rounded horns, hips and thighs; strip 200 wide",
+      "source": "hexy",
+      "format": "dxf",
+      "files": [
+        "Battery_bottom/Battery_bottom.DXF",
+        "Battery_bottom_standoff/Battery_bottom_standoff.DXF",
+        "Board plate/Board plate.DXF",
+        "Body_brace/Body_brace.DXF",
+        "Body_horn/Body_horn.DXF",
+        "Body_pivot/Body_pivot.DXF",
+        "Calf_horn/Calf_horn.DXF",
+        "Calf_pivot/Calf_pivot.DXF",
+        "Face_plate/Face_plate.DXF",
+        "Foot/Foot.DXF",
+        "Hip_back_side/Hip_back_side.DXF",
+        "Hip_horn_side/Hip_horn_side.DXF",
+        "Hip_pivot_side/Hip_pivot_side.DXF",
+        "Hip_top_side/Hip_top_side.DXF",
+        "Neck_bottom/Neck_bottom.DXF",
+        "Neck_brace/Neck_brace.DXF",
+        "Neck_top/Neck_top.DXF",
+        "Screwdriver grip/Screwdriver grip.DXF",
+        "Thigh_bottom/Thigh_bottom.dxf",
+        "Thigh_middle/Thigh_middle.DXF",
+        "Thigh_top/Thigh_top.dxf"
+      ],
+      "counts": {
+        "Body_brace/Body_brace.DXF": 2,
+        "Calf_horn/Calf_horn.DXF": 6,
+        "Calf_pivot/Calf_pivot.DXF": 6,
+        "Foot/Foot.DXF": 6,
+        "Hip_back_side/Hip_back_side.DXF": 6,
+        "Hip_horn_side/Hip_horn_side.DXF": 6,
+        "Hip_pivot_side/Hip_pivot_side.DXF": 6,
+        "Hip_top_side/Hip_top_side.DXF": 6,
+        "Neck_bottom/Neck_bottom.DXF": 2,
+        "Thigh_bottom/Thigh_bottom.dxf": 6,
+        "Thigh_middle/Thigh_middle.DXF": 12,
+        "Thigh_top/Thigh_top.dxf": 6
+      },
+      "sheet": {
+        "width": 200,
+        "margin": 3
+      },
+      "gap": 1,
+      "closedOnly": true,
+      "note": "Job hexy on an endless strip as wide as the short side of its sheet (300 x 200), with the same spacing and rotations: a real strip job, for judging push-apart."
+    },
+    {
+      "id": "hexy-strip-gap0",
+      "title": "Hexy the Hexapod, on a strip, spacing 0",
+      "kind": "laser-cut hexapod robot kit, rounded horns, hips and thighs; strip 200 wide",
+      "source": "hexy",
+      "format": "dxf",
+      "files": [
+        "Battery_bottom/Battery_bottom.DXF",
+        "Battery_bottom_standoff/Battery_bottom_standoff.DXF",
+        "Board plate/Board plate.DXF",
+        "Body_brace/Body_brace.DXF",
+        "Body_horn/Body_horn.DXF",
+        "Body_pivot/Body_pivot.DXF",
+        "Calf_horn/Calf_horn.DXF",
+        "Calf_pivot/Calf_pivot.DXF",
+        "Face_plate/Face_plate.DXF",
+        "Foot/Foot.DXF",
+        "Hip_back_side/Hip_back_side.DXF",
+        "Hip_horn_side/Hip_horn_side.DXF",
+        "Hip_pivot_side/Hip_pivot_side.DXF",
+        "Hip_top_side/Hip_top_side.DXF",
+        "Neck_bottom/Neck_bottom.DXF",
+        "Neck_brace/Neck_brace.DXF",
+        "Neck_top/Neck_top.DXF",
+        "Screwdriver grip/Screwdriver grip.DXF",
+        "Thigh_bottom/Thigh_bottom.dxf",
+        "Thigh_middle/Thigh_middle.DXF",
+        "Thigh_top/Thigh_top.dxf"
+      ],
+      "counts": {
+        "Body_brace/Body_brace.DXF": 2,
+        "Calf_horn/Calf_horn.DXF": 6,
+        "Calf_pivot/Calf_pivot.DXF": 6,
+        "Foot/Foot.DXF": 6,
+        "Hip_back_side/Hip_back_side.DXF": 6,
+        "Hip_horn_side/Hip_horn_side.DXF": 6,
+        "Hip_pivot_side/Hip_pivot_side.DXF": 6,
+        "Hip_top_side/Hip_top_side.DXF": 6,
+        "Neck_bottom/Neck_bottom.DXF": 2,
+        "Thigh_bottom/Thigh_bottom.dxf": 6,
+        "Thigh_middle/Thigh_middle.DXF": 12,
+        "Thigh_top/Thigh_top.dxf": 6
+      },
+      "sheet": {
+        "width": 200,
+        "margin": 3
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job hexy-strip with no spacing between parts (it has 1 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
+      "id": "stubby-strip",
+      "title": "Stubby the Teaching Hexapod, on a strip",
+      "kind": "laser-cut hexapod frame, radial legs and links; strip 200 wide",
+      "source": "stubby",
+      "format": "dxf",
+      "files": [
+        "frame/frame_3dof_radial_laser.dxf"
+      ],
+      "layers": [
+        "cutting"
+      ],
+      "sheet": {
+        "width": 200,
+        "margin": 3
+      },
+      "gap": 1,
+      "closedOnly": true,
+      "note": "Job stubby on an endless strip as wide as the short side of its sheet (300 x 200), with the same spacing and rotations: a real strip job, for judging push-apart."
+    },
+    {
+      "id": "stubby-strip-gap0",
+      "title": "Stubby the Teaching Hexapod, on a strip, spacing 0",
+      "kind": "laser-cut hexapod frame, radial legs and links; strip 200 wide",
+      "source": "stubby",
+      "format": "dxf",
+      "files": [
+        "frame/frame_3dof_radial_laser.dxf"
+      ],
+      "layers": [
+        "cutting"
+      ],
+      "sheet": {
+        "width": 200,
+        "margin": 3
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job stubby-strip with no spacing between parts (it has 1 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
+      "id": "clockwork-strip",
+      "title": "Clockwork ring-gear clock, 3 mm parts, on a strip",
+      "kind": "laser-cut plywood clock, large ring sectors and small plates; strip 400 wide",
+      "source": "clockwork",
+      "format": "dxf",
+      "files": [
+        "exports/Fusion/dxf/outer-bearing-tab-3-mm-plywood-reinforcement-plate-p11-rear-id-x4.dxf",
+        "exports/Fusion/dxf/front-retainer-quarter-p01-p02-rear-x4.dxf",
+        "exports/Fusion/dxf/hour-gear-p12-dovetail-quarter-rear-x4.dxf",
+        "exports/Fusion/dxf/millisecond-3-mm-plywood-front-retainer-plates-01-x3.dxf",
+        "exports/Fusion/dxf/millisecond-plywood-track-sector-01-x6.dxf",
+        "exports/Fusion/dxf/minute-gear-plywood-backer-p15-rear-id-x7.dxf",
+        "exports/Fusion/dxf/minute-gear-plywood-backer-p16-rear-id-x1.dxf",
+        "exports/Fusion/dxf/minute-ring-axial-retainer-p17-rear-id-x3.dxf",
+        "exports/Fusion/dxf/plywood-cavity-cover-opposite-side-x2.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p19-p20-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p20-p21-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p21-p22-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p23-p24-rear-x1.dxf",
+        "exports/Fusion/dxf/seconds-plywood-retainer-plate-1-x3.dxf",
+        "exports/Fusion/dxf/seconds-gear-3-mm-plywood-track-sector-01.dxf",
+        "exports/Fusion/dxf/seconds-gear-3-mm-plywood-track-sector-02-x5.dxf",
+        "exports/Fusion/dxf/shared-minute-second-scale-plywood-half-lower.dxf",
+        "exports/Fusion/dxf/shared-minute-second-scale-plywood-half-upper.dxf"
+      ],
+      "counts": {
+        "exports/Fusion/dxf/outer-bearing-tab-3-mm-plywood-reinforcement-plate-p11-rear-id-x4.dxf": 4,
+        "exports/Fusion/dxf/front-retainer-quarter-p01-p02-rear-x4.dxf": 4,
+        "exports/Fusion/dxf/hour-gear-p12-dovetail-quarter-rear-x4.dxf": 4,
+        "exports/Fusion/dxf/millisecond-3-mm-plywood-front-retainer-plates-01-x3.dxf": 3,
+        "exports/Fusion/dxf/millisecond-plywood-track-sector-01-x6.dxf": 6,
+        "exports/Fusion/dxf/minute-gear-plywood-backer-p15-rear-id-x7.dxf": 7,
+        "exports/Fusion/dxf/minute-ring-axial-retainer-p17-rear-id-x3.dxf": 3,
+        "exports/Fusion/dxf/plywood-cavity-cover-opposite-side-x2.dxf": 2,
+        "exports/Fusion/dxf/seconds-plywood-retainer-plate-1-x3.dxf": 3,
+        "exports/Fusion/dxf/seconds-gear-3-mm-plywood-track-sector-02-x5.dxf": 5
+      },
+      "layers": [
+        "CUT"
+      ],
+      "sheet": {
+        "width": 400,
+        "margin": 5
+      },
+      "gap": 2,
+      "closedOnly": true,
+      "note": "Job clockwork on an endless strip as wide as the short side of its sheet (600 x 400), with the same spacing and rotations: a real strip job, for judging push-apart."
+    },
+    {
+      "id": "clockwork-strip-gap0",
+      "title": "Clockwork ring-gear clock, 3 mm parts, on a strip, spacing 0",
+      "kind": "laser-cut plywood clock, large ring sectors and small plates; strip 400 wide",
+      "source": "clockwork",
+      "format": "dxf",
+      "files": [
+        "exports/Fusion/dxf/outer-bearing-tab-3-mm-plywood-reinforcement-plate-p11-rear-id-x4.dxf",
+        "exports/Fusion/dxf/front-retainer-quarter-p01-p02-rear-x4.dxf",
+        "exports/Fusion/dxf/hour-gear-p12-dovetail-quarter-rear-x4.dxf",
+        "exports/Fusion/dxf/millisecond-3-mm-plywood-front-retainer-plates-01-x3.dxf",
+        "exports/Fusion/dxf/millisecond-plywood-track-sector-01-x6.dxf",
+        "exports/Fusion/dxf/minute-gear-plywood-backer-p15-rear-id-x7.dxf",
+        "exports/Fusion/dxf/minute-gear-plywood-backer-p16-rear-id-x1.dxf",
+        "exports/Fusion/dxf/minute-ring-axial-retainer-p17-rear-id-x3.dxf",
+        "exports/Fusion/dxf/plywood-cavity-cover-opposite-side-x2.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p19-p20-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p20-p21-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p21-p22-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p23-p24-rear-x1.dxf",
+        "exports/Fusion/dxf/seconds-plywood-retainer-plate-1-x3.dxf",
+        "exports/Fusion/dxf/seconds-gear-3-mm-plywood-track-sector-01.dxf",
+        "exports/Fusion/dxf/seconds-gear-3-mm-plywood-track-sector-02-x5.dxf",
+        "exports/Fusion/dxf/shared-minute-second-scale-plywood-half-lower.dxf",
+        "exports/Fusion/dxf/shared-minute-second-scale-plywood-half-upper.dxf"
+      ],
+      "counts": {
+        "exports/Fusion/dxf/outer-bearing-tab-3-mm-plywood-reinforcement-plate-p11-rear-id-x4.dxf": 4,
+        "exports/Fusion/dxf/front-retainer-quarter-p01-p02-rear-x4.dxf": 4,
+        "exports/Fusion/dxf/hour-gear-p12-dovetail-quarter-rear-x4.dxf": 4,
+        "exports/Fusion/dxf/millisecond-3-mm-plywood-front-retainer-plates-01-x3.dxf": 3,
+        "exports/Fusion/dxf/millisecond-plywood-track-sector-01-x6.dxf": 6,
+        "exports/Fusion/dxf/minute-gear-plywood-backer-p15-rear-id-x7.dxf": 7,
+        "exports/Fusion/dxf/minute-ring-axial-retainer-p17-rear-id-x3.dxf": 3,
+        "exports/Fusion/dxf/plywood-cavity-cover-opposite-side-x2.dxf": 2,
+        "exports/Fusion/dxf/seconds-plywood-retainer-plate-1-x3.dxf": 3,
+        "exports/Fusion/dxf/seconds-gear-3-mm-plywood-track-sector-02-x5.dxf": 5
+      },
+      "layers": [
+        "CUT"
+      ],
+      "sheet": {
+        "width": 400,
+        "margin": 5
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job clockwork-strip with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
+      "id": "alex-chair-strip",
+      "title": "Obrary Alex chair, on a strip",
+      "kind": "CNC plywood chair, a few large curved parts, drawn in inches; strip 48 wide",
+      "source": "alex-chair",
+      "format": "dxf",
+      "files": [
+        "Interchange-Files/RightLeg.dxf",
+        "Interchange-Files/LeftLeg.dxf",
+        "Interchange-Files/FrontBoard.dxf",
+        "Interchange-Files/BackBoard.dxf",
+        "Interchange-Files/HingeProfileFINISHED.dxf"
+      ],
+      "sheet": {
+        "width": 48,
+        "margin": 0.5
+      },
+      "gap": 0.5,
+      "closedOnly": true,
+      "note": "Job alex-chair on an endless strip as wide as the short side of its sheet (96 x 48), with the same spacing and rotations: a real strip job, for judging push-apart."
+    },
+    {
+      "id": "alex-chair-strip-gap0",
+      "title": "Obrary Alex chair, on a strip, spacing 0",
+      "kind": "CNC plywood chair, a few large curved parts, drawn in inches; strip 48 wide",
+      "source": "alex-chair",
+      "format": "dxf",
+      "files": [
+        "Interchange-Files/RightLeg.dxf",
+        "Interchange-Files/LeftLeg.dxf",
+        "Interchange-Files/FrontBoard.dxf",
+        "Interchange-Files/BackBoard.dxf",
+        "Interchange-Files/HingeProfileFINISHED.dxf"
+      ],
+      "sheet": {
+        "width": 48,
+        "margin": 0.5
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job alex-chair-strip with no spacing between parts (it has 0.5 there): parts may touch and share a cut line, which the nester then ranks before the leftover."
+    },
+    {
       "id": "case-x3-strip",
       "title": "Case, 3 sets, on a strip",
       "kind": "interlocking half-frames around panels, several sets; strip 600 wide",
@@ -2586,6 +3328,304 @@
       "gap": 0,
       "closedOnly": true,
       "note": "Job itopie-plates-auto with no spacing between parts (it has 3 there): parts may touch and share a cut line, which the nester then ranks before the leftover.",
+      "auto": true
+    },
+    {
+      "id": "woodenhaptics-auto",
+      "title": "WoodenHaptics haptic device, no sheet",
+      "kind": "laser-cut plywood mechanism, gimbal bodies, drums and arms; no sheet (Auto)",
+      "source": "woodenhaptics",
+      "format": "dxf",
+      "files": [
+        "Mechanics/lasercut_drawings/dxf/base_A2_sheet_1_of_2.DXF",
+        "Mechanics/lasercut_drawings/dxf/base_A2_sheet_2_of_2.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_a_A2_sheet.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_b_A3_sheet_1_of_1.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_c_A4_sheet_1_of_1.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_c_prim_A3_sheet_1_of_1.DXF"
+      ],
+      "scale": 1000,
+      "gap": 2,
+      "closedOnly": true,
+      "note": "Job woodenhaptics with no sheet at all, as the app's Auto mode nests it: the same drawings, spacing and rotations, judged by the area of the nest's bounding box. For judging push-apart where no sheet is given.",
+      "auto": true
+    },
+    {
+      "id": "woodenhaptics-auto-gap0",
+      "title": "WoodenHaptics haptic device, no sheet, spacing 0",
+      "kind": "laser-cut plywood mechanism, gimbal bodies, drums and arms; no sheet (Auto)",
+      "source": "woodenhaptics",
+      "format": "dxf",
+      "files": [
+        "Mechanics/lasercut_drawings/dxf/base_A2_sheet_1_of_2.DXF",
+        "Mechanics/lasercut_drawings/dxf/base_A2_sheet_2_of_2.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_a_A2_sheet.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_b_A3_sheet_1_of_1.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_c_A4_sheet_1_of_1.DXF",
+        "Mechanics/lasercut_drawings/dxf/body_c_prim_A3_sheet_1_of_1.DXF"
+      ],
+      "scale": 1000,
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job woodenhaptics-auto with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover.",
+      "auto": true
+    },
+    {
+      "id": "hexy-auto",
+      "title": "Hexy the Hexapod, no sheet",
+      "kind": "laser-cut hexapod robot kit, rounded horns, hips and thighs; no sheet (Auto)",
+      "source": "hexy",
+      "format": "dxf",
+      "files": [
+        "Battery_bottom/Battery_bottom.DXF",
+        "Battery_bottom_standoff/Battery_bottom_standoff.DXF",
+        "Board plate/Board plate.DXF",
+        "Body_brace/Body_brace.DXF",
+        "Body_horn/Body_horn.DXF",
+        "Body_pivot/Body_pivot.DXF",
+        "Calf_horn/Calf_horn.DXF",
+        "Calf_pivot/Calf_pivot.DXF",
+        "Face_plate/Face_plate.DXF",
+        "Foot/Foot.DXF",
+        "Hip_back_side/Hip_back_side.DXF",
+        "Hip_horn_side/Hip_horn_side.DXF",
+        "Hip_pivot_side/Hip_pivot_side.DXF",
+        "Hip_top_side/Hip_top_side.DXF",
+        "Neck_bottom/Neck_bottom.DXF",
+        "Neck_brace/Neck_brace.DXF",
+        "Neck_top/Neck_top.DXF",
+        "Screwdriver grip/Screwdriver grip.DXF",
+        "Thigh_bottom/Thigh_bottom.dxf",
+        "Thigh_middle/Thigh_middle.DXF",
+        "Thigh_top/Thigh_top.dxf"
+      ],
+      "counts": {
+        "Body_brace/Body_brace.DXF": 2,
+        "Calf_horn/Calf_horn.DXF": 6,
+        "Calf_pivot/Calf_pivot.DXF": 6,
+        "Foot/Foot.DXF": 6,
+        "Hip_back_side/Hip_back_side.DXF": 6,
+        "Hip_horn_side/Hip_horn_side.DXF": 6,
+        "Hip_pivot_side/Hip_pivot_side.DXF": 6,
+        "Hip_top_side/Hip_top_side.DXF": 6,
+        "Neck_bottom/Neck_bottom.DXF": 2,
+        "Thigh_bottom/Thigh_bottom.dxf": 6,
+        "Thigh_middle/Thigh_middle.DXF": 12,
+        "Thigh_top/Thigh_top.dxf": 6
+      },
+      "gap": 1,
+      "closedOnly": true,
+      "note": "Job hexy with no sheet at all, as the app's Auto mode nests it: the same drawings, spacing and rotations, judged by the area of the nest's bounding box. For judging push-apart where no sheet is given.",
+      "auto": true
+    },
+    {
+      "id": "hexy-auto-gap0",
+      "title": "Hexy the Hexapod, no sheet, spacing 0",
+      "kind": "laser-cut hexapod robot kit, rounded horns, hips and thighs; no sheet (Auto)",
+      "source": "hexy",
+      "format": "dxf",
+      "files": [
+        "Battery_bottom/Battery_bottom.DXF",
+        "Battery_bottom_standoff/Battery_bottom_standoff.DXF",
+        "Board plate/Board plate.DXF",
+        "Body_brace/Body_brace.DXF",
+        "Body_horn/Body_horn.DXF",
+        "Body_pivot/Body_pivot.DXF",
+        "Calf_horn/Calf_horn.DXF",
+        "Calf_pivot/Calf_pivot.DXF",
+        "Face_plate/Face_plate.DXF",
+        "Foot/Foot.DXF",
+        "Hip_back_side/Hip_back_side.DXF",
+        "Hip_horn_side/Hip_horn_side.DXF",
+        "Hip_pivot_side/Hip_pivot_side.DXF",
+        "Hip_top_side/Hip_top_side.DXF",
+        "Neck_bottom/Neck_bottom.DXF",
+        "Neck_brace/Neck_brace.DXF",
+        "Neck_top/Neck_top.DXF",
+        "Screwdriver grip/Screwdriver grip.DXF",
+        "Thigh_bottom/Thigh_bottom.dxf",
+        "Thigh_middle/Thigh_middle.DXF",
+        "Thigh_top/Thigh_top.dxf"
+      ],
+      "counts": {
+        "Body_brace/Body_brace.DXF": 2,
+        "Calf_horn/Calf_horn.DXF": 6,
+        "Calf_pivot/Calf_pivot.DXF": 6,
+        "Foot/Foot.DXF": 6,
+        "Hip_back_side/Hip_back_side.DXF": 6,
+        "Hip_horn_side/Hip_horn_side.DXF": 6,
+        "Hip_pivot_side/Hip_pivot_side.DXF": 6,
+        "Hip_top_side/Hip_top_side.DXF": 6,
+        "Neck_bottom/Neck_bottom.DXF": 2,
+        "Thigh_bottom/Thigh_bottom.dxf": 6,
+        "Thigh_middle/Thigh_middle.DXF": 12,
+        "Thigh_top/Thigh_top.dxf": 6
+      },
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job hexy-auto with no spacing between parts (it has 1 there): parts may touch and share a cut line, which the nester then ranks before the leftover.",
+      "auto": true
+    },
+    {
+      "id": "stubby-auto",
+      "title": "Stubby the Teaching Hexapod, no sheet",
+      "kind": "laser-cut hexapod frame, radial legs and links; no sheet (Auto)",
+      "source": "stubby",
+      "format": "dxf",
+      "files": [
+        "frame/frame_3dof_radial_laser.dxf"
+      ],
+      "layers": [
+        "cutting"
+      ],
+      "gap": 1,
+      "closedOnly": true,
+      "note": "Job stubby with no sheet at all, as the app's Auto mode nests it: the same drawings, spacing and rotations, judged by the area of the nest's bounding box. For judging push-apart where no sheet is given.",
+      "auto": true
+    },
+    {
+      "id": "stubby-auto-gap0",
+      "title": "Stubby the Teaching Hexapod, no sheet, spacing 0",
+      "kind": "laser-cut hexapod frame, radial legs and links; no sheet (Auto)",
+      "source": "stubby",
+      "format": "dxf",
+      "files": [
+        "frame/frame_3dof_radial_laser.dxf"
+      ],
+      "layers": [
+        "cutting"
+      ],
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job stubby-auto with no spacing between parts (it has 1 there): parts may touch and share a cut line, which the nester then ranks before the leftover.",
+      "auto": true
+    },
+    {
+      "id": "clockwork-auto",
+      "title": "Clockwork ring-gear clock, 3 mm parts, no sheet",
+      "kind": "laser-cut plywood clock, large ring sectors and small plates; no sheet (Auto)",
+      "source": "clockwork",
+      "format": "dxf",
+      "files": [
+        "exports/Fusion/dxf/outer-bearing-tab-3-mm-plywood-reinforcement-plate-p11-rear-id-x4.dxf",
+        "exports/Fusion/dxf/front-retainer-quarter-p01-p02-rear-x4.dxf",
+        "exports/Fusion/dxf/hour-gear-p12-dovetail-quarter-rear-x4.dxf",
+        "exports/Fusion/dxf/millisecond-3-mm-plywood-front-retainer-plates-01-x3.dxf",
+        "exports/Fusion/dxf/millisecond-plywood-track-sector-01-x6.dxf",
+        "exports/Fusion/dxf/minute-gear-plywood-backer-p15-rear-id-x7.dxf",
+        "exports/Fusion/dxf/minute-gear-plywood-backer-p16-rear-id-x1.dxf",
+        "exports/Fusion/dxf/minute-ring-axial-retainer-p17-rear-id-x3.dxf",
+        "exports/Fusion/dxf/plywood-cavity-cover-opposite-side-x2.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p19-p20-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p20-p21-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p21-p22-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p23-p24-rear-x1.dxf",
+        "exports/Fusion/dxf/seconds-plywood-retainer-plate-1-x3.dxf",
+        "exports/Fusion/dxf/seconds-gear-3-mm-plywood-track-sector-01.dxf",
+        "exports/Fusion/dxf/seconds-gear-3-mm-plywood-track-sector-02-x5.dxf",
+        "exports/Fusion/dxf/shared-minute-second-scale-plywood-half-lower.dxf",
+        "exports/Fusion/dxf/shared-minute-second-scale-plywood-half-upper.dxf"
+      ],
+      "counts": {
+        "exports/Fusion/dxf/outer-bearing-tab-3-mm-plywood-reinforcement-plate-p11-rear-id-x4.dxf": 4,
+        "exports/Fusion/dxf/front-retainer-quarter-p01-p02-rear-x4.dxf": 4,
+        "exports/Fusion/dxf/hour-gear-p12-dovetail-quarter-rear-x4.dxf": 4,
+        "exports/Fusion/dxf/millisecond-3-mm-plywood-front-retainer-plates-01-x3.dxf": 3,
+        "exports/Fusion/dxf/millisecond-plywood-track-sector-01-x6.dxf": 6,
+        "exports/Fusion/dxf/minute-gear-plywood-backer-p15-rear-id-x7.dxf": 7,
+        "exports/Fusion/dxf/minute-ring-axial-retainer-p17-rear-id-x3.dxf": 3,
+        "exports/Fusion/dxf/plywood-cavity-cover-opposite-side-x2.dxf": 2,
+        "exports/Fusion/dxf/seconds-plywood-retainer-plate-1-x3.dxf": 3,
+        "exports/Fusion/dxf/seconds-gear-3-mm-plywood-track-sector-02-x5.dxf": 5
+      },
+      "layers": [
+        "CUT"
+      ],
+      "gap": 2,
+      "closedOnly": true,
+      "note": "Job clockwork with no sheet at all, as the app's Auto mode nests it: the same drawings, spacing and rotations, judged by the area of the nest's bounding box. For judging push-apart where no sheet is given.",
+      "auto": true
+    },
+    {
+      "id": "clockwork-auto-gap0",
+      "title": "Clockwork ring-gear clock, 3 mm parts, no sheet, spacing 0",
+      "kind": "laser-cut plywood clock, large ring sectors and small plates; no sheet (Auto)",
+      "source": "clockwork",
+      "format": "dxf",
+      "files": [
+        "exports/Fusion/dxf/outer-bearing-tab-3-mm-plywood-reinforcement-plate-p11-rear-id-x4.dxf",
+        "exports/Fusion/dxf/front-retainer-quarter-p01-p02-rear-x4.dxf",
+        "exports/Fusion/dxf/hour-gear-p12-dovetail-quarter-rear-x4.dxf",
+        "exports/Fusion/dxf/millisecond-3-mm-plywood-front-retainer-plates-01-x3.dxf",
+        "exports/Fusion/dxf/millisecond-plywood-track-sector-01-x6.dxf",
+        "exports/Fusion/dxf/minute-gear-plywood-backer-p15-rear-id-x7.dxf",
+        "exports/Fusion/dxf/minute-gear-plywood-backer-p16-rear-id-x1.dxf",
+        "exports/Fusion/dxf/minute-ring-axial-retainer-p17-rear-id-x3.dxf",
+        "exports/Fusion/dxf/plywood-cavity-cover-opposite-side-x2.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p19-p20-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p20-p21-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p21-p22-rear-x1.dxf",
+        "exports/Fusion/dxf/rear-retainer-quarter-p23-p24-rear-x1.dxf",
+        "exports/Fusion/dxf/seconds-plywood-retainer-plate-1-x3.dxf",
+        "exports/Fusion/dxf/seconds-gear-3-mm-plywood-track-sector-01.dxf",
+        "exports/Fusion/dxf/seconds-gear-3-mm-plywood-track-sector-02-x5.dxf",
+        "exports/Fusion/dxf/shared-minute-second-scale-plywood-half-lower.dxf",
+        "exports/Fusion/dxf/shared-minute-second-scale-plywood-half-upper.dxf"
+      ],
+      "counts": {
+        "exports/Fusion/dxf/outer-bearing-tab-3-mm-plywood-reinforcement-plate-p11-rear-id-x4.dxf": 4,
+        "exports/Fusion/dxf/front-retainer-quarter-p01-p02-rear-x4.dxf": 4,
+        "exports/Fusion/dxf/hour-gear-p12-dovetail-quarter-rear-x4.dxf": 4,
+        "exports/Fusion/dxf/millisecond-3-mm-plywood-front-retainer-plates-01-x3.dxf": 3,
+        "exports/Fusion/dxf/millisecond-plywood-track-sector-01-x6.dxf": 6,
+        "exports/Fusion/dxf/minute-gear-plywood-backer-p15-rear-id-x7.dxf": 7,
+        "exports/Fusion/dxf/minute-ring-axial-retainer-p17-rear-id-x3.dxf": 3,
+        "exports/Fusion/dxf/plywood-cavity-cover-opposite-side-x2.dxf": 2,
+        "exports/Fusion/dxf/seconds-plywood-retainer-plate-1-x3.dxf": 3,
+        "exports/Fusion/dxf/seconds-gear-3-mm-plywood-track-sector-02-x5.dxf": 5
+      },
+      "layers": [
+        "CUT"
+      ],
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job clockwork-auto with no spacing between parts (it has 2 there): parts may touch and share a cut line, which the nester then ranks before the leftover.",
+      "auto": true
+    },
+    {
+      "id": "alex-chair-auto",
+      "title": "Obrary Alex chair, no sheet",
+      "kind": "CNC plywood chair, a few large curved parts, drawn in inches; no sheet (Auto)",
+      "source": "alex-chair",
+      "format": "dxf",
+      "files": [
+        "Interchange-Files/RightLeg.dxf",
+        "Interchange-Files/LeftLeg.dxf",
+        "Interchange-Files/FrontBoard.dxf",
+        "Interchange-Files/BackBoard.dxf",
+        "Interchange-Files/HingeProfileFINISHED.dxf"
+      ],
+      "gap": 0.5,
+      "closedOnly": true,
+      "note": "Job alex-chair with no sheet at all, as the app's Auto mode nests it: the same drawings, spacing and rotations, judged by the area of the nest's bounding box. For judging push-apart where no sheet is given.",
+      "auto": true
+    },
+    {
+      "id": "alex-chair-auto-gap0",
+      "title": "Obrary Alex chair, no sheet, spacing 0",
+      "kind": "CNC plywood chair, a few large curved parts, drawn in inches; no sheet (Auto)",
+      "source": "alex-chair",
+      "format": "dxf",
+      "files": [
+        "Interchange-Files/RightLeg.dxf",
+        "Interchange-Files/LeftLeg.dxf",
+        "Interchange-Files/FrontBoard.dxf",
+        "Interchange-Files/BackBoard.dxf",
+        "Interchange-Files/HingeProfileFINISHED.dxf"
+      ],
+      "gap": 0,
+      "closedOnly": true,
+      "note": "Job alex-chair-auto with no spacing between parts (it has 0.5 there): parts may touch and share a cut line, which the nester then ranks before the leftover.",
       "auto": true
     },
     {
