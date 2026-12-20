@@ -1218,13 +1218,34 @@ for (const el of Object.values(settingControls)) {
   el.addEventListener('input', saveSettings)
 }
 
-// "Advanced settings": a drawer over the right side of the window.
-function setMoreSettingsOpen(open: boolean): void {
+// "Advanced settings": a drawer over the right side of the window. Opening it
+// adds a history entry (#advanced-settings), so that the browser's or the
+// phone's Back button closes the drawer instead of leaving the page; closing
+// it any other way takes that entry off again.
+const DRAWER_HASH = '#advanced-settings'
+function showDrawer(open: boolean): void {
   els.moreSettings.hidden = !open
   els.moreBtn.setAttribute('aria-expanded', String(open))
   if (open) els.moreClose.focus()
   else els.moreBtn.focus()
 }
+function setMoreSettingsOpen(open: boolean): void {
+  if (open === !els.moreSettings.hidden) return
+  if (open) {
+    history.pushState({ drawer: true }, '', DRAWER_HASH)
+    showDrawer(true)
+  } else if (history.state?.drawer) {
+    history.back() // closes it, in the popstate handler below
+  } else {
+    showDrawer(false)
+  }
+}
+window.addEventListener('popstate', () => {
+  const open = history.state?.drawer === true
+  if (open !== !els.moreSettings.hidden) showDrawer(open)
+})
+// A reload or a shared link with the drawer's hash opens on the plain page.
+if (location.hash === DRAWER_HASH) history.replaceState(null, '', location.pathname + location.search)
 els.moreBtn.addEventListener('click', () => setMoreSettingsOpen(els.moreSettings.hidden))
 els.moreClose.addEventListener('click', () => setMoreSettingsOpen(false))
 document.addEventListener('keydown', (e) => {
