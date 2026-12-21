@@ -451,17 +451,17 @@
     "placed": 6,
     "pieces": 6,
     "sheets": 1,
-    "consumed": 0.30078125,
-    "ideal": 0.1430421778219203,
-    "seconds": 0.11533833900000003
+    "consumed": 0.301971435546875,
+    "ideal": 0.143032488579835,
+    "seconds": 0.12951290299999993
   },
   "alex-chair-gap0": {
     "placed": 6,
     "pieces": 6,
     "sheets": 1,
     "consumed": 0.286895751953125,
-    "ideal": 0.1430421778219203,
-    "seconds": 0.15425656700000007
+    "ideal": 0.143032488579835,
+    "seconds": 0.1358881620000001
   },
   "case": {
     "placed": 8,
@@ -828,16 +828,16 @@
     "pieces": 6,
     "sheets": 1,
     "consumed": 39.976378,
-    "ideal": 13.732049070904353,
-    "seconds": 0.172936839
+    "ideal": 13.731118903664163,
+    "seconds": 0.20515691499999997
   },
   "alex-chair-strip-gap0": {
     "placed": 6,
     "pieces": 6,
     "sheets": 1,
     "consumed": 39.976378,
-    "ideal": 13.732049070904353,
-    "seconds": 0.144414082
+    "ideal": 13.731118903664163,
+    "seconds": 0.14375815700000005
   },
   "case-x3-strip": {
     "placed": 24,
@@ -1124,16 +1124,16 @@
     "pieces": 6,
     "sheets": 1,
     "consumed": 1566.077720575126,
-    "ideal": 659.1383554034088,
-    "seconds": 0.238089629
+    "ideal": 659.0937073758797,
+    "seconds": 0.31753347099999996
   },
   "alex-chair-auto-gap0": {
     "placed": 6,
     "pieces": 6,
     "sheets": 1,
-    "consumed": 1481.2201754651164,
-    "ideal": 659.1383554034088,
-    "seconds": 0.319979777
+    "consumed": 1481.2343640979295,
+    "ideal": 659.0937073758797,
+    "seconds": 0.26696817000000006
   },
   "case-x3-auto": {
     "placed": 24,

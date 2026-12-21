@@ -9,12 +9,14 @@
     "build:wasm": "cargo build --release --target wasm32-unknown-unknown --manifest-path nest-core/Cargo.toml && wasm-bindgen --target web --out-dir nest-core/pkg --out-name nest_core nest-core/target/wasm32-unknown-unknown/release/nest_core.wasm",
     "preview": "vite preview",
     "test": "vitest run",
+    "e2e": "playwright test",
     "bench:fetch": "node bench/fetch.mjs",
     "bench:show": "vite-node bench/show.ts -- --tighten --pages",
     "bench": "vite-node bench/run.ts --",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "@types/node": "^26.1.1",
     "typescript": "^5.5.4",
     "vite": "^5.4.8",

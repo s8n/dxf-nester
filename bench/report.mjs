@@ -239,7 +239,7 @@ ${(() => {
   const carried = chosen.filter((report) => report.carried)
   if (!carried.length) return ''
   const runs = [...new Set(carried.map((report) => `${day(report.ranAt)} (${report.version})`))]
-  return `<p>Only some jobs were nested in this run. ${carried.length} of ${chosen.length} are taken from ${runs.length === 1 ? `the run of ${esc(runs[0])}` : `earlier runs (${esc(runs.join(', '))})`}: nothing they depend on has changed since, so they would come out the same. Each is marked <span class="carried">earlier run</span>.</p>`
+  return `<p>Only some jobs were nested in this run. ${carried.length} of ${chosen.length} are taken from ${runs.length === 1 ? `the run of ${esc(runs[0])}` : `earlier runs (${esc(runs.join(', '))})`}. Their drawings and settings have not changed since; whether a change to the nester would affect them was judged by whoever chose the jobs to run again. Each is marked <span class="carried">earlier run</span>.</p>`
 })()}
 ${isPublic ? '<p>Every drawing belongs to the project named under it and is shown under that project’s license.</p>' : withheld > 0 ? `<p>This page includes ${withheld} jobs whose projects state no license; the page meant for sharing leaves them out.</p>` : ''}
 </header>

@@ -36,6 +36,9 @@ export interface BuildOptions {
   mode: GroupingMode
   joinTol: number
   curveTol: number
+  /** Called with the number of lines and outlines left out because a layer
+   * has them twice (not in 'entity' mode, which keeps everything). */
+  onRepeats?: (count: number) => void
 }
 
 interface Loop {
@@ -65,6 +68,7 @@ export function buildParts(source: string, entities: Entity[], opts: BuildOption
   }
 
   const loops = buildLoops(entities, opts)
+  if (loops.repeats > 0) opts.onRepeats?.(loops.repeats)
   if (opts.mode === 'loop') {
     for (const loop of loops.closed) drafts.push({ rings: [loop], opens: [] })
     for (const loop of loops.open) drafts.push({ rings: [], opens: [loop] })
@@ -185,9 +189,77 @@ function evenOddArea(rings: Pt[][], opens: Pt[][], box: BBox): number {
 interface LoopSets {
   closed: Loop[]
   open: Loop[]
+  /** Entities and outlines left out as repeats of another. */
+  repeats: number
 }
 
-/** Sample all entities and chain open ones whose endpoints coincide into loops. */
+/** Whether two runs of points are the same path, in either direction, within `tol`. */
+function samePath(a: Pt[], b: Pt[], tol: number): boolean {
+  if (a.length !== b.length) return false
+  const near = (p: Pt, q: Pt): boolean => Math.hypot(p.x - q.x, p.y - q.y) <= tol
+  const last = b.length - 1
+  return a.every((p, i) => near(p, b[i])) || a.every((p, i) => near(p, b[last - i]))
+}
+
+/** Whether every point of `pts` lies within `tol` of the closed outline `ring`. */
+function alongRing(pts: Pt[], ring: Pt[], tol: number): boolean {
+  return pts.every((p) =>
+    ring.some((b, i) => {
+      const a = ring[(i + ring.length - 1) % ring.length]
+      const dx = b.x - a.x
+      const dy = b.y - a.y
+      const lengthSq = dx * dx + dy * dy
+      const along = lengthSq > 0 ? Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSq)) : 0
+      return Math.hypot(p.x - a.x - along * dx, p.y - a.y - along * dy) <= tol
+    })
+  )
+}
+
+/**
+ * Closed outlines without those that trace an earlier one again, however each
+ * is drawn (a circle over a circle, or over two arcs). A second copy of an
+ * outline would be a part of its own, and a second copy of a hole would, by
+ * the even-odd rule, fill the hole in. Only outlines on the same layer count:
+ * a drawing may hold two sheets of parts one over the other, a layer each.
+ */
+function withoutRepeats(loops: Loop[], opts: BuildOptions): Loop[] {
+  const kept: { loop: Loop; box: BBox }[] = []
+  // By the box's lower-left corner, on a grid coarser than any tolerance used.
+  const cells = new Map<string, number[]>()
+  const cell = Math.max(opts.joinTol + opts.curveTol, 1e-9)
+  for (const loop of loops) {
+    const box = bboxOf(loop.pts)
+    // A small outline allows less, so that two small ones side by side stay two.
+    const tol = Math.max(Math.min(cell, 0.01 * Math.max(box.maxX - box.minX, box.maxY - box.minY)), 1e-9)
+    const near = (p: number, q: number): boolean => Math.abs(p - q) <= tol
+    const cellX = Math.floor(box.minX / cell)
+    const cellY = Math.floor(box.minY / cell)
+    let repeat = false
+    for (let dx = -1; dx <= 1 && !repeat; dx++) {
+      for (let dy = -1; dy <= 1 && !repeat; dy++) {
+        repeat = (cells.get(`${cellX + dx},${cellY + dy}`) ?? []).some((index) => {
+          const other = kept[index]
+          if (other.loop.entities[0]?.layer !== loop.entities[0]?.layer) return false
+          if (!near(other.box.minX, box.minX) || !near(other.box.minY, box.minY) || !near(other.box.maxX, box.maxX) || !near(other.box.maxY, box.maxY)) return false
+          return alongRing(loop.pts, other.loop.pts, tol) && alongRing(other.loop.pts, loop.pts, tol)
+        })
+      }
+    }
+    if (repeat) continue
+    const key = `${cellX},${cellY}`
+    const list = cells.get(key)
+    if (list) list.push(kept.length)
+    else cells.set(key, [kept.length])
+    kept.push({ loop, box })
+  }
+  return kept.map((k) => k.loop)
+}
+
+/**
+ * Sample all entities and chain open ones whose endpoints coincide into loops.
+ * What a layer has twice is taken once: a line drawn over another would
+ * make a junction at both its ends, where chaining stops.
+ */
 export function buildLoops(entities: Entity[], opts: BuildOptions): LoopSets {
   const closed: Loop[] = []
   interface Edge {
@@ -230,6 +302,9 @@ export function buildLoops(entities: Entity[], opts: BuildOptions): LoopSets {
     return nodes.length - 1
   }
 
+  const byLayer = opts.mode === 'layer'
+  const between = new Map<string, Edge[]>()
+  let repeats = 0
   for (const entity of entities) {
     const { pts, closed: isClosed } = sampleEntityPoints(entity, opts.curveTol)
     if (pts.length < 2) continue
@@ -239,7 +314,16 @@ export function buildLoops(entities: Entity[], opts: BuildOptions): LoopSets {
     }
     const n0 = nodeOf(pts[0])
     const n1 = nodeOf(pts[pts.length - 1])
-    edges.push({ pts, entity, n0, n1, used: false })
+    const key = n0 < n1 ? `${n0},${n1}` : `${n1},${n0}`
+    const sameEnds = between.get(key)
+    if (sameEnds?.some((edge) => edge.entity.layer === entity.layer && samePath(edge.pts, pts, tol))) {
+      repeats++
+      continue
+    }
+    const edge: Edge = { pts, entity, n0, n1, used: false }
+    if (sameEnds) sameEnds.push(edge)
+    else between.set(key, [edge])
+    edges.push(edge)
   }
 
   // Node -> incident edges.
@@ -253,12 +337,15 @@ export function buildLoops(entities: Entity[], opts: BuildOptions): LoopSets {
   }
 
   const open: Loop[] = []
-  const takeNext = (node: number): Edge | null => {
+  const takeNext = (node: number, layer: string): Edge | null => {
     const list = incident.get(node)
     if (!list) return null
     const candidates = list.filter((edge) => !edge.used)
-    // Only continue through unambiguous (degree-2) junctions.
-    return candidates.length === 1 ? candidates[0] : null
+    // Only continue through unambiguous (degree-2) junctions; where layers are
+    // parts of their own, what other layers have there does not count.
+    if (candidates.length === 1) return candidates[0]
+    const own = byLayer ? candidates.filter((edge) => edge.entity.layer === layer) : []
+    return own.length === 1 ? own[0] : null
   }
 
   for (const seed of edges) {
@@ -272,7 +359,7 @@ export function buildLoops(entities: Entity[], opts: BuildOptions): LoopSets {
     // Extend forward.
     for (;;) {
       if (endNode === startNode) break
-      const next = takeNext(endNode)
+      const next = takeNext(endNode, seed.entity.layer)
       if (!next) break
       next.used = true
       const forward = next.n0 === endNode
@@ -284,7 +371,7 @@ export function buildLoops(entities: Entity[], opts: BuildOptions): LoopSets {
     // Extend backward.
     for (;;) {
       if (endNode === startNode) break
-      const previous = takeNext(startNode)
+      const previous = takeNext(startNode, seed.entity.layer)
       if (!previous) break
       previous.used = true
       const forward = previous.n1 === startNode
@@ -301,5 +388,6 @@ export function buildLoops(entities: Entity[], opts: BuildOptions): LoopSets {
     }
   }
 
-  return { closed, open }
+  const distinct = withoutRepeats(closed, opts)
+  return { closed: distinct, open, repeats: repeats + closed.length - distinct.length }
 }

@@ -14,11 +14,13 @@ npm install
 npm run dev       # start dev server
 npm run build     # typecheck + production build into dist/
 npm test          # run the unit tests
+npm run e2e       # test the built app in a browser (build first; needs `npx playwright install chromium` once)
 ```
 
 Open the app, drop one or more `.dxf` files (or click *load demo parts*), tweak the
 settings, hit **Nest parts**, and download the nested DXF. All distances are in the
-drawing units of your DXF.
+drawing units of your DXF. Nothing is converted: files that name different units get a
+warning, and many name none or the wrong one, so check the sizes in the parts list.
 
 The window has the settings you change between nests in a bar along the top, the parts
 and their quantities on the left, the preview in the middle and the result with the
@@ -96,13 +98,18 @@ top with the parts, settings and result as three tabs below it.
 `LINE`, `ARC`, `CIRCLE`, `LWPOLYLINE` (incl. bulges), `POLYLINE`/`VERTEX`, `ELLIPSE`,
 `SPLINE` (NURBS, sampled), and `INSERT` (blocks, incl. rotation, non-uniform scale and
 grid inserts). Entities with a flipped extrusion direction (OCS `210 = 0,0,-1`) are
-handled. Text, dimensions and hatches are ignored with a warning.
+handled. Text, dimensions and hatches are ignored with a warning, and so are hidden
+entities and the print layout (paper space), unless a drawing has nothing else. A line
+or outline drawn twice on one layer is used once; the same outline on two layers stays
+two, since a drawing may hold two sheets of parts one over the other. In a drawing less
+than 2 units across, which is one made in metres, the tolerances are scaled down to fit.
 
 The export is written as R12-style DXF (`LINE`, `ARC`, `CIRCLE`, `POLYLINE` with
 bulges) for maximum compatibility; ellipses and splines are exported as fine polylines.
 Layers are remade on export: every detected part gets its own layer, named after the
 part, so importers like LightBurn can select and configure each part directly. With
-*By layer* grouping the original layers are kept instead. All layers are declared in
+*By layer* grouping the original layers are kept instead. Where the files agree on a
+unit, a comment at the top of the export names it (R12 has no setting for it). All layers are declared in
 a layer table with distinct colors.
 
 When a nest needs more than one sheet, the download button opens a choice: all

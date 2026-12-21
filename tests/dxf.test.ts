@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseDxf } from '../src/dxf/parse'
+import { sampleEntityPoints } from '../src/dxf/transform'
 import { writeDxf } from '../src/dxf/write'
 import type { Entity } from '../src/dxf/types'
 
@@ -370,5 +371,56 @@ describe('dxf parser', () => {
     expect(linesIn('first')).toBe(4)
     expect(linesIn('second')).toBe(3)
     expect(parseDxf(text).entities).toHaveLength(7)
+  })
+
+  const lineAt = (x: number, extra: string[] = []) => ['0', 'LINE', '8', '0', ...extra, '10', String(x), '20', '0', '11', String(x + 1), '21', '0']
+
+  it('leaves out hidden entities and the paper-space layout, and says so', () => {
+    const { entities, warnings } = parseDxf(dxfOf([...lineAt(0), ...lineAt(10, ['60', '1']), ...lineAt(20, ['67', '1']), ...lineAt(30, ['67', '0', '60', '0'])]))
+    expect(entities.map((e) => (e.type === 'LINE' ? e.a.x : NaN))).toEqual([0, 30])
+    expect(warnings.join(' ')).toMatch(/1 hidden entity.*1 paper-space entity/)
+  })
+
+  it('reads a drawing made in paper space alone', () => {
+    const { entities, warnings } = parseDxf(dxfOf(lineAt(20, ['67', '1'])))
+    expect(entities).toHaveLength(1)
+    expect(warnings).toEqual([])
+  })
+
+  it('reports the unit a file declares, 0 for none', () => {
+    const header = ['0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1015', '9', '$INSUNITS', '70', '1', '0', 'ENDSEC'].join('\n')
+    expect(parseDxf(header + '\n' + dxfOf(lineAt(0))).units).toBe(1)
+    expect(parseDxf(header + '\n' + dxfOf(lineAt(0))).entities).toHaveLength(1)
+    expect(parseDxf(dxfOf(lineAt(0))).units).toBe(0)
+  })
+
+  it('names the unit in a comment that reads back cleanly', () => {
+    const { entities } = parseDxf(dxfOf(lineAt(0)))
+    const text = writeDxf([{ entities, origin: { x: 0, y: 0 }, theta: 0, mirror: false, t: { x: 0, y: 0 } }], { mergeLines: false, mergeTol: 0.05, curveTol: 0.05, units: 'millimetres' })
+    expect(text.startsWith('999\nDrawing unit: millimetres\n0\nSECTION\n')).toBe(true)
+    expect(parseDxf(text).entities).toEqual(entities)
+  })
+
+  it('samples a spline to the curve tolerance, however few control points it has', () => {
+    const arch: Entity = { type: 'SPLINE', layer: '0', degree: 3, closed: false, ctrl: [{ x: 0, y: 0 }, { x: 0, y: 1300 }, { x: 1200, y: 1300 }, { x: 1200, y: 0 }], knots: [0, 0, 0, 0, 1, 1, 1, 1] }
+    // The curve itself, a cubic Bezier.
+    const at = (t: number) => ({ x: 1200 * (3 * t * t * (1 - t) + t ** 3), y: 1300 * 3 * t * (1 - t) })
+    for (const tol of [0.5, 0.05]) {
+      const { pts } = sampleEntityPoints(arch, tol)
+      let worst = 0
+      for (let i = 0; i <= 5000; i++) {
+        const p = at(i / 5000)
+        let nearest = Infinity
+        for (let j = 1; j < pts.length; j++) {
+          const a = pts[j - 1]
+          const dx = pts[j].x - a.x
+          const dy = pts[j].y - a.y
+          const along = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)))
+          nearest = Math.min(nearest, Math.hypot(p.x - a.x - along * dx, p.y - a.y - along * dy))
+        }
+        worst = Math.max(worst, nearest)
+      }
+      expect(worst, `tolerance ${tol}`).toBeLessThan(tol * 1.05)
+    }
   })
 })

@@ -24,12 +24,17 @@ import type { NestContext, NestOptions, NestPart, NestResult, PassResult, PassSp
 import wasmUrl from '../nest-core/pkg/nest_core_bg.wasm?url'
 import { CanvasView, drawPartShape, layoutSheets, partColor } from './render'
 import { demoEntities } from './demo'
+import { commonUnit, drawingSize, fitTolerances, TINY_DRAWING, unitConflict } from './units'
 import NestWorker from './nest/worker?worker'
 import type { WorkerRequest, WorkerResponse } from './nest/worker'
 
 interface LoadedFile {
   name: string
   entities: Entity[]
+  /** $INSUNITS, 0 if the file names no unit. */
+  units: number
+  /** The larger side of the drawing. */
+  size: number
 }
 
 const state = {
@@ -209,6 +214,7 @@ function clearMessages(): void {
 }
 
 function message(text: string, kind: 'info' | 'warn' | 'error' = 'info'): void {
+  if ([...els.messages.children].some((shown) => shown.textContent === text)) return
   const div = document.createElement('div')
   div.className = `msg ${kind === 'info' ? '' : kind}`.trim()
   div.textContent = text
@@ -220,20 +226,30 @@ function message(text: string, kind: 'info' | 'warn' | 'error' = 'info'): void {
 
 async function addFiles(files: FileList | File[]): Promise<void> {
   clearMessages()
+  let added = 0
   for (const file of files) {
     try {
       const text = await file.text()
-      const { entities, warnings } = parseDxf(text)
+      const { entities, warnings, units } = parseDxf(text)
       for (const warning of warnings.slice(0, 3)) message(`${file.name}: ${warning}`, 'warn')
       if (entities.length === 0) {
         message(`${file.name}: no supported entities found`, 'error')
         continue
       }
-      state.files.push({ name: uniqueFileName(file.name.replace(/\.dxf$/i, '')), entities })
+      const size = drawingSize(entities)
+      state.files.push({ name: uniqueFileName(file.name.replace(/\.dxf$/i, '')), entities, units, size })
+      added++
+      if (size > 0 && size < TINY_DRAWING) {
+        message(`${file.name}: the whole drawing is only ${size.toPrecision(2)} u across, so it may be in metres. Spacing and sheet sizes are in the same units.`, 'warn')
+      }
     } catch (err) {
       message(`${file.name}: ${err instanceof Error ? err.message : String(err)}`, 'error')
     }
   }
+  // A file that could not be read changes nothing: keep the nest on screen.
+  if (added === 0) return
+  const conflict = unitConflict(state.files)
+  if (conflict) message(conflict, 'warn')
   rebuildParts()
 }
 
@@ -262,18 +278,22 @@ function partKey(part: Part): string {
 function loadDemo(): void {
   clearMessages()
   state.files = state.files.filter((f) => f.name !== 'demo')
-  state.files.push({ name: 'demo', entities: demoEntities() })
+  const entities = demoEntities()
+  state.files.push({ name: 'demo', entities, units: 0, size: drawingSize(entities) })
   rebuildParts()
 }
 
 function rebuildParts(): void {
+  abandonNest()
   // Keep the quantity of every part that survives the rebuild unchanged (same
   // entities, e.g. after a tolerance tweak or adding another file). Parts that
   // a new grouping splits or merges differently start again at 1.
   const oldCounts = new Map(state.parts.map((p) => [partKey(p), p.count]))
   resetPartIds()
   const opts = buildOpts()
-  state.parts = state.files.flatMap((file) => buildParts(file.name, file.entities, opts))
+  let repeats = 0
+  state.parts = state.files.flatMap((file) => buildParts(file.name, file.entities, { ...opts, ...fitTolerances(file.size, opts), onRepeats: (count) => (repeats += count) }))
+  if (repeats > 0) message(`${repeats} line${repeats === 1 ? ' or outline was' : 's or outlines were'} drawn twice, one over the other; each is used once.`)
   for (const p of state.parts) p.count = oldCounts.get(partKey(p)) ?? p.count
   state.result = null
   setTab('parts')
@@ -435,6 +455,17 @@ function setTab(tab: 'parts' | 'nested'): void {
 }
 
 // ---------- nesting ----------
+
+/**
+ * The parts are about to change: stop the nest in progress, if any. It is of
+ * parts that no longer exist, whose ids the new ones take over.
+ */
+function abandonNest(): void {
+  if (!state.pool) return
+  state.stopImproving?.()
+  stopPool(false)
+  message('The parts changed, so the nest in progress was stopped.', 'warn')
+}
 
 function nestOptions(): NestOptions {
   const mode = els.sheetMode.value
@@ -706,6 +737,10 @@ async function keepImproving(
       const latest = waiting
       waiting = null
       if (latest) display(latest)
+    }).catch((err) => {
+      displaying = null
+      waiting = null
+      if (state.pool === pool) message(`An improved nest could not be shown: ${err instanceof Error ? err.message : String(err)}`, 'warn')
     })
   }
   try {
@@ -901,9 +936,15 @@ function runPhaseOnWorker(worker: Worker, work: number): Promise<Extract<WorkerR
 }
 
 function finalizeOnWorker(worker: Worker, ctx: NestContext, best: PassResult): Promise<NestResult> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     // Any trouble in the worker: fall back to doing it here.
-    const local = (): void => resolve(finalizeNest(ctx, best))
+    const local = (): void => {
+      try {
+        resolve(finalizeNest(ctx, best))
+      } catch (err) {
+        reject(err)
+      }
+    }
     worker.onmessage = (ev: MessageEvent<WorkerResponse>) => {
       if (ev.data.type === 'final') resolve(ev.data.result)
       else if (ev.data.type === 'error') local()
@@ -966,6 +1007,8 @@ function stopPool(keepWorkers: boolean): void {
     }
   }
   state.pool = null
+  // A phase cut off with its workers cannot clear this itself.
+  state.stopImproving = null
   // The spare worker is idle by now unless the nest was cancelled mid-redraw.
   if (state.spare) {
     if (keepWorkers && idleWorkers.length < maxWorkers()) {
@@ -1008,9 +1051,11 @@ function showResult(result: NestResult, elapsedMs: number, fit: boolean, first =
   const severalSheets = result.sheets.length > 1
   els.downloadBtn.textContent = severalSheets ? 'Download nested DXF ▾' : 'Download nested DXF'
   els.downloadBtn.setAttribute('aria-haspopup', severalSheets ? 'menu' : 'false')
-  closeDownloadMenu()
+  if (first || !severalSheets) closeDownloadMenu()
   showStats(result, elapsedMs)
-  setTab('nested')
+  // An improvement of the nest showing leaves someone looking at the parts there.
+  if (first) setTab('nested')
+  if (state.tab !== 'nested') return
   if (fit) fitNestedView()
   else canvasView.request()
 }
@@ -1144,11 +1189,15 @@ function download(perSheet: boolean): void {
       blockName: layerName(part.name, usedBlockNames),
     })
   }
+  // As fine as the finest drawing was read (see fitTolerances).
+  const read = buildOpts()
+  const exportCurveTol = state.files.reduce((finest, file) => Math.min(finest, fitTolerances(file.size, read).curveTol), read.curveTol)
   files.forEach((groups, fileIndex) => {
     const dxf = writeDxf(groups, {
       mergeLines: els.merge.checked,
       mergeTol: Math.max(num(els.mergeTol, 0.05), 1e-6),
-      curveTol: Math.max(num(els.curveTol, 0.05), 1e-4),
+      curveTol: exportCurveTol,
+      units: commonUnit(state.files.map((file) => file.units)) ?? undefined,
       blocks: els.blocks.checked,
     })
     const name = perSheet ? `nested-sheet-${fileIndex + 1}.dxf` : 'nested.dxf'
@@ -1170,12 +1219,24 @@ function saveFile(name: string, text: string): void {
 els.drop.addEventListener('click', (e) => {
   if ((e.target as HTMLElement).id !== 'demo-link') els.fileInput.click()
 })
-els.drop.addEventListener('dragover', (e) => {
+els.drop.addEventListener('keydown', (e) => {
+  if (e.target !== els.drop || (e.key !== 'Enter' && e.key !== ' ')) return
+  e.preventDefault() // Space would scroll
+  els.fileInput.click()
+})
+// Files can be dropped anywhere on the page: left to itself, the browser would
+// open a file that missed the zone in place of the app.
+const carriesFiles = (e: DragEvent): boolean => e.dataTransfer?.types.includes('Files') ?? false
+window.addEventListener('dragover', (e) => {
+  if (!carriesFiles(e)) return
   e.preventDefault()
   els.drop.classList.add('dragover')
 })
-els.drop.addEventListener('dragleave', () => els.drop.classList.remove('dragover'))
-els.drop.addEventListener('drop', (e) => {
+window.addEventListener('dragleave', (e) => {
+  if (!e.relatedTarget) els.drop.classList.remove('dragover') // left the window
+})
+window.addEventListener('drop', (e) => {
+  if (!carriesFiles(e)) return
   e.preventDefault()
   els.drop.classList.remove('dragover')
   if (e.dataTransfer?.files.length) void addFiles(e.dataTransfer.files)
@@ -1189,10 +1250,11 @@ els.demoLink.addEventListener('click', (e) => {
   loadDemo()
 })
 els.clearParts.addEventListener('click', () => {
+  clearMessages()
+  abandonNest()
   state.files = []
   state.parts = []
   state.result = null
-  clearMessages()
   setTab('parts')
   syncUi()
   canvasView.request()

@@ -141,6 +141,21 @@ function draw(loaded: LoadedJob, result: NestResult): string {
   return `<svg viewBox="0 0 ${num(totalW)} ${num(totalH)}" preserveAspectRatio="xMidYMid meet">${out.join('')}</svg>`
 }
 
+// The code the nests came from, as the app's footer names it (vite.config.ts):
+// v<commit date, UTC>-<short hash>, "+" with uncommitted changes. Read before
+// any nesting: a commit made while the jobs run is not what they ran on.
+function codeVersion(): string {
+  const git = (args: string): string => execSync(`git ${args}`, { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } }).trim()
+  try {
+    const stamp = git('log -1 --date=format-local:%Y%m%d%H%M --format=%cd')
+    const hash = git('rev-parse --short=7 HEAD')
+    const dirty = git('status --porcelain --untracked-files=no') !== ''
+    return `v${stamp}-${hash}${dirty ? '+' : ''}`
+  } catch {
+    return 'dev'
+  }
+}
+const version = codeVersion()
 const manifest = readManifest()
 const args = process.argv.slice(2)
 // --improve N: extra "keep improving" layouts per job (default: the app's 200; 0 = first nest only).
@@ -300,20 +315,6 @@ const worker = async (): Promise<void> => {
 await Promise.all(Array.from({ length: parallel }, worker))
 const outDir = join(BENCH_DIR, 'out')
 mkdirSync(outDir, { recursive: true })
-// The code the nests came from, as the app's footer names it (vite.config.ts):
-// v<commit date, UTC>-<short hash>, "+" with uncommitted changes.
-function codeVersion(): string {
-  const git = (args: string): string => execSync(`git ${args}`, { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } }).trim()
-  try {
-    const stamp = git('log -1 --date=format-local:%Y%m%d%H%M --format=%cd')
-    const hash = git('rev-parse --short=7 HEAD')
-    const dirty = git('status --porcelain --untracked-files=no') !== ''
-    return `v${stamp}-${hash}${dirty ? '+' : ''}`
-  } catch {
-    return 'dev'
-  }
-}
-const version = codeVersion()
 const ranAt = new Date().toISOString()
 const note = flagValue('--machine-note')
 const machine: Machine = {

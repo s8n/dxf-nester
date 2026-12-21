@@ -31,6 +31,9 @@ interface Block {
 export interface ParseResult {
   entities: Entity[]
   warnings: string[]
+  /** $INSUNITS, the drawing unit the file declares (4 = millimetres, see
+   * units.ts); 0 if it declares none. Coordinates are never converted. */
+  units: number
 }
 
 const CURVE_TOL = 0.01 // only used for degenerate transform fallbacks during parsing
@@ -39,8 +42,10 @@ export function parseDxf(text: string): ParseResult {
   const pairs = tokenize(text)
   const warnings: string[] = []
   const blocks = new Map<string, Block>()
-  const top: ParsedEntity[] = []
-  const skipped: Skipped = { unsupported: new Map(), unreadable: new Map(), invalid: new Map() }
+  const model: ParsedEntity[] = []
+  const paper: ParsedEntity[] = []
+  let units = 0
+  const skipped: Skipped = { unsupported: new Map(), unreadable: new Map(), invalid: new Map(), hidden: 0 }
 
   let i = 0
   const n = pairs.length
@@ -50,7 +55,11 @@ export function parseDxf(text: string): ParseResult {
       const name = i + 1 < n && pairs[i + 1].code === 2 ? pairs[i + 1].value : ''
       i += 2
       if (name === 'ENTITIES') {
-        i = parseEntityList(pairs, i, 'ENDSEC', top, skipped)
+        i = parseEntityList(pairs, i, 'ENDSEC', model, skipped, paper)
+      } else if (name === 'HEADER') {
+        for (; i < n && !(pairs[i].code === 0 && pairs[i].value === 'ENDSEC'); i++) {
+          if (pairs[i].code === 9 && pairs[i].value === '$INSUNITS' && pairs[i + 1]?.code === 70) units = parseInt(pairs[i + 1].value, 10) || 0
+        }
       } else if (name === 'BLOCKS') {
         i = parseBlocks(pairs, i, blocks, skipped)
       } else {
@@ -65,11 +74,16 @@ export function parseDxf(text: string): ParseResult {
     warnings.push(`Skipped ${count}× ${type} without usable 2D geometry (missing data, 3D, mesh or fit-point-only)`)
   }
   for (const [type, count] of skipped.invalid) warnings.push(`Skipped ${count}× ${type} with invalid numbers`)
+  if (skipped.hidden > 0) warnings.push(`Left out ${skipped.hidden} hidden entit${skipped.hidden === 1 ? 'y' : 'ies'}`)
+  // Paper space holds the print layout (title block, sheet frame), not parts;
+  // but a drawing with nothing else was made there.
+  const top = model.length > 0 ? model : paper
+  if (model.length > 0 && paper.length > 0) warnings.push(`Left out the print layout (${paper.length} paper-space entit${paper.length === 1 ? 'y' : 'ies'})`)
 
   const out: Entity[] = []
   expandInto(out, top, blocks, 0, warnings)
   if (out.length === 0) warnings.push('No usable entities found (supported: LINE, ARC, CIRCLE, LWPOLYLINE, POLYLINE, ELLIPSE, SPLINE, INSERT)')
-  return { entities: out, warnings }
+  return { entities: out, warnings, units }
 }
 
 /** Entities left out of the result, counted per type for the warnings. */
@@ -80,6 +94,8 @@ interface Skipped {
   unreadable: Map<string, number>
   /** Entities with a coordinate, radius, angle or scale that is not a finite number. */
   invalid: Map<string, number>
+  /** Entities marked invisible. */
+  hidden: number
 }
 
 const bump = (counts: Map<string, number>, type: string): void => void counts.set(type, (counts.get(type) ?? 0) + 1)
@@ -126,8 +142,17 @@ function parseBlocks(pairs: Pair[], i: number, blocks: Map<string, Block>, skipp
   return i
 }
 
-/** Parses entities until pairs[i] is (0, terminator). Returns index of the terminator. */
-function parseEntityList(pairs: Pair[], i: number, terminator: string, out: ParsedEntity[], skipped: Skipped): number {
+/** The entity's first integer under `code`, or 0. */
+function flagOf(pairs: Pair[], start: number, end: number, code: number): number {
+  for (let i = start; i < end; i++) if (pairs[i].code === code) return parseInt(pairs[i].value, 10) || 0
+  return 0
+}
+
+/**
+ * Parses entities until pairs[i] is (0, terminator). Returns index of the
+ * terminator. With `paper`, paper-space entities go there instead of `out`.
+ */
+function parseEntityList(pairs: Pair[], i: number, terminator: string, out: ParsedEntity[], skipped: Skipped, paper?: ParsedEntity[]): number {
   const n = pairs.length
   while (i < n) {
     const pair = pairs[i]
@@ -184,8 +209,11 @@ function parseEntityList(pairs: Pair[], i: number, terminator: string, out: Pars
     if (entity && !allFinite(entity)) {
       // A NaN coordinate would poison bounding boxes and rasterization downstream.
       bump(skipped.invalid, type)
+    } else if (entity && flagOf(pairs, start, end, 60) === 1) {
+      skipped.hidden++
     } else if (entity) {
-      out.push(applyOcs(entity, pairs, start, end))
+      const list = paper && flagOf(pairs, start, end, 67) === 1 ? paper : out
+      list.push(applyOcs(entity, pairs, start, end))
     } else if (supported) {
       bump(skipped.unreadable, type)
     }

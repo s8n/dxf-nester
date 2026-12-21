@@ -142,8 +142,7 @@ export function sampleEntityPoints(entity: Entity, tol: number): { pts: Pt[]; cl
       return { pts: closed ? dedupeClosed(pts) : pts, closed }
     }
     case 'SPLINE': {
-      const n = Math.max(24, entity.ctrl.length * 8)
-      let pts = sampleSpline(entity.ctrl, entity.degree, entity.knots, entity.weights, n)
+      let pts = sampleSplineWithin(entity, tol)
       let closed = entity.closed
       if (!closed && pts.length > 2) {
         const a = pts[0]
@@ -154,6 +153,39 @@ export function sampleEntityPoints(entity: Entity, tol: number): { pts: Pt[]; cl
       return { pts, closed }
     }
   }
+}
+
+/** Most points a spline is sampled at, whatever the tolerance. */
+const MAX_SPLINE_SAMPLES = 8192
+
+/**
+ * A spline as points whose chords stay within `tol` of the curve: eight per
+ * control point (24 at least), doubled until every point halfway between two
+ * samples lies within `tol` of their chord.
+ */
+function sampleSplineWithin(entity: Extract<Entity, { type: 'SPLINE' }>, tol: number): Pt[] {
+  const sample = (n: number): Pt[] => sampleSpline(entity.ctrl, entity.degree, entity.knots, entity.weights, n)
+  let n = Math.max(24, entity.ctrl.length * 8)
+  let pts = sample(n)
+  while (n * 2 <= MAX_SPLINE_SAMPLES) {
+    const finer = sample(n * 2)
+    // (A spline with an unusable knot vector comes back as its control points.)
+    if (finer.length !== 2 * pts.length - 1) break
+    const within = pts.every((a, i) => i + 1 === pts.length || chordDistance(finer[2 * i + 1], a, pts[i + 1]) <= tol)
+    if (within) break
+    n *= 2
+    pts = finer
+  }
+  return pts
+}
+
+/** Distance from p to the segment ab. */
+function chordDistance(p: Pt, a: Pt, b: Pt): number {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const lengthSq = dx * dx + dy * dy
+  const along = lengthSq > 0 ? Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSq)) : 0
+  return Math.hypot(p.x - a.x - along * dx, p.y - a.y - along * dy)
 }
 
 function dedupeClosed(pts: Pt[]): Pt[] {

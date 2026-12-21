@@ -33,6 +33,10 @@ export interface WriteOptions {
    * importer. Default false.
    */
   blocks?: boolean
+  /** Name of the drawing unit, written as a comment. (R12 has no variable for
+   * it: $INSUNITS came later, and a strict reader may refuse a file whose
+   * header holds a variable its version does not know.) */
+  units?: string
 }
 
 /** Which group an entity came from, kept through exploding and trimming, for
@@ -63,6 +67,7 @@ export function writeDxf(groups: PlacedGroup[], opts: WriteOptions): string {
   const push = (code: number, value: string | number) => {
     out.push(String(code), typeof value === 'number' ? fmt(value) : value)
   }
+  if (opts.units) push(999, `Drawing unit: ${opts.units}`)
   push(0, 'SECTION')
   push(2, 'HEADER')
   push(9, '$ACADVER')
