@@ -25,5 +25,6 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(appVersion()) },
   // Vitest (not typed here, to keep vite's own config type).
   // Worktrees under .claude/ hold whole copies of the repository, tests included.
-  ...{ test: { setupFiles: ['tests/setup.ts'], exclude: ['**/node_modules/**', '**/dist/**', '**/.claude/**'] } },
+  // Many tests nest for real, some for ten seconds: well past the default limit of five.
+  ...{ test: { testTimeout: 60_000, setupFiles: ['tests/setup.ts'], exclude: ['**/node_modules/**', '**/dist/**', '**/.claude/**'] } },
 })

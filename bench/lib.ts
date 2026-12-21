@@ -50,6 +50,9 @@ export interface Job {
   /** Only entities on these layers (DXF jobs; default all): for drawings that carry
    * engraving, notes or dimensions on layers of their own. */
   layers?: string[]
+  /** Read each of `layers` as a drawing of its own (DXF jobs): for files with
+   * several sheets of parts stacked over each other, a layer each. */
+  layersApart?: boolean
   /** Multiply every coordinate (DXF jobs; default 1): for drawings in metres or
    * other units, so that sizes, spacing and tolerances are in millimetres. */
   scale?: number
@@ -133,15 +136,18 @@ export function loadJob(job: Job): LoadedJob {
     parts = []
     for (const file of job.files) {
       const { entities: drawn, warnings: fileWarnings } = parseDxf(readFileSync(jobFile(job, file), 'utf8'))
-      const kept = job.layers ? drawn.filter((entity) => job.layers!.includes(entity.layer)) : drawn
-      const entities = job.scale ? kept.map((entity) => transformEntity(entity as Entity, { scale: job.scale }, 0.05)) : kept
+      const entities = job.scale ? drawn.map((entity) => transformEntity(entity as Entity, { scale: job.scale }, 0.05)) : drawn
       for (const text of fileWarnings) warnings.push(`${file}: ${text}`)
       const label = file.split('/').pop()!.replace(/\.dxf$/i, '')
-      const built = buildParts(label, entities as Entity[], { mode: job.grouping ?? 'auto', joinTol: 0.01, curveTol: 0.05 })
-      for (const part of built) {
-        if (job.closedOnly && part.rings.length === 0) continue
-        names.set(part.id, part.name)
-        parts.push({ id: part.id, rings: part.rings, opens: part.opens, width: part.width, height: part.height, area: part.area, count: (job.copies ?? 1) * (job.counts?.[file] ?? 1) })
+      // Each drawing in the file: a set of layers, or everything.
+      const drawings: (string[] | null)[] = job.layers && job.layersApart ? job.layers.map((layer) => [layer]) : [job.layers ?? null]
+      for (const layers of drawings) {
+        const built = buildParts(label, (layers ? entities.filter((entity) => layers.includes(entity.layer)) : entities) as Entity[], { mode: job.grouping ?? 'auto', joinTol: 0.01, curveTol: 0.05 })
+        for (const part of built) {
+          if (job.closedOnly && part.rings.length === 0) continue
+          names.set(part.id, part.name)
+          parts.push({ id: part.id, rings: part.rings, opens: part.opens, width: part.width, height: part.height, area: part.area, count: (job.copies ?? 1) * (job.counts?.[file] ?? 1) })
+        }
       }
     }
   }

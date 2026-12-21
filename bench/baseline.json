@@ -368,20 +368,20 @@
     "seconds": 0.376932718
   },
   "itopie-plates": {
-    "placed": 63,
-    "pieces": 63,
+    "placed": 16,
+    "pieces": 16,
     "sheets": 2,
-    "consumed": 1.276092529296875,
-    "ideal": 0.8317508722774914,
-    "seconds": 5.944090934
+    "consumed": 1.185150146484375,
+    "ideal": 0.718470852284548,
+    "seconds": 4.633651838
   },
   "itopie-plates-gap0": {
-    "placed": 63,
-    "pieces": 63,
+    "placed": 16,
+    "pieces": 16,
     "sheets": 2,
-    "consumed": 1.287384033203125,
-    "ideal": 0.8317508722774914,
-    "seconds": 5.713425482000001
+    "consumed": 1.1734619140625,
+    "ideal": 0.718470852284548,
+    "seconds": 4.4630752199999995
   },
   "woodenhaptics": {
     "placed": 111,
@@ -744,20 +744,20 @@
     "seconds": 0.33643728400000006
   },
   "itopie-plates-strip": {
-    "placed": 63,
-    "pieces": 63,
+    "placed": 16,
+    "pieces": 16,
     "sheets": 1,
-    "consumed": 1616,
-    "ideal": 1014.7360641785396,
-    "seconds": 5.032885733
+    "consumed": 1593.978,
+    "ideal": 876.5344397871486,
+    "seconds": 3.445585738
   },
   "itopie-plates-strip-gap0": {
-    "placed": 63,
-    "pieces": 63,
+    "placed": 16,
+    "pieces": 16,
     "sheets": 1,
-    "consumed": 1598.0003,
-    "ideal": 1014.7360641785396,
-    "seconds": 4.594343708999999
+    "consumed": 1438.5222999999999,
+    "ideal": 876.5344397871486,
+    "seconds": 2.776480865
   },
   "woodenhaptics-strip": {
     "placed": 111,
@@ -1040,20 +1040,20 @@
     "seconds": 0.564137725
   },
   "itopie-plates-auto": {
-    "placed": 63,
-    "pieces": 63,
+    "placed": 16,
+    "pieces": 16,
     "sheets": 1,
-    "consumed": 894805.5079634286,
-    "ideal": 618988.9991489091,
-    "seconds": 10.012366051
+    "consumed": 857151.0415576553,
+    "ideal": 534686.0082701606,
+    "seconds": 9.885004782
   },
   "itopie-plates-auto-gap0": {
-    "placed": 63,
-    "pieces": 63,
+    "placed": 16,
+    "pieces": 16,
     "sheets": 1,
-    "consumed": 855660.0000000001,
-    "ideal": 618988.9991489091,
-    "seconds": 9.078757823
+    "consumed": 814233.3199999926,
+    "ideal": 534686.0082701606,
+    "seconds": 8.538486878
   },
   "woodenhaptics-auto": {
     "placed": 111,

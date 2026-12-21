@@ -1249,6 +1249,11 @@
       "files": [
         "build/output/iTopie_plates-LaserCut-16mm_thickness.dxf"
       ],
+      "layers": [
+        "iTopie_plates-LaserCut-16mm_thickness_layer_1",
+        "iTopie_plates-LaserCut-16mm_thickness_layer_2"
+      ],
+      "layersApart": true,
       "sheet": {
         "width": 1220,
         "height": 610,
@@ -1266,6 +1271,11 @@
       "files": [
         "build/output/iTopie_plates-LaserCut-16mm_thickness.dxf"
       ],
+      "layers": [
+        "iTopie_plates-LaserCut-16mm_thickness_layer_1",
+        "iTopie_plates-LaserCut-16mm_thickness_layer_2"
+      ],
+      "layersApart": true,
       "sheet": {
         "width": 1220,
         "height": 610,
@@ -2418,6 +2428,11 @@
       "files": [
         "build/output/iTopie_plates-LaserCut-16mm_thickness.dxf"
       ],
+      "layers": [
+        "iTopie_plates-LaserCut-16mm_thickness_layer_1",
+        "iTopie_plates-LaserCut-16mm_thickness_layer_2"
+      ],
+      "layersApart": true,
       "sheet": {
         "width": 610,
         "margin": 5
@@ -2435,6 +2450,11 @@
       "files": [
         "build/output/iTopie_plates-LaserCut-16mm_thickness.dxf"
       ],
+      "layers": [
+        "iTopie_plates-LaserCut-16mm_thickness_layer_1",
+        "iTopie_plates-LaserCut-16mm_thickness_layer_2"
+      ],
+      "layersApart": true,
       "sheet": {
         "width": 610,
         "margin": 5
@@ -3311,6 +3331,11 @@
       "files": [
         "build/output/iTopie_plates-LaserCut-16mm_thickness.dxf"
       ],
+      "layers": [
+        "iTopie_plates-LaserCut-16mm_thickness_layer_1",
+        "iTopie_plates-LaserCut-16mm_thickness_layer_2"
+      ],
+      "layersApart": true,
       "gap": 3,
       "closedOnly": true,
       "note": "Job itopie-plates with no sheet at all, as the app's Auto mode nests it: the same drawings, spacing and rotations, judged by the area of the nest's bounding box. For judging push-apart where no sheet is given.",
@@ -3325,6 +3350,11 @@
       "files": [
         "build/output/iTopie_plates-LaserCut-16mm_thickness.dxf"
       ],
+      "layers": [
+        "iTopie_plates-LaserCut-16mm_thickness_layer_1",
+        "iTopie_plates-LaserCut-16mm_thickness_layer_2"
+      ],
+      "layersApart": true,
       "gap": 0,
       "closedOnly": true,
       "note": "Job itopie-plates-auto with no spacing between parts (it has 3 there): parts may touch and share a cut line, which the nester then ranks before the leftover.",
