@@ -4,7 +4,7 @@
 //! here is deterministic: the same parts and options give the same specs and
 //! the same results, bit for bit, on any thread and any platform.
 
-use crate::compact::{compact_placements, js_hypot, ExactLayout};
+use crate::compact::{compact_sharing, js_hypot, ExactLayout};
 use crate::grid::{snap_px, Pt as GPt};
 use crate::leftover::stock_leftover;
 use crate::nest::{add_order, lead_order, Fit, NestContext, NestOptions, NestPart, PassResult, PassSpec, Placement, Policy, SheetInfo};
@@ -289,7 +289,7 @@ pub fn run_pass<F: FnMut(usize, usize)>(ctx: &mut NestContext, spec: &PassSpec, 
     let extent = ctx.sheet_w.max(ctx.sheet_h.unwrap_or((4.0 * ctx.total_area) / ctx.inner_w_u)).max(1.0);
     let gap = ctx.opts.gap.max(0.0);
     let cell = (size / ctx.instances.len() as f64).max(ctx.inner_w_u / 256.0).max(1e-9);
-    let mut layout = ExactLayout::new(margin, gap, extent * 1e-9, cell);
+    let mut layout = ExactLayout::sharing(ctx.outlines.clone(), margin, gap, extent * 1e-9, cell);
 
     let mut placements: Vec<Placement> = Vec::new();
     let mut fits: Vec<Fit> = Vec::new();
@@ -359,7 +359,7 @@ pub fn run_pass<F: FnMut(usize, usize)>(ctx: &mut NestContext, spec: &PassSpec, 
     }
 
     if !settle && !placements.is_empty() {
-        let compact = compact_placements(&ctx.parts, &placements, margin, gap);
+        let compact = compact_sharing(ctx.outlines.clone(), &ctx.parts, &placements, margin, gap);
         for (placement, compacted) in placements.iter_mut().zip(compact.placements.iter()) {
             placement.tx = compacted.tx;
             placement.ty = compacted.ty;
@@ -818,7 +818,7 @@ pub fn tidy_small_parts(ctx: &mut NestContext, pass: &PassResult) -> Option<Pass
             }
         }
         let renumbered: Vec<Placement> = placements.iter().map(|pl| Placement { sheet: remap[&pl.sheet], ..pl.clone() }).collect();
-        let compact = compact_placements(&ctx.parts, &renumbered, margin, ctx.opts.gap.max(0.0));
+        let compact = compact_sharing(ctx.outlines.clone(), &ctx.parts, &renumbered, margin, ctx.opts.gap.max(0.0));
         let sheets: Vec<SheetInfo> = compact
             .extents
             .iter()
@@ -888,7 +888,7 @@ pub fn finalize(ctx: &mut NestContext, best: &PassResult) -> NestResult {
     let mut sheets = best.sheets.clone();
     let mut stock_area = best.stock_area;
     if !placements.is_empty() {
-        let compact = compact_placements(&ctx.parts, &placements, ctx.margin, ctx.opts.gap.max(0.0));
+        let compact = compact_sharing(ctx.outlines.clone(), &ctx.parts, &placements, ctx.margin, ctx.opts.gap.max(0.0));
         placements = compact.placements;
         sheets = sheets
             .iter()

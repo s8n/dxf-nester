@@ -4,11 +4,13 @@
 //! where a part fits among what has been stamped so far, and stamping. The
 //! pass itself, and everything above it, is in driver.rs.
 
+use crate::compact::OutlineCache;
 use crate::grid::{band_mask, collide, dilate, longest_run, next_room, or_into, overlap_count, rasterize, BitGrid, Pt as GPt, PX_EPS};
 use crate::leftover::stock_leftover;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::f64::consts::PI;
+use std::sync::Arc;
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct Pt {
@@ -398,6 +400,8 @@ pub struct NestContext {
     /// The distinct masks built so far for each part id (see get_mask).
     pub(crate) part_masks: HashMap<i32, Vec<usize>>,
     pub(crate) masks: Vec<Mask>,
+    /// The exact outlines of the orientations placed so far (compact.rs).
+    pub(crate) outlines: Arc<OutlineCache>,
     pub(crate) part_rotations: HashMap<i32, Vec<f64>>,
     /// The pass in progress (begin_pass / place / stamp).
     pub(crate) policy: Policy,
@@ -548,6 +552,7 @@ impl NestContext {
             mask_cache: HashMap::new(),
             part_masks: HashMap::new(),
             masks: Vec::new(),
+            outlines: Arc::default(),
             part_rotations,
             policy: Policy::Bl,
             fill: 0,

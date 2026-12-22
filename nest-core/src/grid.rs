@@ -426,24 +426,39 @@ pub fn longest_run(grid: &BitGrid, y: usize, x0: usize, x1: usize, bit: bool) ->
     if y >= grid.h {
         return if bit { 0 } else { x1.saturating_sub(x0) };
     }
-    let base = y * grid.words;
-    let full = if bit { u32::MAX } else { 0 };
+    if x0 >= x1 {
+        return 0;
+    }
+    let row = &grid.data[y * grid.words..(y + 1) * grid.words];
+    // Flipped so that the cells looked for are the set bits.
+    let flip = if bit { 0 } else { u32::MAX };
+    let (first_word, last_word) = (x0 >> 5, (x1 - 1) >> 5);
     let (mut best, mut run) = (0usize, 0usize);
-    let mut x = x0;
-    while x < x1 {
-        let word = grid.data[base + (x >> 5)];
-        if x & 31 == 0 && x + 32 <= x1 && word == full {
-            run += 32;
-            x += 32;
-        } else {
-            if ((word >> (x & 31)) & 1 == 1) == bit {
-                run += 1;
-            } else {
-                best = best.max(run);
-                run = 0;
-            }
-            x += 1;
+    for word_index in first_word..=last_word {
+        let mut word = row[word_index] ^ flip;
+        if word_index == first_word {
+            word &= u32::MAX << (x0 & 31);
         }
+        if word_index == last_word {
+            word &= u32::MAX >> (31 - ((x1 - 1) & 31));
+        }
+        if word == u32::MAX {
+            run += 32;
+            continue;
+        }
+        // The stretch from the words before ends in this one ...
+        best = best.max(run + word.trailing_ones() as usize);
+        // ... another may start at its top ...
+        run = word.leading_ones() as usize;
+        // ... and what lies between is measured by taking a cell off every
+        // stretch until none is left.
+        let mut inside = word & (word + 1) & (u32::MAX >> run);
+        let mut length = 0;
+        while inside != 0 {
+            inside &= inside << 1;
+            length += 1;
+        }
+        best = best.max(length);
     }
     best.max(run)
 }
@@ -459,29 +474,46 @@ pub fn next_room(grid: &BitGrid, y: usize, from: usize, len: usize, bit: bool) -
     if y >= grid.h {
         return if bit { None } else { Some(from) };
     }
-    let base = y * grid.words;
-    let full = if bit { u32::MAX } else { 0 };
+    if from >= w {
+        return None;
+    }
+    let row = &grid.data[y * grid.words..(y + 1) * grid.words];
+    // Flipped so that the cells in the way are the set bits.
+    let flip = if bit { u32::MAX } else { 0 };
+    // At least one cell is looked at, also for a stretch of none.
+    let len = len.max(1);
     let mut start = from;
-    let mut x = from;
-    while x < w {
-        let word = grid.data[base + (x >> 5)];
-        if x & 31 == 0 && word == full {
-            x += 32;
-        } else if ((word >> (x & 31)) & 1 == 1) == bit {
-            x += 1;
-        } else {
-            x += 1;
-            start = x;
+    let mut word_index = from >> 5;
+    let mut blocked = (row[word_index] ^ flip) & (u32::MAX << (from & 31));
+    loop {
+        // The stretches between the blocked cells of this word.
+        while blocked != 0 {
+            let first = blocked.trailing_zeros() as usize;
+            let column = (word_index << 5) + first;
+            if column >= w {
+                break;
+            }
+            if column - start >= len {
+                return Some(start);
+            }
+            // Past the whole blocked stretch.
+            let stretch = (blocked >> first).trailing_ones() as usize;
+            start = column + stretch;
             if start + len > w {
                 return None;
             }
-            continue;
+            blocked = if first + stretch >= 32 { 0 } else { blocked & (u32::MAX << (first + stretch)) };
         }
-        if x - start >= len {
+        word_index += 1;
+        let seen = (word_index << 5).min(w);
+        if seen >= start + len {
             return Some(start);
         }
+        if seen == w {
+            return None;
+        }
+        blocked = row[word_index] ^ flip;
     }
-    None
 }
 
 /// Count set bits of `mask` (placed at ox, oy) that coincide with set bits of `occ`.
@@ -531,6 +563,47 @@ pub fn or_into(dst: &mut BitGrid, src: &BitGrid, ox: usize, oy: usize) {
         }
         if carry != 0 {
             dst.data[dst_base + src_words] |= carry;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// longest_run() and next_room() go word by word; the answers are those of
+    /// looking at one cell after the other.
+    #[test]
+    fn runs_match_a_cell_by_cell_count() {
+        let mut state = 1u32;
+        let mut random = |below: usize| -> usize {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as usize % below
+        };
+        for w in [1usize, 31, 32, 33, 64, 100, 170] {
+            for round in 0..200 {
+                let mut grid = BitGrid::new(w, 1);
+                for _ in 0..random(8) {
+                    let from = random(w);
+                    grid.fill_span(0, from as i64, (from + random(if round % 2 == 0 { 4 } else { 70 })) as i64);
+                }
+                for bit in [true, false] {
+                    let is = |x: usize| (grid.get(x as i64, 0) == 1) == bit;
+                    let (x0, x1) = (random(w), random(w + 1));
+                    let (mut longest, mut run) = (0, 0);
+                    for x in x0..x1 {
+                        run = if is(x) { run + 1 } else { 0 };
+                        longest = longest.max(run);
+                    }
+                    assert_eq!(longest_run(&grid, 0, x0, x1, bit), longest, "w {w} [{x0}, {x1}) {bit}");
+                    for len in [1, 2, 5, 31, 32, 33, 1 + random(w)] {
+                        let room = (x0..w).find(|&start| start + len <= w && (start..start + len).all(is));
+                        assert_eq!(next_room(&grid, 0, x0, len, bit), room, "w {w} from {x0} len {len} {bit}");
+                    }
+                }
+            }
         }
     }
 }

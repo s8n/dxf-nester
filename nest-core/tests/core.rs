@@ -372,11 +372,11 @@ fn tightening_is_recommended_only_for_loosely_packed_strips() {
     // take four orientations, so a quarter of the work goes to each move.
     let mut ctx = NestContext::with_own_rotations(vec![rect_part(1, 20.0, 10.0, 6)], strip_opts(1.0)).unwrap();
     let result = nest_core::driver::nest_in(&mut ctx, 0, &mut |_, _| {});
-    assert_eq!(tighten_moves(&ctx, &result), 100_000);
+    assert_eq!(tighten_moves(&ctx, &result), 200_000);
     let none = NestOptions { rotation_step: 0.0, ..strip_opts(1.0) };
     let mut ctx = NestContext::with_own_rotations(vec![rect_part(1, 20.0, 10.0, 6)], none).unwrap();
     let result = nest_core::driver::nest_in(&mut ctx, 0, &mut |_, _| {});
-    assert_eq!(tighten_moves(&ctx, &result), 400_000);
+    assert_eq!(tighten_moves(&ctx, &result), 800_000);
 }
 
 /// A part that alone sets the strip's length, standing upright though it

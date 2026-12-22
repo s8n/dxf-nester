@@ -35,7 +35,7 @@ The scoring rules select the best layout found, but constructive placement only 
 
 ### Grid search acceleration
 
-For every row of the sheet, the engine tracks the longest free run. Rows shorter than the part's widest run are skipped entirely. Along a row, the search jumps directly to the next stretch wide enough to hold that run, and collisions advance past the entire occupied stretch. Collision checks and contact counts are written to auto-vectorize with WebAssembly SIMD (`.cargo/config.toml`). These shortcuts produce identical placements to a brute-force scan in roughly a quarter of the time.
+For every row of the sheet, the engine tracks the longest free run. Rows shorter than the part's widest run are skipped entirely. Along a row, the search jumps directly to the next stretch wide enough to hold that run, and collisions advance past the entire occupied stretch. Collision checks and contact counts are written to auto-vectorize with WebAssembly SIMD (`.cargo/config.toml`). Free stretches are found a 32-cell word at a time, not cell by cell. These shortcuts produce identical placements to a brute-force scan in roughly a quarter of the time.
 
 ### Pass variety and background search
 
@@ -48,7 +48,7 @@ A per-pass tie-break option (`PassSpec.level`) breaks exact orientation ties by 
 
 ### Exact compaction (`compact.rs`)
 
-The grid only locates a feasible free spot; final coordinates are exact. Parts are slid together along their real outlines until separated by the exact requested spacing (or touching at `0`). Each pass is tried both compacting incrementally after each part (tighter rows and columns, fewer rounding losses) and compacting once at the end (leaving slack so interlocking shapes can drop into place).
+The grid only locates a feasible free spot; final coordinates are exact. Parts are slid together along their real outlines until separated by the exact requested spacing (or touching at `0`). A part's outline in each orientation, and which of its rings are holes, is worked out once per job and shared by all passes. Each pass is tried both compacting incrementally after each part (tighter rows and columns, fewer rounding losses) and compacting once at the end (leaving slack so interlocking shapes can drop into place).
 
 ## Fixed-sheet tidying (`driver.rs`)
 
@@ -66,7 +66,7 @@ After the winning layout is picked on fixed-size sheets, every part smaller than
 6. Failed attempts swap two large parts and continue, occasionally resetting to the shortest feasible layout.
 7. The final 20% of the move budget switches to a finer grid (1000 cells across) for smaller compression steps.
 
-The app executes **8 independent runs** with fixed seeds on its worker pool and keeps the best. Because the budget is counted in moves (default `400,000 / orientations`, so `100,000` at 90° steps) rather than wall time, results are deterministic and independent of worker count or chunk size. *Automatic* mode triggers tightening only when the constructive nest is under 83% dense and has fewer than 30 distinct part types.
+The app executes **8 independent runs** with fixed seeds on its worker pool and keeps the best. Because the budget is counted in moves (default `800,000 / orientations`, so `200,000` at 90° steps) rather than wall time, results are deterministic and independent of worker count or chunk size. *Automatic* mode triggers tightening only when the constructive nest is under 83% dense and has fewer than 30 distinct part types.
 
 ## Worker pool and determinism
 

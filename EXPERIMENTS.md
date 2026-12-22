@@ -28,6 +28,8 @@ projects and the repository's fixtures.
 | Ties between orientations decided by the part's weight, as a per-pass option (`PassSpec.level`); parts drawn askew measured by their smallest box | `case-skewed` 2 sheets → 1 (−6.9 %); real jobs on sheets unchanged; see below | `nest.rs`, `driver.rs` |
 | Grid search's collision check and contact count written as loops with nothing carried from word to word, and WebAssembly SIMD switched on (`.cargo/config.toml`) | Same nests; 24 benchmark jobs 41.9 s → 34.2 s from the rewrite alone, → 29.6 s with SIMD (−29 %); SIMD on the old loops: 40.5 s | `grid.rs` `row_conflicts`, `row_overlap`; see Speed below |
 | The extra layouts planned 16 at a time instead of 8 (`IMPROVE_BATCH`), and the app's workers capped at 16 instead of 8 | So that 16 threads have work in the search. At 200 layouts: stock −0.01 % over all jobs (academic −0.17 %, 5 better / 1 worse; real +0.03 %, 16 / 17; lifetrac-plates-gap0 +7.1 %, reprappro-mendel −4.2 %): a wash | `driver.rs` `IMPROVE_BATCH`, `main.ts` `maxWorkers` |
+| Push-apart budget doubled, to 800 000 moves / orientations | Best of 3 seeds: academic 6.56 → 7.03 points of density gained, real strips 2.48 → 2.74 (12 better, 1 worse of 30); about the time the old code took for half of it | `squeeze.rs` `TIGHTEN_WORK`; see Speed below |
+| Outlines shared between passes; the bit grid's longest-stretch and next-room searches done a word at a time; push-apart's line search on flat arrays | Same nests; 34 benchmark jobs at 200 layouts in WebAssembly 406 s → 190 s, push-apart about 1.8× as fast | `compact.rs` `OutlineCache`, `grid.rs`, `squeeze.rs`; see Speed below |
 | Push-apart in 8 runs with their own seeds, keeping the best | Gain over the nest handed in: academic 4.98 → 6.39 points of density, real strips 1.60 → 2.18; best of 4 gets most of it (6.21, 2.11). In the app one run per worker, so on 8 workers the same wall time | `squeeze.rs` `TIGHTEN_RUNS`, `squeeze_runs`; below |
 | Push-apart, as "Tighten the nest" (in the app: Automatic by default, so only where its rule expects a gain; off in the crate's own options; strips only) | Academic density 76.8 → 81.5 % on average in about 10 s, better than the ordinary search given the same time on 15 of 16 jobs; with it off nothing changes | `12c5aa8`, `6939047`, `squeeze.rs`; below |
 
@@ -977,6 +979,33 @@ placed fewer parts in any variant.
   ranks hill-climbing moves poorly (rank correlation with the fine grid 0.79 at the
   median, near zero on skylark-kit, skylark-roof and iTopie). Branch
   `idea/coarse-search`, `e3418b5`, with the measuring script `bench/coarse.ts`.
+
+- **Work repeated in every pass** (adopted). A CPU profile of the native build showed three
+  places that took most of the time. All 113 jobs give the same nests bit for bit after the
+  changes (20 layouts, and push-apart for 6 000 moves; 10 jobs also at the full push-apart
+  budget).
+  - Which of a part's rings are holes takes a point-in-polygon test per vertex, and every
+    pass did it again for every orientation: 58 % of the time on case-x3, 36 % on iTopie,
+    33 % on LifeTrac. The context now keeps the outlines (`OutlineCache`).
+  - `longest_run` and `next_room` looked at one cell at a time: 60 % on shirts, 73 % on
+    skylark-roof. They now go through a 32-cell word at a time.
+  - Push-apart spent 80 to 90 % of its time in the line search and the overlap count. The
+    stretches of cells are in one array per mask instead of one per row, counts are 32-bit,
+    the square roots are taken in a loop the compiler vectorizes, and parts that lie side by
+    side are skipped.
+
+  Natively, 20 layouts on all 113 jobs: 94.1 s → 39.6 s of CPU time. What is left is spread
+  out: the collision check (half of iTopie), the leftover measure (up to a quarter), sliding.
+- **Spending the time saved on more work** (the larger push-apart budget adopted, the layouts left at 200; one set of random
+  numbers for the layouts, three seeds for push-apart, times taken with other work running).
+  - 400 layouts instead of 200: stock −0.27 % over the 113 jobs (41 better, 19 worse) for
+    2.2 times the time.
+  - Twice the push-apart budget (800 000 / orientations), best of 3 seeds, gain in points of
+    density over the nest handed in: academic 6.56 → 7.03, real strips (the 14 with spacing)
+    2.48 → 2.74; 12 jobs better, 1 worse, for about twice the time, so about what the old
+    code took for the default budget.
+    Adopted: `TIGHTEN_WORK` is now 800 000. Older sections here that speak of the default
+    budget mean 400 000.
 
 ### Push-apart: random positions anywhere, then polished
 

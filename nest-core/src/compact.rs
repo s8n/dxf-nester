@@ -12,6 +12,7 @@
 use crate::nest::{NestPart, Placement, Pt};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 /// The length of (a, b), computed the way V8's Math.hypot does (scaled, with
 /// Kahan summation) instead of by the platform's hypot, whose last digit
@@ -133,12 +134,35 @@ struct Poly {
     inside: i8,
 }
 
-struct Shape {
+/// One part orientation's outlines, and which side of each the material is on.
+struct Outline {
     polys: Vec<Poly>,
     min_x: f64,
     min_y: f64,
     max_x: f64,
     max_y: f64,
+}
+
+/// A part orientation: part id, turn (its bits), mirrored.
+type OrientationKey = (i32, u64, bool);
+
+/// The outlines worked out so far, for the layouts of one job to share: which
+/// rings of a part are holes takes a point-in-polygon test per vertex, and the
+/// answer is the same in every pass.
+#[derive(Default)]
+pub struct OutlineCache {
+    outlines: Mutex<HashMap<OrientationKey, Arc<Outline>>>,
+}
+
+impl OutlineCache {
+    fn get(&self, key: OrientationKey, part: &NestPart, theta: f64, mirror: bool) -> Arc<Outline> {
+        let mut outlines = self.outlines.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        outlines.entry(key).or_insert_with(|| Arc::new(build_outline(part, theta, mirror))).clone()
+    }
+}
+
+struct Shape {
+    outline: Arc<Outline>,
     down: Option<Rc<DirGeom>>,
     left: Option<Rc<DirGeom>>,
     down_gap: Option<Rc<GapGeom>>,
@@ -187,10 +211,10 @@ impl ItemGrid {
     }
 
     fn insert(&mut self, id: usize, item: &mut Item, shape: &Shape) {
-        item.cx0 = self.at(item.tx + shape.min_x);
-        item.cx1 = self.at(item.tx + shape.max_x);
-        item.cy0 = self.at(item.ty + shape.min_y);
-        item.cy1 = self.at(item.ty + shape.max_y);
+        item.cx0 = self.at(item.tx + shape.outline.min_x);
+        item.cx1 = self.at(item.tx + shape.outline.max_x);
+        item.cy0 = self.at(item.ty + shape.outline.min_y);
+        item.cy1 = self.at(item.ty + shape.outline.max_y);
         if item.cx1 > self.max_cx {
             self.max_cx = item.cx1;
         }
@@ -251,7 +275,7 @@ fn build_dir_geom(shape: &Shape, swap: bool, eps: f64) -> DirGeom {
     let mut through: Vec<(f64, f64, i8)> = Vec::new();
     let u_of = |p: Pt| if swap { p.y } else { p.x };
     let v_of = |p: Pt| if swap { p.x } else { p.y };
-    for poly in &shape.polys {
+    for poly in &shape.outline.polys {
         let pts = &poly.pts;
         let n = pts.len();
         if n == 0 {
@@ -298,8 +322,8 @@ fn build_dir_geom(shape: &Shape, swap: bool, eps: f64) -> DirGeom {
     }
     through.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
 
-    let u_min = if swap { shape.min_y } else { shape.min_x };
-    let u_max = if swap { shape.max_y } else { shape.max_x };
+    let u_min = if swap { shape.outline.min_y } else { shape.outline.min_x };
+    let u_max = if swap { shape.outline.max_y } else { shape.outline.max_x };
     let n = su0.len();
     let span = u_max - u_min;
     let bins = if span > eps { n.min(256).max(1) } else { 1 };
@@ -324,8 +348,8 @@ fn build_dir_geom(shape: &Shape, swap: bool, eps: f64) -> DirGeom {
     DirGeom {
         u_min,
         u_max,
-        v_min: if swap { shape.min_x } else { shape.min_y },
-        v_max: if swap { shape.max_x } else { shape.max_y },
+        v_min: if swap { shape.outline.min_x } else { shape.outline.min_y },
+        v_max: if swap { shape.outline.max_x } else { shape.outline.max_y },
         seg_count: n,
         su0,
         sv0,
@@ -595,7 +619,7 @@ fn build_gap_geom(shape: &Shape, swap: bool, eps: f64) -> GapGeom {
     let mut trail_pts: Vec<(f64, f64)> = Vec::new();
     let u_of = |p: Pt| if swap { p.y } else { p.x };
     let v_of = |p: Pt| if swap { p.x } else { p.y };
-    for poly in &shape.polys {
+    for poly in &shape.outline.polys {
         let pts = &poly.pts;
         let n = pts.len();
         if n == 0 {
@@ -635,15 +659,15 @@ fn build_gap_geom(shape: &Shape, swap: bool, eps: f64) -> GapGeom {
             }
         }
     }
-    let u_min = if swap { shape.min_y } else { shape.min_x };
-    let u_max = if swap { shape.max_y } else { shape.max_x };
+    let u_min = if swap { shape.outline.min_y } else { shape.outline.min_x };
+    let u_max = if swap { shape.outline.max_y } else { shape.outline.max_x };
     lead_pts.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
     trail_pts.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
     GapGeom {
         u_min,
         u_max,
-        v_min: if swap { shape.min_x } else { shape.min_y },
-        v_max: if swap { shape.max_x } else { shape.max_y },
+        v_min: if swap { shape.outline.min_x } else { shape.outline.min_y },
+        v_max: if swap { shape.outline.max_x } else { shape.outline.max_y },
         lead: build_seg_set(&lead, u_min, u_max),
         trail: build_seg_set(&trail, u_min, u_max),
         lead_u: lead_pts.iter().map(|p| p.0).collect(),
@@ -848,55 +872,51 @@ fn pair_dist_gap(geom_a: &GapGeom, au: f64, av: f64, geom_b: &GapGeom, bu: f64, 
     best
 }
 
-fn build_shape(part: &NestPart, theta: f64, mirror: bool) -> Shape {
+fn build_outline(part: &NestPart, theta: f64, mirror: bool) -> Outline {
     let cos = crate::trig::cos(theta);
     let sin = crate::trig::sin(theta);
-    let mut shape = Shape {
+    let mut outline = Outline {
         polys: Vec::new(),
         min_x: f64::INFINITY,
         min_y: f64::INFINITY,
         max_x: f64::NEG_INFINITY,
         max_y: f64::NEG_INFINITY,
-        down: None,
-        left: None,
-        down_gap: None,
-        left_gap: None,
     };
-    let add = |shape: &mut Shape, src: &[Pt], closed: bool| {
+    let add = |outline: &mut Outline, src: &[Pt], closed: bool| {
         let pts: Vec<Pt> = src
             .iter()
             .map(|pt| {
                 let mirrored_x = if mirror { -pt.x } else { pt.x };
                 let x = mirrored_x * cos - pt.y * sin;
                 let y = mirrored_x * sin + pt.y * cos;
-                if x < shape.min_x {
-                    shape.min_x = x;
+                if x < outline.min_x {
+                    outline.min_x = x;
                 }
-                if y < shape.min_y {
-                    shape.min_y = y;
+                if y < outline.min_y {
+                    outline.min_y = y;
                 }
-                if x > shape.max_x {
-                    shape.max_x = x;
+                if x > outline.max_x {
+                    outline.max_x = x;
                 }
-                if y > shape.max_y {
-                    shape.max_y = y;
+                if y > outline.max_y {
+                    outline.max_y = y;
                 }
                 Pt { x, y }
             })
             .collect();
-        shape.polys.push(Poly { pts, closed, inside: 0 });
+        outline.polys.push(Poly { pts, closed, inside: 0 });
     };
     for ring in &part.rings {
-        add(&mut shape, ring, true);
+        add(&mut outline, ring, true);
     }
     for open in &part.opens {
-        add(&mut shape, open, false);
+        add(&mut outline, open, false);
     }
     // Even-odd fill, as the nester rasterizes it: a ring inside an even number of
     // the part's other rings bounds material on its inside, otherwise it is a hole.
     let ring_count = part.rings.len();
     for i in 0..ring_count {
-        let area = polygon_area(&shape.polys[i].pts);
+        let area = polygon_area(&outline.polys[i].pts);
         if area == 0.0 {
             continue;
         }
@@ -910,15 +930,15 @@ fn build_shape(part: &NestPart, theta: f64, mirror: bool) -> Shape {
             if j == i {
                 continue;
             }
-            let pts = &shape.polys[i].pts;
-            let within = pts.iter().filter(|&&p| point_in_polygon(p, &shape.polys[j].pts)).count();
+            let pts = &outline.polys[i].pts;
+            let within = pts.iter().filter(|&&p| point_in_polygon(p, &outline.polys[j].pts)).count();
             if 2 * within > pts.len() {
                 depth += 1;
             }
         }
-        shape.polys[i].inside = (if area > 0.0 { 1 } else { -1 }) * (if depth % 2 == 0 { 1 } else { -1 });
+        outline.polys[i].inside = (if area > 0.0 { 1 } else { -1 }) * (if depth % 2 == 0 { 1 } else { -1 });
     }
-    shape
+    outline
 }
 
 /// A placed part inside an ExactLayout.
@@ -929,8 +949,9 @@ pub type ItemId = usize;
 /// exactly `gap` from a neighbour (touching it, for gap 0) or reaches the
 /// sheet margin.
 pub struct ExactLayout {
+    outlines: Arc<OutlineCache>,
     shapes: Vec<Shape>,
-    shape_of: HashMap<(i32, u64, bool), usize>,
+    shape_of: HashMap<OrientationKey, usize>,
     grids: HashMap<usize, ItemGrid>,
     items: Vec<Item>,
     margin: f64,
@@ -946,8 +967,15 @@ impl ExactLayout {
     /// `eps`: tolerance, far above float noise at the drawing's scale and far
     /// below anything real. `cell`: neighbour-grid cell size, about one part.
     pub fn new(margin: f64, gap: f64, eps: f64, cell: f64) -> ExactLayout {
+        ExactLayout::sharing(Arc::default(), margin, gap, eps, cell)
+    }
+
+    /// new(), taking outlines from (and adding them to) those of other layouts
+    /// of the same parts.
+    pub fn sharing(outlines: Arc<OutlineCache>, margin: f64, gap: f64, eps: f64, cell: f64) -> ExactLayout {
         let spaced = gap > 100.0 * eps;
         ExactLayout {
+            outlines,
             shapes: Vec::new(),
             shape_of: HashMap::new(),
             grids: HashMap::new(),
@@ -969,12 +997,13 @@ impl ExactLayout {
         let shape_index = match self.shape_of.get(&key) {
             Some(&shape_index) => shape_index,
             None => {
-                self.shapes.push(build_shape(part, placement.theta, placement.mirror));
+                let outline = self.outlines.get(key, part, placement.theta, placement.mirror);
+                self.shapes.push(Shape { outline, down: None, left: None, down_gap: None, left_gap: None });
                 self.shape_of.insert(key, self.shapes.len() - 1);
                 self.shapes.len() - 1
             }
         };
-        if !self.shapes[shape_index].min_x.is_finite() {
+        if !self.shapes[shape_index].outline.min_x.is_finite() {
             return None;
         }
         let mut item = Item { shape: shape_index, tx: placement.tx, ty: placement.ty, sheet: placement.sheet, cx0: 0, cy0: 0, cx1: 0, cy1: 0, seen: 0, dirty: true, visits: 0 };
@@ -1036,7 +1065,7 @@ impl ExactLayout {
         let (shape_index, a_tx, a_ty, sheet) = (self.items[a].shape, self.items[a].tx, self.items[a].ty, self.items[a].sheet);
         let (s_min_x, s_min_y, s_max_x, s_max_y) = {
             let shape = &self.shapes[shape_index];
-            (shape.min_x, shape.min_y, shape.max_x, shape.max_y)
+            (shape.outline.min_x, shape.outline.min_y, shape.outline.max_x, shape.outline.max_y)
         };
         let au = if leftward { a_ty } else { a_tx };
         let av = if leftward { a_tx } else { a_ty };
@@ -1127,7 +1156,7 @@ impl ExactLayout {
     fn mark(&mut self, a: ItemId, reach: f64) {
         let item = &self.items[a];
         let shape = &self.shapes[item.shape];
-        let (x0, y0, x1, y1) = (item.tx + shape.min_x - reach, item.ty + shape.min_y - reach, item.tx + shape.max_x + reach, item.ty + shape.max_y + reach);
+        let (x0, y0, x1, y1) = (item.tx + shape.outline.min_x - reach, item.ty + shape.outline.min_y - reach, item.tx + shape.outline.max_x + reach, item.ty + shape.outline.max_y + reach);
         let sheet = item.sheet;
         let near = self.grids.get_mut(&sheet).expect("sheet grid").query(&mut self.items, x0, y0, x1, y1);
         for b in near {
@@ -1168,6 +1197,11 @@ pub struct CompactResult {
 /// neighbour (touching it, for gap 0) or reaches the sheet margin.
 /// `placements` must be a valid nest: no overlaps, nothing closer than `gap`.
 pub fn compact_placements(parts: &[NestPart], placements: &[Placement], margin: f64, gap: f64) -> CompactResult {
+    compact_sharing(Arc::default(), parts, placements, margin, gap)
+}
+
+/// compact_placements(), sharing outlines with other layouts of the same parts.
+pub(crate) fn compact_sharing(outlines: Arc<OutlineCache>, parts: &[NestPart], placements: &[Placement], margin: f64, gap: f64) -> CompactResult {
     // Size the tolerance and the neighbour grid from what is actually placed.
     let mut by_id: HashMap<i32, &NestPart> = HashMap::new();
     for p in parts {
@@ -1184,7 +1218,7 @@ pub fn compact_placements(parts: &[NestPart], placements: &[Placement], margin: 
         count += 1;
     }
     let cell = fmax(fmax(size / (count.max(1) as f64), extent / 256.0), 1e-9);
-    let mut layout = ExactLayout::new(margin, gap, extent * 1e-9, cell);
+    let mut layout = ExactLayout::sharing(outlines, margin, gap, extent * 1e-9, cell);
     let items: Vec<Option<ItemId>> = placements.iter().map(|placement| by_id.get(&placement.part_id).and_then(|part| layout.add(placement, part))).collect();
     let mut sheet_count = 0usize;
     for placement in placements {
@@ -1204,8 +1238,8 @@ pub fn compact_placements(parts: &[NestPart], placements: &[Placement], margin: 
             todo.sort_by(|&a, &b| {
                 let (item_a, item_b) = (&layout.items[a], &layout.items[b]);
                 let (shape_a, shape_b) = (&layout.shapes[item_a.shape], &layout.shapes[item_b.shape]);
-                let dy = item_a.ty + shape_a.min_y - (item_b.ty + shape_b.min_y);
-                let order = if dy != 0.0 && !dy.is_nan() { dy } else { item_a.tx + shape_a.min_x - (item_b.tx + shape_b.min_x) };
+                let dy = item_a.ty + shape_a.outline.min_y - (item_b.ty + shape_b.outline.min_y);
+                let order = if dy != 0.0 && !dy.is_nan() { dy } else { item_a.tx + shape_a.outline.min_x - (item_b.tx + shape_b.outline.min_x) };
                 order.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal)
             });
             for a in todo {
@@ -1222,8 +1256,8 @@ pub fn compact_placements(parts: &[NestPart], placements: &[Placement], margin: 
         let item = &layout.items[*id];
         let shape = &layout.shapes[item.shape];
         let corner = &mut extents[item.sheet];
-        corner.0 = fmax(corner.0, item.tx + shape.max_x);
-        corner.1 = fmax(corner.1, item.ty + shape.max_y);
+        corner.0 = fmax(corner.0, item.tx + shape.outline.max_x);
+        corner.1 = fmax(corner.1, item.ty + shape.outline.max_y);
     }
     CompactResult {
         placements: placements

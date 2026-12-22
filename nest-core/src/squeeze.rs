@@ -32,7 +32,7 @@
 //! "Tighten the nest"; tighten_recommended() is its "automatic" setting and
 //! tighten_moves() its default budget.
 
-use crate::compact::compact_placements;
+use crate::compact::compact_sharing;
 use crate::driver::{measure_layout, NestResult};
 use crate::grid::{dilate, rasterize, snap_px, BitGrid, Pt as GPt, PX_EPS};
 use crate::nest::{NestContext, NestPart, Placement, SheetInfo};
@@ -124,28 +124,43 @@ pub struct SqueezeReport {
 }
 
 /// Stretches of set cells, per row (or per column) of a mask: [from, to).
-type Runs = Vec<Vec<(i32, i32)>>;
+/// One list, line after line, since the search spends its time reading them.
+struct Runs {
+    stretches: Vec<(i32, i32)>,
+    /// Where each line's stretches start in `stretches`, and where the last one's end.
+    line_start: Vec<u32>,
+}
+
+impl Runs {
+    fn lines(&self) -> usize {
+        self.line_start.len() - 1
+    }
+
+    #[inline(always)]
+    fn line(&self, line: usize) -> &[(i32, i32)] {
+        &self.stretches[self.line_start[line] as usize..self.line_start[line + 1] as usize]
+    }
+}
 
 fn runs_of(grid: &BitGrid, w: usize, h: usize, by_rows: bool) -> Runs {
     let (lines, len) = if by_rows { (h, w) } else { (w, h) };
-    (0..lines)
-        .map(|line| {
-            let mut out = Vec::new();
-            let mut start: Option<i32> = None;
-            for cell in 0..=len {
-                let on = cell < len && (if by_rows { grid.get(cell as i64, line as i64) } else { grid.get(line as i64, cell as i64) }) == 1;
-                match (on, start) {
-                    (true, None) => start = Some(cell as i32),
-                    (false, Some(from)) => {
-                        out.push((from, cell as i32));
-                        start = None;
-                    }
-                    _ => {}
+    let mut runs = Runs { stretches: Vec::new(), line_start: vec![0] };
+    for line in 0..lines {
+        let mut start: Option<i32> = None;
+        for cell in 0..=len {
+            let on = cell < len && (if by_rows { grid.get(cell as i64, line as i64) } else { grid.get(line as i64, cell as i64) }) == 1;
+            match (on, start) {
+                (true, None) => start = Some(cell as i32),
+                (false, Some(from)) => {
+                    runs.stretches.push((from, cell as i32));
+                    start = None;
                 }
+                _ => {}
             }
-            out
-        })
-        .collect()
+        }
+        runs.line_start.push(runs.stretches.len() as u32);
+    }
+    runs
 }
 
 /// One orientation of one part, on the search grid.
@@ -237,18 +252,18 @@ impl Overlaps {
         let gap_cells = self.gap_cells;
         // b's dilated mask starts gap_cells cells before b's origin.
         let (dil_x, dil_y) = (rx - gap_cells, ry - gap_cells);
+        if dil_x >= shape_a.w as i64 || dil_x + shape_b.dil_cols.lines() as i64 <= 0 {
+            return 0; // side by side
+        }
         let row_from = dil_y.max(0);
-        let row_to = (dil_y + shape_b.dil_rows.len() as i64).min(shape_a.h as i64);
-        let mut shared = 0i64;
+        let row_to = (dil_y + shape_b.dil_rows.lines() as i64).min(shape_a.h as i64);
+        let shift = dil_x as i32;
+        let mut shared = 0i32;
         for row in row_from..row_to {
-            let runs_a = &shape_a.rows[row as usize];
-            let runs_b = &shape_b.dil_rows[(row - dil_y) as usize];
-            for &(a0, a1) in runs_a {
+            let runs_b = shape_b.dil_rows.line((row - dil_y) as usize);
+            for &(a0, a1) in shape_a.rows.line(row as usize) {
                 for &(b0, b1) in runs_b {
-                    let common = (a1 as i64).min(b1 as i64 + dil_x) - (a0 as i64).max(b0 as i64 + dil_x);
-                    if common > 0 {
-                        shared += common;
-                    }
+                    shared += (a1.min(b1 + shift) - a0.max(b0 + shift)).max(0);
                 }
             }
         }
@@ -257,56 +272,48 @@ impl Overlaps {
 
     /// The same for every position p of `a` along a line, b fixed: across
     /// (a at (p, at), b at (bx, by)) or along (a at (at, p)). Writes the
-    /// counts for p in [p0, p0 + out.len()) to `out`. Per pair of stretches
-    /// that meet, the count is a trapezoid in p, added as second differences
-    /// (the raster version of Egeblad et al.'s line search).
-    fn line(&self, shapes: &[Shape], a: usize, b: usize, across: bool, at: i64, bx: i64, by: i64, p0: i64, out: &mut Vec<i64>) {
+    /// counts for p in [p0, p0 + out.len()) to `out`, where p0 is the position
+    /// at which a's far side meets b's near side and `out` reaches to where a
+    /// has passed b (so that every trapezoid lies within it). Per pair of
+    /// stretches that meet, the count is a trapezoid in p, added as second
+    /// differences (the raster version of Egeblad et al.'s line search).
+    fn line(&self, shapes: &[Shape], a: usize, b: usize, across: bool, at: i64, bx: i64, by: i64, p0: i64, out: &mut [i32]) {
         let (shape_a, shape_b) = (&shapes[a], &shapes[b]);
         let gap_cells = self.gap_cells;
         let (lines_a, lines_b, fixed_off, moving_off) =
             if across { (&shape_a.rows, &shape_b.dil_rows, by - gap_cells - at, bx - gap_cells) } else { (&shape_a.cols, &shape_b.dil_cols, bx - gap_cells - at, by - gap_cells) };
-        let len = out.len();
-        out.iter_mut().for_each(|v| *v = 0);
-        out.resize(len + 2, 0);
+        out.fill(0);
         // b's line q meets a's line k = q + fixed_off.
         let k0 = fixed_off.max(0);
-        let k1 = (fixed_off + lines_b.len() as i64).min(lines_a.len() as i64);
-        let mut add = |t: i64, delta: i64| {
-            let i = t - p0;
-            if i < 0 {
-                out[0] += delta;
-            } else if (i as usize) < len + 2 {
-                out[i as usize] += delta;
-            }
-        };
+        let k1 = (fixed_off + lines_b.lines() as i64).min(lines_a.lines() as i64);
+        // From a cell of b to a position in `out`.
+        let shift = (moving_off - p0) as i32;
         for k in k0..k1 {
-            for &(a0, a1) in &lines_a[k as usize] {
-                for &(b0, b1) in &lines_b[(k - fixed_off) as usize] {
+            let runs_b = lines_b.line((k - fixed_off) as usize);
+            for &(a0, a1) in lines_a.line(k as usize) {
+                for &(b0, b1) in runs_b {
                     // a's stretch [a0 + p, a1 + p) against [b0 + m, b1 + m):
                     // zero up to p = t1, rising by one per step for the
                     // shorter's length, level, falling, zero from t4.
-                    let (b0, b1) = (b0 as i64 + moving_off, b1 as i64 + moving_off);
-                    let (a0, a1) = (a0 as i64, a1 as i64);
                     let shorter = (a1 - a0).min(b1 - b0);
-                    let t1 = b0 - a1;
-                    let t4 = b1 - a0;
-                    add(t1, 1);
-                    add(t1 + shorter, -1);
-                    add(t4 - shorter, -1);
-                    add(t4, 1);
+                    let t1 = b0 + shift - a1;
+                    let t4 = b1 + shift - a0;
+                    out[t1 as usize] += 1;
+                    out[(t1 + shorter) as usize] -= 1;
+                    out[(t4 - shorter) as usize] -= 1;
+                    out[t4 as usize] += 1;
                 }
             }
         }
         // Two prefix sums: slopes, then counts. count(p) sums the slopes before p.
-        let mut slope = 0i64;
-        let mut count = 0i64;
-        for i in 0..len {
-            let delta = out[i];
-            out[i] = count;
+        let mut slope = 0i32;
+        let mut count = 0i32;
+        for value in out.iter_mut() {
+            let delta = *value;
+            *value = count;
             slope += delta;
             count += slope;
         }
-        out.truncate(len);
     }
 }
 
@@ -345,13 +352,16 @@ struct State {
     weight: Vec<f64>,
 }
 
+/// How many positions of a line Search::line() passes over at a time.
+const LINE_CHUNK: usize = 16;
+
 struct Search {
     shapes: Vec<Shape>,
     maps: Overlaps,
     inner_w_px: f64,
     /// Line search scratch: cost per position, and one pair's counts.
     cost: Vec<f64>,
-    buf: Vec<i64>,
+    buf: Vec<i32>,
     /// What any overlap costs on top of its cells (see SqueezeConfig::floor).
     floor: f64,
     /// SqueezeConfig::reach.
@@ -451,26 +461,44 @@ impl Search {
             buf.clear();
             buf.resize((p1 - p0 + 1) as usize, 0);
             self.maps.line(&self.shapes, shape, other_shape, across, at, state.x[j], state.y[j], p0, &mut buf);
-            for p in lo..=hi {
-                let shared = buf[(p - p0) as usize];
-                if shared > 0 {
-                    self.cost[p as usize] += weight * self.penalty(shared as u32, i, j);
+            let counts = &buf[(lo - p0) as usize..=(hi - p0) as usize];
+            let costs = &mut self.cost[lo as usize..=hi as usize];
+            if self.root {
+                // penalty(), without a branch so that the compiler vectorizes
+                // it: no shared cells add nothing.
+                let scale = self.scale[i * self.n + j];
+                for (cost, &shared) in costs.iter_mut().zip(counts) {
+                    *cost += weight * ((shared as f64).sqrt() * scale);
+                }
+            } else {
+                for (cost, &shared) in costs.iter_mut().zip(counts) {
+                    if shared > 0 {
+                        *cost += weight * (shared as f64 + self.floor);
+                    }
                 }
             }
             self.buf = buf;
         }
         let mut best = (0i64, f64::INFINITY);
-        for p in 0..len as i64 {
-            let cost = self.cost[p as usize];
-            if cost < best.1 - 1e-9 || (cost <= best.1 + 1e-9 && (p - near).abs() < (best.0 - near).abs()) {
-                best = (p, cost);
+        for (chunk_index, chunk) in self.cost[..len].chunks(LINE_CHUNK).enumerate() {
+            // Most stretches of the line hold nothing as good as the best so far.
+            let limit = best.1 + 1e-9;
+            if !chunk.iter().fold(false, |any, &cost| any | (cost <= limit)) {
+                continue;
+            }
+            for (offset, &cost) in chunk.iter().enumerate() {
+                let p = (chunk_index * LINE_CHUNK + offset) as i64;
+                if cost < best.1 - 1e-9 || (cost <= best.1 + 1e-9 && (p - near).abs() < (best.0 - near).abs()) {
+                    best = (p, cost);
+                }
             }
         }
         best
     }
 
-    /// Part i's weighted overlap as shape `shape` at (x, y).
-    fn cost_at(&mut self, state: &State, i: usize, shape: usize, x: i64, y: i64) -> f64 {
+    /// Part i's weighted overlap as shape `shape` at (x, y); once it is clear
+    /// that it is not below `limit`, some figure that is not either.
+    fn cost_at(&self, state: &State, i: usize, shape: usize, x: i64, y: i64, limit: f64) -> f64 {
         let mut cost = 0.0;
         for j in 0..state.n {
             if j == i {
@@ -479,6 +507,9 @@ impl Search {
             let shared = self.maps.get(&self.shapes, shape, state.shape[j], state.x[j] - x, state.y[j] - y);
             if shared > 0 {
                 cost += state.weight[i * state.n + j] * self.penalty(shared, i, j);
+                if cost >= limit {
+                    break;
+                }
             }
         }
         cost
@@ -532,7 +563,7 @@ impl Search {
                     if x == x0 || y == y0 {
                         continue;
                     }
-                    let cost = self.cost_at(state, i, shape, x, y);
+                    let cost = self.cost_at(state, i, shape, x, y, best_cost - 1e-9);
                     if cost < best_cost - 1e-9 {
                         best_cost = cost;
                         best = Some((shape, x, y, cost));
@@ -552,7 +583,7 @@ impl Search {
                 }
                 let x = rng.below(max_x as usize + 1) as i64;
                 let y = rng.below(max_y as usize + 1) as i64;
-                sampled.push((self.cost_at(state, i, shape, x, y), shape, x, y));
+                sampled.push((self.cost_at(state, i, shape, x, y, f64::INFINITY), shape, x, y));
             }
             sampled.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
             for &(cost, shape, x, y) in sampled.iter().take(polish.max(1)) {
@@ -617,7 +648,7 @@ fn exact_layout(ctx: &NestContext, shapes: &[Shape], state: &State, ids: &[i32],
             }
         })
         .collect();
-    let compact = compact_placements(&ctx.parts, &placements, margin, ctx.opts.gap.max(0.0));
+    let compact = compact_sharing(ctx.outlines.clone(), &ctx.parts, &placements, margin, ctx.opts.gap.max(0.0));
     (compact.placements, compact.extents)
 }
 
@@ -648,14 +679,14 @@ fn result_of(ctx: &NestContext, input: &NestResult, placements: Vec<Placement>, 
 
 /// The default amount of work: moves times the orientations a part can take.
 /// A move tries a part in each of its orientations, so that product, not the
-/// number of moves, is what a job costs: about 7 seconds natively across the
-/// strip jobs measured (4 to 12), for some 70 % of what two million moves
-/// reach. See tighten_moves().
-pub const TIGHTEN_WORK: u64 = 400_000;
+/// number of moves, is what a job costs: about 15 seconds a run natively on
+/// average across the strip jobs measured, with others running alongside. See
+/// tighten_moves().
+pub const TIGHTEN_WORK: u64 = 800_000;
 
 /// The default budget for a finished nest, in moves: TIGHTEN_WORK shared out
 /// over the orientations its parts can take, on average over the placed parts
-/// and counting mirror images. 100 000 moves with quarter turns, 400 000 with
+/// and counting mirror images. 200 000 moves with quarter turns, 800 000 with
 /// no rotation.
 pub fn tighten_moves(ctx: &NestContext, result: &NestResult) -> u64 {
     let mut sum = 0.0;
@@ -1351,8 +1382,8 @@ mod tests {
                     // Rebuild the masks from the runs, to count against.
                     let shape = &shapes[k];
                     let mut mask = BitGrid::new(shape.w, shape.h);
-                    for (y, runs) in shape.rows.iter().enumerate() {
-                        for &(a0, a1) in runs {
+                    for y in 0..shape.rows.lines() {
+                        for &(a0, a1) in shape.rows.line(y) {
                             mask.fill_span(y, a0 as i64, a1 as i64 - 1);
                         }
                     }
@@ -1384,7 +1415,7 @@ mod tests {
                     for at in 25i64..75 {
                         for across in [true, false] {
                             let p0 = -10;
-                            let mut out = vec![0i64; 120];
+                            let mut out = vec![0i32; 120];
                             maps.line(&shapes, a, b, across, at, 40, 50, p0, &mut out);
                             for (k, &count) in out.iter().enumerate() {
                                 let p = p0 + k as i64;

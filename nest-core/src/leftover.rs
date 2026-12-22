@@ -106,6 +106,10 @@ pub fn stock_leftover(parts: &[Vec<Vec<Pt>>], stock_w: f64, stock_h: f64, min_sh
                     let rect_w = x as i32 - stack_x[top];
                     start = stack_x[top];
                     let cells = (rect_w * rect_h) as f64;
+                    // No piece is worth more than its cells.
+                    if cells <= best {
+                        continue;
+                    }
                     let worth = if cells * cell_w * cell_h >= min_area - 1e-9 { cells * weight_of(rect_w as f64 * cell_w, rect_h as f64 * cell_h) } else { 0.0 };
                     if worth > best {
                         best = worth;

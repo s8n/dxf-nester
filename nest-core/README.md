@@ -106,7 +106,7 @@ if tighten_recommended(&ctx, &result) {
 Every call takes the context the run started with, or one built from the same parts
 and options (as on another thread). `tighten_recommended()` is the app's *Automatic*
 setting (a strip the search left under 83 % dense, of fewer than 30 different parts)
-and `tighten_moves()` its default budget (400 000 moves shared out over the
+and `tighten_moves()` its default budget (800 000 moves shared out over the
 orientations a part can take). In the
 WebAssembly interface the same run is `beginTighten`, `runPhase`, `phaseBest` and
 `endPhase` on `NestSession`.
