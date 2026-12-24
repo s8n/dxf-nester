@@ -13,6 +13,7 @@ use crate::driver::NestResult;
 use crate::nest::{NestContext, Placement};
 use crate::nfp::{clean_ring, convex_pieces, NoFit, P2};
 use crate::squeeze::{can_squeeze, result_of};
+use crate::together::{least_last, Row};
 use std::f64::consts::PI;
 
 #[derive(Clone, Debug)]
@@ -33,8 +34,16 @@ pub struct SeparateConfig {
     pub near: usize,
     pub anywhere: usize,
     pub refine: usize,
+    /// Refine by solving for the best place (Search::press) in at most this
+    /// many rounds; 0: by random steps.
+    pub press: usize,
     /// Overlap costs its depth to this power (0.5 or 1) times the pair's size.
     pub root: bool,
+    /// Move all parts at once (together.rs): shorten every resolved layout
+    /// that way, and try it on layouts that were nearly resolved.
+    pub together: bool,
+    /// While separating, try that at every new least overlap and every this many sweeps (0: only at the end).
+    pub every: usize,
     /// Cells per side of each no-fit lookup.
     pub grid: usize,
     pub trace: bool,
@@ -55,7 +64,10 @@ impl Default for SeparateConfig {
             near: 25,
             anywhere: 50,
             refine: 3,
-            root: true,
+            press: 8,
+            root: false,
+            together: true,
+            every: 10,
             grid: 32,
             trace: false,
         }
@@ -69,6 +81,11 @@ pub struct SeparateReport {
     pub sweeps: u64,
     pub lengths_tried: u64,
     pub lengths_resolved: u64,
+    /// Linear programs solved for resolved layouts, and for unresolved ones, with those that ended shorter than the best.
+    pub programs: u64,
+    pub rescues_tried: u64,
+    pub rescues: u64,
+    pub program_secs: f64,
     /// (evals, strip length) at each shorter layout.
     pub history: Vec<(u64, f64)>,
 }
@@ -139,7 +156,20 @@ struct Spot {
     y: f64,
 }
 
+/// A line part i should be beyond: (nx, ny) . position >= c, at a cost of `price` per unit short of it.
+#[derive(Clone, Copy)]
+struct Push {
+    nx: f64,
+    ny: f64,
+    c: f64,
+    price: f64,
+}
+
+/// The most lines press() works with; the oldest go first.
+const PUSHES: usize = 10;
+
 struct Search {
+    pushes: Vec<Push>,
     n: usize,
     shapes: Vec<Shape>,
     choices: Vec<Vec<usize>>,
@@ -260,6 +290,104 @@ impl Search {
         spot
     }
 
+    /// The way out of every part that i overlaps at the spot, as lines.
+    fn push_out(&mut self, state: &State, i: usize, spot: &Spot) {
+        self.evals += 1;
+        let (w, h) = (self.shapes[spot.shape].w, self.shapes[spot.shape].h);
+        let count = self.shapes.len();
+        for (j, b) in state.boxes.iter().enumerate() {
+            if !((b[0] < spot.x + w) & (b[1] < spot.y + h) & (b[2] > spot.x) & (b[3] > spot.y)) || j == i {
+                continue;
+            }
+            let (dx, dy) = (b[0] - spot.x, b[1] - spot.y);
+            let (one, two) = (spot.shape, state.layout.shape[j]);
+            // The shift of i that parts them.
+            let found = if one <= two {
+                self.nofit[one * count + two].as_ref().unwrap().exit(dx, dy).map(|(depth, to)| (depth, dx - to.0, dy - to.1))
+            } else {
+                self.nofit[two * count + one].as_ref().unwrap().exit(-dx, -dy).map(|(depth, to)| (depth, to.0 + dx, to.1 + dy))
+            };
+            if let Some((depth, mx, my)) = found {
+                if depth > self.tol {
+                    let (nx, ny) = (mx / depth, my / depth);
+                    let pair = i * self.n + j;
+                    if self.pushes.len() == PUSHES {
+                        self.pushes.remove(0);
+                    }
+                    self.pushes.push(Push { nx, ny, c: nx * spot.x + ny * spot.y + depth, price: self.scale[pair] * state.weight[pair] });
+                }
+            }
+        }
+    }
+
+    /// Descend by solving for the best place: collect the lines that part i
+    /// from what it overlaps, go to where the lines say the cost is least,
+    /// add the lines found there, and so on while it gets better.
+    fn press(&mut self, state: &State, i: usize, start: Spot, len: f64, rounds: usize) -> Spot {
+        let (max_x, max_y) = (self.width - self.shapes[start.shape].w, len - self.shapes[start.shape].h);
+        let mut best = start;
+        let mut at = start;
+        self.pushes.clear();
+        for _ in 0..rounds {
+            if best.cost == 0.0 {
+                break;
+            }
+            self.push_out(state, i, &at);
+            let pushes = &self.pushes;
+            let m = pushes.len();
+            let price = |x: f64, y: f64, limit: f64| {
+                let mut sum = 0.0;
+                for p in pushes {
+                    sum += (p.c - p.nx * x - p.ny * y).max(0.0) * p.price;
+                    if sum >= limit {
+                        break;
+                    }
+                }
+                sum
+            };
+            // The least is where two lines meet (or a line and the strip's
+            // side), or straight out along one of them.
+            let mut least = (best.cost * (1.0 - 1e-6), f64::NAN, f64::NAN);
+            let mut offer = |x: f64, y: f64| {
+                let (x, y) = (x.clamp(0.0, max_x), y.clamp(0.0, max_y));
+                let sum = price(x, y, least.0);
+                if sum < least.0 {
+                    least = (sum, x, y);
+                }
+            };
+            for k in 0..m {
+                let p = pushes[k];
+                let short = p.c - p.nx * best.x - p.ny * best.y;
+                offer(best.x + short * p.nx, best.y + short * p.ny);
+                for side in [0.0, max_x] {
+                    if p.ny.abs() > 1e-9 {
+                        offer(side, (p.c - p.nx * side) / p.ny);
+                    }
+                }
+                for side in [0.0, max_y] {
+                    if p.nx.abs() > 1e-9 {
+                        offer((p.c - p.ny * side) / p.nx, side);
+                    }
+                }
+                for q in &pushes[..k] {
+                    let det = p.nx * q.ny - p.ny * q.nx;
+                    if det.abs() > 1e-6 {
+                        offer((p.c * q.ny - q.c * p.ny) / det, (p.nx * q.c - q.nx * p.c) / det);
+                    }
+                }
+            }
+            if least.1.is_nan() {
+                break;
+            }
+            let cost = self.cost(state, i, start.shape, least.1, least.2, f64::INFINITY);
+            at = Spot { cost, x: least.1, y: least.2, shape: start.shape };
+            if cost < best.cost {
+                best = at;
+            }
+        }
+        best
+    }
+
     /// Move part i to the best place found. Never raises its weighted overlap.
     fn relocate(&mut self, state: &mut State, i: usize, len: f64, cfg: &SeparateConfig, rng: &mut Rng) {
         let (shape, x, y) = (state.layout.shape[i], state.layout.x[i], state.layout.y[i]);
@@ -299,10 +427,10 @@ impl Search {
             }
         }
         for spot in best.clone() {
-            let found = self.descend(state, i, spot, len, 0.25 * least_side, 0.02 * least_side, rng);
+            let found = if cfg.press > 0 { self.press(state, i, spot, len, cfg.press) } else { self.descend(state, i, spot, len, 0.25 * least_side, 0.02 * least_side, rng) };
             offer(&mut best, found);
         }
-        let last = self.descend(state, i, best[0], len, 0.01 * least_side, 0.001 * least_side, rng);
+        let last = if cfg.press > 0 { best[0] } else { self.descend(state, i, best[0], len, 0.01 * least_side, 0.001 * least_side, rng) };
         let last = if last.cost < here.cost { last } else { here };
         state.layout.shape[i] = last.shape;
         state.layout.x[i] = last.x;
@@ -379,7 +507,8 @@ impl<F: FnMut(&SeparateReport) -> f64> Run<'_, F> {
     }
 
     /// Resolve the overlaps at this length. The state ends as the layout of least overlap; returns that overlap.
-    fn separate(&mut self, len: f64, max_stall: usize, strikes: usize) -> f64 {
+    /// Ends early, with 0, once moving all parts at once gives a layout shorter than `mark`.
+    fn separate(&mut self, len: f64, mark: f64, max_stall: usize, strikes: usize) -> f64 {
         self.report.lengths_tried += 1;
         self.search.refresh_all(&mut self.state);
         let n = self.search.n;
@@ -408,6 +537,21 @@ impl<F: FnMut(&SeparateReport) -> f64> Run<'_, F> {
                 }
                 self.report.sweeps += 1;
                 let total = self.search.total(&self.state);
+                let every = self.cfg.every;
+                if self.cfg.together && every > 0 && total > 0.0 && (total < least || self.report.sweeps % every as u64 == 0) {
+                    let kept = (self.state.layout.clone(), self.state.loss.clone());
+                    let clock = std::time::Instant::now();
+                    let found = self.together(mark);
+                    self.report.program_secs += clock.elapsed().as_secs_f64();
+                    self.report.rescues_tried += 1;
+                    if found.is_some_and(|l| l < mark) {
+                        self.report.rescues += 1;
+                        return 0.0;
+                    }
+                    self.state.layout = kept.0;
+                    self.search.refresh_all(&mut self.state);
+                    self.state.loss = kept.1;
+                }
                 if total < least {
                     if total < 0.98 * least {
                         stall = 0;
@@ -501,6 +645,115 @@ impl<F: FnMut(&SeparateReport) -> f64> Run<'_, F> {
                 if contains(&self.search.shapes[shape].ring, at) {
                     self.put(i, old.shape[i], old.x[i] + from.0 - to.0, old.y[i] + from.1 - to.1, len);
                 }
+            }
+        }
+    }
+
+    /// Shift all parts at once to the shortest strip nearby without overlap.
+    /// Returns its length, with the layout in the state, or None (the state as it was).
+    fn together(&mut self, below: f64) -> Option<f64> {
+        let n = self.search.n;
+        let unit = self.search.width;
+        let before = self.state.layout.clone();
+        let mut found: Option<(f64, Layout)> = None;
+        let reach = 0.1 * self.search.shapes.iter().map(|s| s.w.min(s.h)).sum::<f64>() / self.search.shapes.len() as f64;
+        let mut planes = Vec::new();
+        for _ in 0..20 {
+            self.report.programs += 1;
+            let layout = &self.state.layout;
+            // Along the strip, so that neighbours are close in the order.
+            let mut order: Vec<usize> = (0..n).collect();
+            order.sort_by(|&a, &b| layout.y[a].total_cmp(&layout.y[b]).then(a.cmp(&b)));
+            let mut at = vec![0; n];
+            for (k, &i) in order.iter().enumerate() {
+                at[i] = 2 * k;
+            }
+            let mut rows: Vec<Row> = Vec::new();
+            let r = reach / unit;
+            for i in 0..n {
+                let shape = &self.search.shapes[layout.shape[i]];
+                let (x, y) = (layout.x[i], layout.y[i]);
+                rows.push(Row::new(&[(at[i], 1.0)], (-x / unit).max(-r)));
+                rows.push(Row::new(&[(at[i], -1.0)], (-(self.search.width - shape.w - x) / unit).max(-r)));
+                rows.push(Row::new(&[(at[i] + 1, 1.0)], (-y / unit).max(-r)));
+                rows.push(Row::new(&[(at[i] + 1, -1.0)], -r));
+                rows.push(Row::new(&[(2 * n, 1.0), (at[i] + 1, -1.0)], (y + shape.h) / unit));
+            }
+            for i in 0..n {
+                for j in i + 1..n {
+                    let (mut a, mut b) = (i, j);
+                    if layout.shape[a] > layout.shape[b] {
+                        std::mem::swap(&mut a, &mut b);
+                    }
+                    let (dx, dy) = (layout.x[b] - layout.x[a], layout.y[b] - layout.y[a]);
+                    planes.clear();
+                    let nofit = self.search.nofit[layout.shape[a] * self.search.shapes.len() + layout.shape[b]].as_ref().unwrap();
+                    nofit.hold_apart(dx, dy, 2.9 * reach, &mut planes);
+                    for &(nx, ny, c) in &planes {
+                        rows.push(Row::new(&[(at[b], nx), (at[b] + 1, ny), (at[a], -nx), (at[a] + 1, -ny)], (c - nx * dx - ny * dy) / unit));
+                    }
+                }
+            }
+            let mut z = vec![0.0; 2 * n + 1];
+            z[2 * n] = self.used() / unit;
+            let Some(z) = least_last(&rows, z) else { break };
+            for i in 0..n {
+                let shape = &self.search.shapes[self.state.layout.shape[i]];
+                let layout = &mut self.state.layout;
+                layout.x[i] = (layout.x[i] + unit * z[at[i]]).clamp(0.0, self.search.width - shape.w);
+                layout.y[i] = (layout.y[i] + unit * z[at[i] + 1]).max(0.0);
+            }
+            let len = self.used();
+            self.search.refresh_all(&mut self.state);
+            if self.search.total(&self.state) > 0.0 {
+                break;
+            }
+            let gain = found.as_ref().map_or(f64::INFINITY, |f| f.0 - len);
+            if gain > 0.0 {
+                found = Some((len, self.state.layout.clone()));
+            }
+            // Going on pays while it shortens, and if it may still get below the mark.
+            if gain < 1e-5 * len || len > below * 1.01 {
+                break;
+            }
+        }
+        match found {
+            Some((len, layout)) => {
+                self.state.layout = layout;
+                self.search.refresh_all(&mut self.state);
+                Some(len)
+            }
+            None => {
+                self.state.layout = before;
+                self.search.refresh_all(&mut self.state);
+                None
+            }
+        }
+    }
+
+    /// After separate(): the length of the layout in the state if it is now
+    /// free of overlap and shorter than `best`; else None, the state as it was.
+    fn settle(&mut self, least: f64, best: f64) -> Option<f64> {
+        let used = self.used();
+        if !self.cfg.together {
+            return (least == 0.0 && used < best).then_some(used);
+        }
+        let clock = std::time::Instant::now();
+        let before = self.state.layout.clone();
+        let len = self.together(best);
+        self.report.program_secs += clock.elapsed().as_secs_f64();
+        if least > 0.0 {
+            self.report.rescues_tried += 1;
+        }
+        match len {
+            Some(len) if len < best && (least > 0.0 || len < used) => {
+                self.report.rescues += (least > 0.0) as u64;
+                Some(len)
+            }
+            _ => {
+                self.state.layout = before;
+                self.search.refresh_all(&mut self.state);
+                (least == 0.0 && used < best).then_some(used)
             }
         }
     }
@@ -629,7 +882,7 @@ pub fn separate_strip<F: FnMut(&SeparateReport) -> f64>(ctx: &NestContext, resul
     let area: f64 = result.placements.iter().map(|pl| ctx.parts.iter().find(|p| p.id == pl.part_id).unwrap().area).sum();
     let floor_len = floor_len.max(area / width);
 
-    let search = Search { n, shapes, choices, nofit, scale, width, root: cfg.root, tol, evals: 0 };
+    let search = Search { pushes: Vec::new(), n, shapes, choices, nofit, scale, width, root: cfg.root, tol, evals: 0 };
     let state = State { layout, boxes: vec![[0.0; 4]; n], loss: vec![0.0; n * n], weight: vec![1.0; n * n] };
     let mut run = Run { search, state, rng: Rng::new(cfg.seed), cfg, report: SeparateReport::default(), spent, until: cfg.explore };
 
@@ -645,9 +898,9 @@ pub fn separate_strip<F: FnMut(&SeparateReport) -> f64>(ctx: &NestContext, resul
         run.cut(shorter, line, len - shorter);
         len = shorter;
         while !run.over() {
-            let least = run.separate(len, cfg.max_stall, cfg.strikes);
-            if least == 0.0 {
-                best_len = run.used();
+            let least = run.separate(len, best_len, cfg.max_stall, cfg.strikes);
+            if let Some(shorter) = run.settle(least, best_len) {
+                best_len = shorter;
                 best.clone_from(&run.state.layout);
                 failed.clear();
                 run.report.evals = run.search.evals;
@@ -684,8 +937,9 @@ pub fn separate_strip<F: FnMut(&SeparateReport) -> f64>(ctx: &NestContext, resul
         run.load(&best);
         let line = run.rng.unit() * best_len;
         run.cut(shorter, line, best_len - shorter);
-        if run.separate(shorter, cfg.compress_stall, cfg.compress_strikes) == 0.0 {
-            best_len = run.used();
+        let least = run.separate(shorter, best_len, cfg.compress_stall, cfg.compress_strikes);
+        if let Some(shorter) = run.settle(least, best_len) {
+            best_len = shorter;
             best.clone_from(&run.state.layout);
             run.report.history.push((run.search.evals, best_len + 2.0 * margin));
         }

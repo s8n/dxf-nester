@@ -185,6 +185,9 @@ pub struct NoFit {
     /// Per undecided piece of a cell where its planes are in `planes`.
     piece_planes: Vec<(u32, u32)>,
     planes: Vec<Plane>,
+    /// The convex differences' half-planes and boxes, for holding two parts
+    /// apart by straight lines (hold_apart()).
+    pieces: Vec<(Vec<Plane>, (f64, f64, f64, f64))>,
     /// All border stretches.
     pub border: Vec<Stretch>,
 }
@@ -306,6 +309,7 @@ impl NoFit {
             near: Vec::new(),
             piece_planes: Vec::new(),
             planes: Vec::new(),
+            pieces: Vec::new(),
             border: Vec::new(),
         };
         let mut distances: Vec<f64> = Vec::new();
@@ -356,6 +360,7 @@ impl NoFit {
             }
         }
         nofit.border = border;
+        nofit.pieces = poly_planes.into_iter().zip(boxes).collect();
         nofit
     }
 
@@ -395,6 +400,21 @@ impl NoFit {
         least.sqrt()
     }
 
+    /// The nearest free offset to (x, y), if B overlaps A there, and the depth.
+    #[inline]
+    pub fn exit(&self, x: f64, y: f64) -> Option<(f64, P2)> {
+        let cell = self.hit(x, y)?;
+        let start = cell.stretch_start as usize;
+        let mut best = (f64::INFINITY, (0.0, 0.0));
+        for stretch in &self.near[start..start + cell.stretches as usize] {
+            let found = dist_sq(stretch, x, y);
+            if found.0 < best.0 {
+                best = found;
+            }
+        }
+        Some((best.0.sqrt(), best.1))
+    }
+
     /// The border stretch nearest to (x, y) and the point on it, whether or
     /// not (x, y) is inside; `None` for the stretch's own direction is up to the caller.
     pub fn nearest(&self, x: f64, y: f64) -> (usize, f64, P2) {
@@ -406,6 +426,32 @@ impl NoFit {
             }
         }
         (best.0, best.1.sqrt(), best.2)
+    }
+
+    /// Half-planes (nx, ny, c), n.v >= c, that together keep B off A, picked
+    /// so that the offset (x, y), or the nearest free one, is within them.
+    /// Those further than `reach` away are left out.
+    pub fn hold_apart(&self, x: f64, y: f64, reach: f64, out: &mut Vec<(f64, f64, f64)>) {
+        if x < self.x0 - reach || x > self.x1 + reach || y < self.y0 - reach || y > self.y1 + reach {
+            return;
+        }
+        let (fx, fy) = if self.inside(x, y) { self.nearest(x, y).2 } else { (x, y) };
+        for (planes, b) in &self.pieces {
+            if fx < b.0 - reach || fx > b.2 + reach || fy < b.1 - reach || fy > b.3 + reach {
+                continue;
+            }
+            let mut most = (f64::NEG_INFINITY, 0);
+            for (index, plane) in planes.iter().enumerate() {
+                let at = plane.nx * fx + plane.ny * fy - plane.c;
+                if at > most.0 {
+                    most = (at, index);
+                }
+            }
+            if most.0 < reach {
+                let plane = planes[most.1];
+                out.push((plane.nx, plane.ny, plane.c));
+            }
+        }
     }
 
     pub fn inside(&self, x: f64, y: f64) -> bool {

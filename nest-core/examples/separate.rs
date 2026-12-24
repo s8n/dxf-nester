@@ -40,6 +40,9 @@ fn main() {
                 "anywhere" => cfg.anywhere = v as usize,
                 "refine" => cfg.refine = v as usize,
                 "root" => cfg.root = v != 0.0,
+                "together" => cfg.together = v != 0.0,
+                "every" => cfg.every = v as usize,
+                "press" => cfg.press = v as usize,
                 "grid" => cfg.grid = v as usize,
                 _ => panic!("unknown setting {name}"),
             }
@@ -70,6 +73,7 @@ fn main() {
             "job": job.id, "seed": cfg.seed, "start": density(start.sheets[0].used_h), "density": density(best.sheets[0].used_h),
             "nestSecs": nest_secs, "secs": took, "evals": report.evals, "evalsPerSec": report.evals as f64 / took, "moves": report.moves,
             "sweeps": report.sweeps, "tried": report.lengths_tried, "resolved": report.lengths_resolved,
+            "programs": report.programs, "programSecs": report.program_secs, "rescuesTried": report.rescues_tried, "rescues": report.rescues,
             "faults": layout_faults(&ctx, &best, 4000.0),
         })
     );

@@ -51,6 +51,7 @@ pub mod nest;
 pub mod separate;
 pub mod nfp;
 pub mod squeeze;
+pub mod together;
 pub mod trig;
 
 pub use driver::{better_pass, finalize, nest, plan_balanced, plan_improve, plan_stage1, run_pass, Leftover, LeftoverPiece, NestResult};
