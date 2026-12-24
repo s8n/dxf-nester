@@ -111,7 +111,7 @@ pub fn least_last(rows: &[Row], mut z: Vec<f64>) -> Option<Vec<f64>> {
     let (mut d_slack, mut d_force) = (vec![0.0; m], vec![0.0; m]);
     let mut target = vec![0.0; m];
     let mut miss = vec![0.0; m];
-    for _ in 0..60 {
+    for round in 0..40 {
         let mu = slack.iter().zip(&force).map(|(s, l)| s * l).sum::<f64>() / m as f64;
         let mut worst_miss = 0.0f64;
         for (k, row) in rows.iter().enumerate() {
@@ -130,7 +130,8 @@ pub fn least_last(rows: &[Row], mut z: Vec<f64>) -> Option<Vec<f64>> {
         if mu * (m as f64) < 1e-8 && worst_miss < 1e-12 && worst_dual < 1e-6 {
             return Some(z);
         }
-        if !mu.is_finite() || mu > 1e12 {
+        // By then a program with a solution has all but met its rows.
+        if !mu.is_finite() || mu > 1e12 || (round == 14 && worst_miss > 1e-4) {
             return None;
         }
         matrix.data.fill(0.0);

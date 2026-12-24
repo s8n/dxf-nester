@@ -1,6 +1,6 @@
 //! Measures separate.rs natively on one job, as dumped by bench/dump.ts.
 //!
-//!   cargo run --release --example separate -- job.json [--secs 30 | --evals N] [--seed 0] [--set name=value]...
+//!   cargo run --release --example separate -- job.json [--secs 30 | --evals N] [--seed 0] [--runs 1] [--rounds 4] [--set name=value]...
 //!
 //! Prints one line of JSON; the layout is checked with check::layout_faults().
 
@@ -43,6 +43,10 @@ fn main() {
                 "together" => cfg.together = v != 0.0,
                 "every" => cfg.every = v as usize,
                 "press" => cfg.press = v as usize,
+                "trade" => cfg.trade = v,
+                "scatter" => cfg.scatter = v,
+                "area" => cfg.area = v,
+                "depth" => cfg.depth = v,
                 "grid" => cfg.grid = v as usize,
                 _ => panic!("unknown setting {name}"),
             }
@@ -58,7 +62,7 @@ fn main() {
     let t0 = Instant::now();
     let evals: Option<f64> = arg("--evals").map(|v| v.parse().unwrap());
     let secs: f64 = arg("--secs").map_or(30.0, |v| v.parse().unwrap());
-    let (best, report) = separate_strip(&ctx, &start, &cfg, |report| match evals {
+    let (best, report) = separate_strip(&ctx, &start, &cfg, arg("--runs").map_or(1, |v| v.parse().unwrap()), arg("--rounds").map_or(4, |v| v.parse().unwrap()), |report| match evals {
         Some(evals) => report.evals as f64 / evals,
         None => t0.elapsed().as_secs_f64() / secs,
     });
@@ -73,7 +77,7 @@ fn main() {
             "job": job.id, "seed": cfg.seed, "start": density(start.sheets[0].used_h), "density": density(best.sheets[0].used_h),
             "nestSecs": nest_secs, "secs": took, "evals": report.evals, "evalsPerSec": report.evals as f64 / took, "moves": report.moves,
             "sweeps": report.sweeps, "tried": report.lengths_tried, "resolved": report.lengths_resolved,
-            "programs": report.programs, "programSecs": report.program_secs, "rescuesTried": report.rescues_tried, "rescues": report.rescues,
+            "programs": report.programs, "rescuesTried": report.rescues_tried, "rescues": report.rescues,
             "faults": layout_faults(&ctx, &best, 4000.0),
         })
     );

@@ -37,8 +37,17 @@ pub struct SeparateConfig {
     /// Refine by solving for the best place (Search::press) in at most this
     /// many rounds; 0: by random steps.
     pub press: usize,
+    /// How often (0 to 1) a layout given up on is disturbed in another way
+    /// than by swapping two large parts: `trade`, the strip's two halves at a
+    /// random line change places; `scatter`, a few parts around a random
+    /// point go anywhere.
+    pub trade: f64,
+    pub scatter: f64,
     /// Overlap costs its depth to this power (0.5 or 1) times the pair's size.
     pub root: bool,
+    /// How much shared area and (with area above 0) depth count in that cost.
+    pub area: f64,
+    pub depth: f64,
     /// Move all parts at once (together.rs): shorten every resolved layout
     /// that way, and try it on layouts that were nearly resolved.
     pub together: bool,
@@ -54,18 +63,22 @@ impl Default for SeparateConfig {
         SeparateConfig {
             seed: 0,
             explore: 0.8,
-            shrink: 0.001,
-            max_stall: 200,
+            shrink: 0.005,
+            max_stall: 60,
             strikes: 3,
-            compress_from: 0.0005,
-            compress_to: 0.00001,
-            compress_stall: 100,
+            compress_from: 0.003,
+            compress_to: 0.0003,
+            compress_stall: 40,
             compress_strikes: 5,
-            near: 25,
-            anywhere: 50,
-            refine: 3,
+            near: 10,
+            anywhere: 20,
+            refine: 6,
             press: 8,
+            trade: 0.0,
+            scatter: 0.0,
             root: false,
+            area: 3.0,
+            depth: 1.0,
             together: true,
             every: 10,
             grid: 32,
@@ -85,7 +98,6 @@ pub struct SeparateReport {
     pub programs: u64,
     pub rescues_tried: u64,
     pub rescues: u64,
-    pub program_secs: f64,
     /// (evals, strip length) at each shorter layout.
     pub history: Vec<(u64, f64)>,
 }
@@ -168,22 +180,41 @@ struct Push {
 /// The most lines press() works with; the oldest go first.
 const PUSHES: usize = 10;
 
-struct Search {
-    pushes: Vec<Push>,
+/// What does not change during a search; shared by the runs of one job.
+struct Tables {
     n: usize,
     shapes: Vec<Shape>,
     choices: Vec<Vec<usize>>,
     /// nofit[a * shapes + b], for a <= b.
     nofit: Vec<Option<NoFit>>,
-    /// Per pair of parts: the geometric mean of their sizes (times what makes the root's unit a length).
+    /// Per pair of parts: the geometric mean of their sizes.
     scale: Vec<f64>,
     width: f64,
-    root: bool,
     tol: f64,
+    root: bool,
+    area: f64,
+    depth_share: f64,
+    /// The biggest parts, that make up three quarters of all hulls.
+    large: Vec<usize>,
+    /// No strip is shorter.
+    floor_len: f64,
+}
+
+struct Search<'a> {
+    tables: &'a Tables,
+    pushes: Vec<Push>,
     evals: u64,
 }
 
-impl Search {
+impl std::ops::Deref for Search<'_> {
+    type Target = Tables;
+    #[inline(always)]
+    fn deref(&self) -> &Tables {
+        self.tables
+    }
+}
+
+impl Search<'_> {
     #[inline(always)]
     fn depth(&self, a: usize, b: usize, dx: f64, dy: f64) -> f64 {
         let count = self.shapes.len();
@@ -195,9 +226,17 @@ impl Search {
         }
     }
 
+    /// What an overlap this deep costs before weighting: the depth, plus the
+    /// shared area over the pair's size (a length), so that a long overlap
+    /// costs more than a corner in as deep, and sliding along pays.
     #[inline(always)]
-    fn penalty(&self, depth: f64, pair: usize) -> f64 {
-        (if self.root { depth.sqrt() } else { depth }) * self.scale[pair]
+    fn penalty(&self, depth: f64, pair: usize, a: usize, b: usize, dx: f64, dy: f64) -> f64 {
+        let mut length = depth;
+        if self.area > 0.0 {
+            let nofit = if a <= b { self.nofit[a * self.shapes.len() + b].as_ref().unwrap().shared(dx, dy) } else { self.nofit[b * self.shapes.len() + a].as_ref().unwrap().shared(-dx, -dy) };
+            length = self.depth_share * depth + self.area * nofit / self.scale[pair];
+        }
+        (if self.root { (length * self.scale[pair]).sqrt() } else { length }) * self.scale[pair]
     }
 
     /// The weighted overlap of part i as `shape` at (x, y); some number above `limit` once it is known to be above.
@@ -217,7 +256,7 @@ impl Search {
             let depth = self.depth(shape, layout.shape[j], dx, dy);
             if depth > 0.0 {
                 let pair = i * self.n + j;
-                sum += self.penalty(depth, pair) * state.weight[pair];
+                sum += self.penalty(depth, pair, shape, layout.shape[j], dx, dy) * state.weight[pair];
                 if sum > limit {
                     return sum;
                 }
@@ -236,8 +275,9 @@ impl Search {
         for j in 0..self.n {
             if j != i {
                 let layout = &state.layout;
-                let depth = self.depth(layout.shape[i], layout.shape[j], layout.x[j] - layout.x[i], layout.y[j] - layout.y[i]);
-                let loss = if depth > 0.0 { self.penalty(depth, i * self.n + j) } else { 0.0 };
+                let (a, b, dx, dy) = (layout.shape[i], layout.shape[j], layout.x[j] - layout.x[i], layout.y[j] - layout.y[i]);
+                let depth = self.depth(a, b, dx, dy);
+                let loss = if depth > 0.0 { self.penalty(depth, i * self.n + j, a, b, dx, dy) } else { 0.0 };
                 state.loss[i * self.n + j] = loss;
                 state.loss[j * self.n + i] = loss;
             }
@@ -290,11 +330,12 @@ impl Search {
         spot
     }
 
-    /// The way out of every part that i overlaps at the spot, as lines.
-    fn push_out(&mut self, state: &State, i: usize, spot: &Spot) {
+    /// The cost at the spot, and the way out of every part that i overlaps there, as lines.
+    fn push_out(&mut self, state: &State, i: usize, spot: &Spot) -> f64 {
         self.evals += 1;
         let (w, h) = (self.shapes[spot.shape].w, self.shapes[spot.shape].h);
         let count = self.shapes.len();
+        let mut sum = 0.0;
         for (j, b) in state.boxes.iter().enumerate() {
             if !((b[0] < spot.x + w) & (b[1] < spot.y + h) & (b[2] > spot.x) & (b[3] > spot.y)) || j == i {
                 continue;
@@ -311,28 +352,31 @@ impl Search {
                 if depth > self.tol {
                     let (nx, ny) = (mx / depth, my / depth);
                     let pair = i * self.n + j;
+                    let cost = self.penalty(depth, pair, one, two, dx, dy) * state.weight[pair];
+                    sum += cost;
                     if self.pushes.len() == PUSHES {
                         self.pushes.remove(0);
                     }
-                    self.pushes.push(Push { nx, ny, c: nx * spot.x + ny * spot.y + depth, price: self.scale[pair] * state.weight[pair] });
+                    self.pushes.push(Push { nx, ny, c: nx * spot.x + ny * spot.y + depth, price: cost / depth });
                 }
             }
         }
+        sum
     }
 
     /// Descend by solving for the best place: collect the lines that part i
     /// from what it overlaps, go to where the lines say the cost is least,
-    /// add the lines found there, and so on while it gets better.
-    fn press(&mut self, state: &State, i: usize, start: Spot, len: f64, rounds: usize) -> Spot {
+    /// add the lines found there, and so on while it gets better, and while
+    /// the lines leave hope of a cost below `target`.
+    fn press(&mut self, state: &State, i: usize, start: Spot, len: f64, rounds: usize, target: f64) -> Spot {
         let (max_x, max_y) = (self.width - self.shapes[start.shape].w, len - self.shapes[start.shape].h);
         let mut best = start;
-        let mut at = start;
         self.pushes.clear();
+        if best.cost == 0.0 {
+            return best;
+        }
+        self.push_out(state, i, &start);
         for _ in 0..rounds {
-            if best.cost == 0.0 {
-                break;
-            }
-            self.push_out(state, i, &at);
             let pushes = &self.pushes;
             let m = pushes.len();
             let price = |x: f64, y: f64, limit: f64| {
@@ -347,7 +391,7 @@ impl Search {
             };
             // The least is where two lines meet (or a line and the strip's
             // side), or straight out along one of them.
-            let mut least = (best.cost * (1.0 - 1e-6), f64::NAN, f64::NAN);
+            let mut least = (best.cost.min(target) * (1.0 - 1e-6), f64::NAN, f64::NAN);
             let mut offer = |x: f64, y: f64| {
                 let (x, y) = (x.clamp(0.0, max_x), y.clamp(0.0, max_y));
                 let sum = price(x, y, least.0);
@@ -379,10 +423,13 @@ impl Search {
             if least.1.is_nan() {
                 break;
             }
-            let cost = self.cost(state, i, start.shape, least.1, least.2, f64::INFINITY);
-            at = Spot { cost, x: least.1, y: least.2, shape: start.shape };
-            if cost < best.cost {
+            let mut at = Spot { cost: 0.0, x: least.1, y: least.2, shape: start.shape };
+            at.cost = self.push_out(state, i, &at);
+            if at.cost < best.cost {
                 best = at;
+                if best.cost == 0.0 {
+                    break;
+                }
             }
         }
         best
@@ -427,7 +474,7 @@ impl Search {
             }
         }
         for spot in best.clone() {
-            let found = if cfg.press > 0 { self.press(state, i, spot, len, cfg.press) } else { self.descend(state, i, spot, len, 0.25 * least_side, 0.02 * least_side, rng) };
+            let found = if cfg.press > 0 { self.press(state, i, spot, len, cfg.press, best[0].cost) } else { self.descend(state, i, spot, len, 0.25 * least_side, 0.02 * least_side, rng) };
             offer(&mut best, found);
         }
         let last = if cfg.press > 0 { best[0] } else { self.descend(state, i, best[0], len, 0.01 * least_side, 0.001 * least_side, rng) };
@@ -489,21 +536,100 @@ pub fn can_separate(ctx: &NestContext, result: &NestResult) -> bool {
     can_squeeze(ctx, result) && ctx.opts.sheet_width.is_some() && ctx.opts.gap <= 0.0 && ctx.parts.iter().all(|p| p.rings.len() == 1 && p.opens.is_empty())
 }
 
-struct Run<'a, F: FnMut(&SeparateReport) -> f64> {
-    search: Search,
+/// One walk through the layouts, with its own random numbers.
+struct Run<'a, F: Fn(&SeparateReport) -> f64> {
+    search: Search<'a>,
     state: State,
     rng: Rng,
     cfg: &'a SeparateConfig,
     report: SeparateReport,
     /// Share of the budget spent so far.
-    spent: F,
+    spent: &'a F,
     until: f64,
+    /// The shortest layout found and its length.
+    best: Layout,
+    best_len: f64,
+    /// The length being tried, and the layouts it was given up on with, by overlap.
+    len: f64,
+    failed: Vec<(f64, Layout)>,
 }
 
-impl<F: FnMut(&SeparateReport) -> f64> Run<'_, F> {
+impl<F: Fn(&SeparateReport) -> f64> Run<'_, F> {
     fn over(&mut self) -> bool {
         self.report.evals = self.search.evals;
         (self.spent)(&self.report) >= self.until
+    }
+
+    fn next_len(&self, share: f64) -> f64 {
+        (self.best_len * (1.0 - share)).max(self.search.floor_len)
+    }
+
+    fn found(&mut self, len: f64) {
+        self.best_len = len;
+        self.best.clone_from(&self.state.layout);
+        self.report.evals = self.search.evals;
+        self.report.history.push((self.report.evals, len));
+        if self.cfg.trace {
+            eprintln!("run {}: {:.4} at {:.3} of the budget", self.cfg.seed, len, (self.spent)(&self.report));
+        }
+    }
+
+    /// Start from this layout, without overlap and `len` long.
+    fn adopt(&mut self, layout: &Layout, len: f64) {
+        self.best.clone_from(layout);
+        self.best_len = len;
+        self.len = len;
+        self.failed.clear();
+    }
+
+    fn explore(&mut self) {
+        while !self.over() {
+            if self.len >= self.best_len {
+                // The length before is done with: a shorter strip.
+                let shorter = self.next_len(self.cfg.shrink);
+                if shorter >= self.best_len {
+                    return;
+                }
+                let best = self.best.clone();
+                self.load(&best);
+                self.failed.clear();
+                self.cut(shorter, 0.5 * self.best_len, self.best_len - shorter);
+                self.len = shorter;
+            } else if !self.failed.is_empty() {
+                // The better ones more often: |normal(0, 0.25)| of the way down the list.
+                let normal: f64 = (0..12).map(|_| self.rng.unit()).sum::<f64>() - 6.0;
+                let pick = ((0.25 * normal).abs().min(0.999) * self.failed.len() as f64) as usize;
+                let from = self.failed[pick].1.clone();
+                self.load(&from);
+                let large = &self.search.tables.large;
+                self.disrupt(large, self.len);
+            }
+            let least = self.separate(self.len, self.best_len, self.cfg.max_stall, self.cfg.strikes);
+            if let Some(shorter) = self.settle(least, self.best_len) {
+                self.found(shorter);
+                self.len = self.best_len;
+            } else {
+                let at = self.failed.partition_point(|f| f.0 <= least);
+                self.failed.insert(at, (least, self.state.layout.clone()));
+            }
+        }
+    }
+
+    fn compress(&mut self) {
+        let begun = (self.spent)(&self.report);
+        while !self.over() && self.best_len > self.search.floor_len {
+            let share = ((self.spent)(&self.report) - begun) / (1.0 - begun).max(1e-9);
+            let step = self.cfg.compress_from + (self.cfg.compress_to - self.cfg.compress_from) * share.clamp(0.0, 1.0);
+            let shorter = self.next_len(step);
+            let best = self.best.clone();
+            self.load(&best);
+            let line = self.rng.unit() * self.best_len;
+            self.cut(shorter, line, self.best_len - shorter);
+            let least = self.separate(shorter, self.best_len, self.cfg.compress_stall, self.cfg.compress_strikes);
+            if let Some(shorter) = self.settle(least, self.best_len) {
+                self.found(shorter);
+            }
+        }
     }
 
     /// Resolve the overlaps at this length. The state ends as the layout of least overlap; returns that overlap.
@@ -515,6 +641,7 @@ impl<F: FnMut(&SeparateReport) -> f64> Run<'_, F> {
         let mut least = self.search.total(&self.state);
         let mut best = (self.state.layout.clone(), self.state.loss.clone());
         let mut struck = 0;
+        let mut at_last_program = f64::INFINITY;
         let mut order: Vec<usize> = Vec::new();
         while least > 0.0 && struck < strikes {
             let at_start = least;
@@ -538,11 +665,10 @@ impl<F: FnMut(&SeparateReport) -> f64> Run<'_, F> {
                 self.report.sweeps += 1;
                 let total = self.search.total(&self.state);
                 let every = self.cfg.every;
-                if self.cfg.together && every > 0 && total > 0.0 && (total < least || self.report.sweeps % every as u64 == 0) {
+                if self.cfg.together && every > 0 && total > 0.0 && (total < 0.9 * at_last_program || self.report.sweeps % (every * n.div_ceil(25)) as u64 == 0) {
+                    at_last_program = total;
                     let kept = (self.state.layout.clone(), self.state.loss.clone());
-                    let clock = std::time::Instant::now();
                     let found = self.together(mark);
-                    self.report.program_secs += clock.elapsed().as_secs_f64();
                     self.report.rescues_tried += 1;
                     if found.is_some_and(|l| l < mark) {
                         self.report.rescues += 1;
@@ -612,6 +738,38 @@ impl<F: FnMut(&SeparateReport) -> f64> Run<'_, F> {
 
     /// Two large parts of different kinds trade places, and small parts under where one lands go where it was.
     fn disrupt(&mut self, large: &[usize], len: f64) {
+        let kind = self.rng.unit();
+        let n = self.search.n;
+        if kind < self.cfg.trade {
+            let line = (0.15 + 0.7 * self.rng.unit()) * len;
+            let layout = self.state.layout.clone();
+            for i in 0..n {
+                let middle = layout.y[i] + self.search.shapes[layout.shape[i]].h / 2.0;
+                let y = if middle < line { layout.y[i] + len - line } else { layout.y[i] - line };
+                self.put(i, layout.shape[i], layout.x[i], y, len);
+            }
+            return;
+        }
+        if kind < self.cfg.trade + self.cfg.scatter {
+            let (x, y) = (self.rng.unit() * self.search.width, self.rng.unit() * len);
+            let layout = &self.state.layout;
+            let mut near: Vec<(f64, usize)> = (0..n)
+                .map(|i| {
+                    let shape = &self.search.shapes[layout.shape[i]];
+                    ((layout.x[i] + shape.w / 2.0 - x).powi(2) + (layout.y[i] + shape.h / 2.0 - y).powi(2), i)
+                })
+                .collect();
+            near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            for &(_, i) in near.iter().take(2 + self.rng.below(4)) {
+                let options = &self.search.choices[i];
+                let shape = options[self.rng.below(options.len())];
+                let (x, y) = (self.rng.unit() * (self.search.width - self.search.shapes[shape].w), self.rng.unit() * (len - self.search.shapes[shape].h).max(0.0));
+                if self.search.shapes[shape].h <= len {
+                    self.put(i, shape, x, y, len);
+                }
+            }
+            return;
+        }
         if large.len() < 2 {
             return;
         }
@@ -738,10 +896,8 @@ impl<F: FnMut(&SeparateReport) -> f64> Run<'_, F> {
         if !self.cfg.together {
             return (least == 0.0 && used < best).then_some(used);
         }
-        let clock = std::time::Instant::now();
         let before = self.state.layout.clone();
         let len = self.together(best);
-        self.report.program_secs += clock.elapsed().as_secs_f64();
         if least > 0.0 {
             self.report.rescues_tried += 1;
         }
@@ -763,10 +919,14 @@ impl<F: FnMut(&SeparateReport) -> f64> Run<'_, F> {
     }
 }
 
-/// Shorten a finished strip nest. `spent` is told how far the run is and says
-/// what share of the budget is gone (evals over a number for a repeatable run,
-/// or seconds over a limit). Returns the nest handed in if nothing shorter is found.
-pub fn separate_strip<F: FnMut(&SeparateReport) -> f64>(ctx: &NestContext, result: &NestResult, cfg: &SeparateConfig, spent: F) -> (NestResult, SeparateReport) {
+/// Shorten a finished strip nest, with `runs` searches side by side (a thread
+/// each) that differ in their random numbers. At `rounds` points of the
+/// exploration they wait for each other, and the half that is behind goes on
+/// from the layouts of the half that is ahead. `spent` is told how far a run
+/// is and says what share of its budget is gone: evals over a number for a
+/// result that is the same every time, or seconds over a limit. Returns the
+/// nest handed in if nothing shorter is found.
+pub fn separate_strip<F: Fn(&SeparateReport) -> f64 + Sync>(ctx: &NestContext, result: &NestResult, cfg: &SeparateConfig, runs: usize, rounds: usize, spent: F) -> (NestResult, SeparateReport) {
     if !can_separate(ctx, result) {
         return (result.clone(), SeparateReport::default());
     }
@@ -882,81 +1042,83 @@ pub fn separate_strip<F: FnMut(&SeparateReport) -> f64>(ctx: &NestContext, resul
     let area: f64 = result.placements.iter().map(|pl| ctx.parts.iter().find(|p| p.id == pl.part_id).unwrap().area).sum();
     let floor_len = floor_len.max(area / width);
 
-    let search = Search { pushes: Vec::new(), n, shapes, choices, nofit, scale, width, root: cfg.root, tol, evals: 0 };
-    let state = State { layout, boxes: vec![[0.0; 4]; n], loss: vec![0.0; n * n], weight: vec![1.0; n * n] };
-    let mut run = Run { search, state, rng: Rng::new(cfg.seed), cfg, report: SeparateReport::default(), spent, until: cfg.explore };
-
-    let mut best_len = run.used();
-    let mut best = run.state.layout.clone();
-    let mut len = best_len;
-    let mut failed: Vec<(f64, Layout)> = Vec::new();
-    // Explore.
-    let next = |from: f64, share: f64| (from * (1.0 - share)).max(floor_len);
-    let shorter = next(len, cfg.shrink);
-    if shorter < len {
-        let line = run.rng.unit() * len;
-        run.cut(shorter, line, len - shorter);
-        len = shorter;
-        while !run.over() {
-            let least = run.separate(len, best_len, cfg.max_stall, cfg.strikes);
-            if let Some(shorter) = run.settle(least, best_len) {
-                best_len = shorter;
-                best.clone_from(&run.state.layout);
-                failed.clear();
-                run.report.evals = run.search.evals;
-                run.report.history.push((run.report.evals, best_len + 2.0 * margin));
-                if cfg.trace {
-                    eprintln!("explore {:.4} {:.3}% at {} evals", best_len, 100.0 * area / (width * best_len), run.search.evals);
-                }
-                let shorter = next(best_len, cfg.shrink);
-                if shorter >= best_len {
-                    break;
-                }
-                run.state.weight.fill(1.0);
-                let line = 0.5 * best_len;
-                run.cut(shorter, line, best_len - shorter);
-                len = shorter;
+    let tables = Tables { n, shapes, choices, nofit, scale, width, tol, root: cfg.root, area: cfg.area, depth_share: cfg.depth, large, floor_len };
+    let start_len = (0..n).map(|i| layout.y[i] + tables.shapes[layout.shape[i]].h).fold(0.0, f64::max);
+    let configs: Vec<SeparateConfig> = (0..runs.max(1) as u64).map(|k| SeparateConfig { seed: cfg.seed.wrapping_mul(1000).wrapping_add(k), ..cfg.clone() }).collect();
+    let mut walkers: Vec<Run<F>> = configs
+        .iter()
+        .map(|cfg| Run {
+            search: Search { tables: &tables, pushes: Vec::new(), evals: 0 },
+            state: State { layout: layout.clone(), boxes: vec![[0.0; 4]; n], loss: vec![0.0; n * n], weight: vec![1.0; n * n] },
+            rng: Rng::new(cfg.seed),
+            cfg,
+            report: SeparateReport::default(),
+            spent: &spent,
+            until: 0.0,
+            best: layout.clone(),
+            best_len: start_len,
+            len: start_len,
+            failed: Vec::new(),
+        })
+        .collect();
+    let rounds = rounds.max(1);
+    for round in 0..=rounds {
+        let last = round == rounds;
+        let until = if last { 1.0 } else { cfg.explore * (round + 1) as f64 / rounds as f64 };
+        let work = |run: &mut Run<F>| {
+            run.until = until;
+            if last {
+                run.compress();
             } else {
-                let at = failed.partition_point(|f| f.0 <= least);
-                failed.insert(at, (least, run.state.layout.clone()));
-                // The better ones more often: |normal(0, 0.25)| of the way down the list.
-                let normal: f64 = (0..12).map(|_| run.rng.unit()).sum::<f64>() - 6.0;
-                let pick = ((0.25 * normal).abs().min(0.999) * failed.len() as f64) as usize;
-                let from = failed[pick].1.clone();
-                run.load(&from);
-                run.disrupt(&large, len);
+                run.explore();
+            }
+        };
+        if walkers.len() == 1 {
+            work(&mut walkers[0]);
+        } else {
+            std::thread::scope(|scope| {
+                for run in walkers.iter_mut() {
+                    scope.spawn(|| work(run));
+                }
+            });
+        }
+        walkers.sort_by(|a, b| a.best_len.total_cmp(&b.best_len).then(a.cfg.seed.cmp(&b.cfg.seed)));
+        let ahead = walkers.len().div_ceil(2);
+        if !last {
+            for k in ahead..walkers.len() {
+                let (best, best_len) = (walkers[k - ahead].best.clone(), walkers[k - ahead].best_len);
+                if best_len < walkers[k].best_len {
+                    walkers[k].adopt(&best, best_len);
+                }
             }
         }
     }
-    // Compress.
-    run.until = 1.0;
-    while !run.over() && best_len > floor_len {
-        let share = ((run.spent)(&run.report) - cfg.explore) / (1.0 - cfg.explore);
-        let step = cfg.compress_from + (cfg.compress_to - cfg.compress_from) * share.clamp(0.0, 1.0);
-        let shorter = next(best_len, step);
-        run.load(&best);
-        let line = run.rng.unit() * best_len;
-        run.cut(shorter, line, best_len - shorter);
-        let least = run.separate(shorter, best_len, cfg.compress_stall, cfg.compress_strikes);
-        if let Some(shorter) = run.settle(least, best_len) {
-            best_len = shorter;
-            best.clone_from(&run.state.layout);
-            run.report.history.push((run.search.evals, best_len + 2.0 * margin));
-        }
+    let mut report = SeparateReport { history: walkers[0].report.history.clone(), ..SeparateReport::default() };
+    for run in &walkers {
+        let part = &run.report;
+        report.evals += run.search.evals;
+        report.moves += part.moves;
+        report.sweeps += part.sweeps;
+        report.lengths_tried += part.lengths_tried;
+        report.lengths_resolved += part.lengths_resolved;
+        report.programs += part.programs;
+        report.rescues_tried += part.rescues_tried;
+        report.rescues += part.rescues;
     }
-    run.report.evals = run.search.evals;
+    let (best, best_len) = (walkers[0].best.clone(), walkers[0].best_len);
+    let shapes = &tables.shapes;
 
     let placements: Vec<Placement> = (0..n)
         .map(|i| {
-            let shape = &run.search.shapes[best.shape[i]];
+            let shape = &shapes[best.shape[i]];
             Placement { part_id: ids[i], sheet: 0, theta: shape.theta, mirror: shape.mirror, tx: margin + best.x[i] - shape.off_x, ty: margin + best.y[i] - shape.off_y }
         })
         .collect();
     let compact = compact_sharing(ctx.outlines.clone(), &ctx.parts, &placements, margin, 0.0);
     let slid = result_of(ctx, result, compact.placements, &compact.extents);
-    let extent = |best: &Layout| (0..n).map(|i| best.x[i] + run.search.shapes[best.shape[i]].w).fold(0.0, f64::max);
+    let extent = |best: &Layout| (0..n).map(|i| best.x[i] + shapes[best.shape[i]].w).fold(0.0, f64::max);
     let plain = result_of(ctx, result, placements, &[(margin + extent(&best), margin + best_len)]);
     let better = |a: &NestResult, b: &NestResult| if a.sheets[0].used_h < b.sheets[0].used_h { a.clone() } else { b.clone() };
     let done = if crate::check::layout_faults(ctx, &slid, 1000.0).is_empty() { better(&slid, &plain) } else { plain };
-    (better(&done, result), run.report)
+    (better(&done, result), report)
 }
