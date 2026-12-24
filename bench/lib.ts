@@ -228,7 +228,11 @@ export function parseEsicup(xml: string): EsicupInstance {
     name: /<name>([^<]*)<\/name>/.exec(xml)?.[1] ?? '',
     stripWidth: Math.max(...ys) - Math.min(...ys),
     rotationStep: angles.has(90) ? 90 : angles.has(180) ? 180 : 0,
-    pieces: lot.map((p) => ({ id: p.id, quantity: p.quantity, ring: polygons.get(p.polygon)! })),
+    // The instances fix the strip's height (y) and leave its length (x) open; the
+    // nester fixes x and leaves y open. So everything is given a quarter turn:
+    // without it, pieces that may not turn by 90 degrees lie the wrong way in the
+    // strip, which is another problem than the published one.
+    pieces: lot.map((p) => ({ id: p.id, quantity: p.quantity, ring: polygons.get(p.polygon)!.map(({ x, y }) => ({ x: -y, y: x })) })),
   }
 }
 
