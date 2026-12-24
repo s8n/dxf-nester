@@ -139,34 +139,6 @@ fn minkowski_difference(a: &[P2], b: &[P2]) -> Vec<P2> {
     out
 }
 
-/// The area convex a and b (shifted) share: b cut by each side of a.
-fn shared_area(a: &[P2], b: &[P2], dx: f64, dy: f64, scratch: &mut (Vec<P2>, Vec<P2>)) -> f64 {
-    let (now, next) = scratch;
-    now.clear();
-    now.extend(b.iter().map(|p| (p.0 + dx, p.1 + dy)));
-    for k in 0..a.len() {
-        let (p, q) = (a[k], a[(k + 1) % a.len()]);
-        next.clear();
-        for m in 0..now.len() {
-            let (u, v) = (now[m], now[(m + 1) % now.len()]);
-            let (su, sv) = (cross(p, q, u), cross(p, q, v));
-            if su >= 0.0 {
-                next.push(u);
-            }
-            if (su > 0.0 && sv < 0.0) || (su < 0.0 && sv > 0.0) {
-                let t = su / (su - sv);
-                next.push((u.0 + t * (v.0 - u.0), u.1 + t * (v.1 - u.1)));
-            }
-        }
-        std::mem::swap(now, next);
-        if now.len() < 3 {
-            return 0.0;
-        }
-    }
-    let first = now[0];
-    (1..now.len() - 1).map(|m| cross(first, now[m], now[m + 1])).sum::<f64>() / 2.0
-}
-
 /// A half-plane n.v < c.
 #[derive(Clone, Copy)]
 struct Plane {
@@ -216,8 +188,6 @@ pub struct NoFit {
     /// Places in `all_planes`.
     planes: Vec<u16>,
     all_planes: Vec<Plane>,
-    /// Area the parts share, at the cells' corners ((across + 1) x (down + 1)).
-    shared: Vec<f32>,
     /// The convex differences' half-planes and boxes, for holding two parts
     /// apart by straight lines (hold_apart()).
     pieces: Vec<(Vec<Plane>, (f64, f64, f64, f64))>,
@@ -226,9 +196,8 @@ pub struct NoFit {
 }
 
 impl NoFit {
-    /// `pieces_*`: convex_pieces of the outlines; `tol`: a length that counts as nothing;
-    /// `areas`: also work out the areas shared (shared()).
-    pub fn new(pieces_a: &[Vec<P2>], pieces_b: &[Vec<P2>], grid: usize, tol: f64, areas: bool) -> NoFit {
+    /// `pieces_*`: convex_pieces of the outlines; `tol`: a length that counts as nothing.
+    pub fn new(pieces_a: &[Vec<P2>], pieces_b: &[Vec<P2>], grid: usize, tol: f64) -> NoFit {
         let mut polys: Vec<Vec<P2>> = Vec::new();
         for a in pieces_a {
             for b in pieces_b {
@@ -345,7 +314,6 @@ impl NoFit {
             piece_planes: Vec::new(),
             planes: Vec::new(),
             all_planes: poly_planes.iter().flatten().copied().collect(),
-            shared: Vec::new(),
             pieces: Vec::new(),
             border: Vec::new(),
         };
@@ -399,25 +367,6 @@ impl NoFit {
                 nofit.cells.push(cell);
             }
         }
-        let box_of = |ring: &Vec<P2>| ring.iter().fold((f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY), |b, p| (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1)));
-        let boxes_a: Vec<_> = pieces_a.iter().map(box_of).collect();
-        let boxes_b: Vec<_> = pieces_b.iter().map(box_of).collect();
-        let mut scratch = (Vec::new(), Vec::new());
-        nofit.shared = vec![0.0; (across + 1) * (down + 1)];
-        for row in if areas { 1..down } else { 0..0 } {
-            for col in 1..across {
-                let (dx, dy) = (x0 + col as f64 * cell_w, y0 + row as f64 * cell_h);
-                let mut sum = 0.0;
-                for (a, p) in pieces_a.iter().zip(&boxes_a) {
-                    for (b, q) in pieces_b.iter().zip(&boxes_b) {
-                        if q.0 + dx < p.2 && q.2 + dx > p.0 && q.1 + dy < p.3 && q.3 + dy > p.1 {
-                            sum += shared_area(a, b, dx, dy, &mut scratch);
-                        }
-                    }
-                }
-                nofit.shared[row * (across + 1) + col] = sum as f32;
-            }
-        }
         nofit.border = border;
         nofit.pieces = poly_planes.into_iter().zip(boxes).collect();
         nofit
@@ -460,21 +409,6 @@ impl NoFit {
             least = least.min(dist_sq(&self.border[k as usize], x, y).0);
         }
         least.sqrt()
-    }
-
-    /// Roughly the area the parts share (between the grid's corners).
-    #[inline]
-    pub fn shared(&self, x: f64, y: f64) -> f64 {
-        let (u, v) = ((x - self.x0) * self.inv_w, (y - self.y0) * self.inv_h);
-        if !(u > 0.0 && v > 0.0 && u < self.across as f64 && v < self.down as f64) {
-            return 0.0;
-        }
-        let (col, row) = (u as usize, v as usize);
-        let (fu, fv) = (u - col as f64, v - row as f64);
-        let at = row * (self.across + 1) + col;
-        let below = &self.shared[at..at + 2];
-        let above = &self.shared[at + self.across + 1..at + self.across + 3];
-        (below[0] as f64 * (1.0 - fu) + below[1] as f64 * fu) * (1.0 - fv) + (above[0] as f64 * (1.0 - fu) + above[1] as f64 * fu) * fv
     }
 
     /// The nearest free offset to (x, y), if B overlaps A there, and the depth.
@@ -593,7 +527,7 @@ mod tests {
         };
         for a in 0..rings.len() {
             for b in 0..rings.len() {
-                let nofit = NoFit::new(&pieces[a], &pieces[b], 32, 1e-9, true);
+                let nofit = NoFit::new(&pieces[a], &pieces[b], 32, 1e-9);
                 for _ in 0..150 {
                     let (x, y) = (unit() * 20.0 - 10.0, unit() * 20.0 - 10.0);
                     let depth = nofit.depth(x, y);
@@ -611,11 +545,11 @@ mod tests {
                     }
                 }
             }
-            let own = NoFit::new(&pieces[a], &pieces[a], 32, 1e-9, true);
+            let own = NoFit::new(&pieces[a], &pieces[a], 32, 1e-9);
             assert!(own.depth(0.0, 0.0) > 0.5, "a part on itself: {}", own.depth(0.0, 0.0));
         }
         // The bar fits the C's mouth exactly: free along a crack of no width.
-        let nofit = NoFit::new(&pieces[0], &pieces[2], 32, 1e-9, true);
+        let nofit = NoFit::new(&pieces[0], &pieces[2], 32, 1e-9);
         assert_eq!(nofit.depth(4.0, 3.0), 0.0);
         assert!((nofit.depth(4.0, 3.01) - 0.01).abs() < 1e-9);
     }

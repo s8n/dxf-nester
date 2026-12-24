@@ -1,12 +1,16 @@
 //! Overlap minimisation on exact outlines, for strips at spacing 0 whose parts
 //! have no holes: the slow counterpart of squeeze.rs. How much two parts
-//! overlap is how deep one sits in the other (nfp.rs), looked up in tens of
-//! nanoseconds, and positions are not bound to a grid. The search is built
+//! overlap is how deep one sits in the other (nfp.rs), a quick lookup, and
+//! positions are not bound to a grid. The search is built
 //! like sparrow's (Gardeyn, Vanden Berghe, Wauters 2025): shorten the strip,
 //! move overlapping parts one at a time to where they overlap least, make
 //! stubborn pairs count for more, and after a length that cannot be resolved
 //! swap two large parts and try again; at the end, small steps from the
-//! shortest layout.
+//! shortest layout. Two things are not sparrow's: the best place for a part is
+//! solved for, not felt for by random steps (Search::press), and while a layout
+//! is being separated a linear program keeps trying to finish it by moving all
+//! parts at once (together.rs), which takes any length below the best and need
+//! not reach the one aimed at.
 
 use crate::compact::compact_sharing;
 use crate::driver::NestResult;
@@ -35,19 +39,8 @@ pub struct SeparateConfig {
     pub anywhere: usize,
     pub refine: usize,
     /// Refine by solving for the best place (Search::press) in at most this
-    /// many rounds; 0: by random steps.
+    /// many rounds.
     pub press: usize,
-    /// How often (0 to 1) a layout given up on is disturbed in another way
-    /// than by swapping two large parts: `trade`, the strip's two halves at a
-    /// random line change places; `scatter`, a few parts around a random
-    /// point go anywhere.
-    pub trade: f64,
-    pub scatter: f64,
-    /// Overlap costs its depth to this power (0.5 or 1) times the pair's size.
-    pub root: bool,
-    /// How much shared area and (with area above 0) depth count in that cost.
-    pub area: f64,
-    pub depth: f64,
     /// Move all parts at once (together.rs): shorten every resolved layout
     /// that way, and try it on layouts that were nearly resolved.
     pub together: bool,
@@ -74,11 +67,6 @@ impl Default for SeparateConfig {
             anywhere: 20,
             refine: 6,
             press: 8,
-            trade: 0.0,
-            scatter: 0.0,
-            root: false,
-            area: 0.0,
-            depth: 1.0,
             together: true,
             every: 10,
             grid: 32,
@@ -236,9 +224,6 @@ struct Tables {
     scale: Vec<f64>,
     width: f64,
     tol: f64,
-    root: bool,
-    area: f64,
-    depth_share: f64,
     /// The biggest parts, that make up three quarters of all hulls.
     large: Vec<usize>,
     /// No strip is shorter.
@@ -263,17 +248,10 @@ impl Tables {
         }
     }
 
-    /// What an overlap this deep costs before weighting: the depth, plus the
-    /// shared area over the pair's size (a length), so that a long overlap
-    /// costs more than a corner in as deep, and sliding along pays.
+    /// What an overlap this deep costs before weighting.
     #[inline(always)]
-    fn penalty(&self, depth: f64, pair: usize, a: usize, b: usize, dx: f64, dy: f64) -> f64 {
-        let mut length = depth;
-        if self.area > 0.0 {
-            let nofit = if a <= b { self.nofit[a * self.shapes.len() + b].as_ref().unwrap().shared(dx, dy) } else { self.nofit[b * self.shapes.len() + a].as_ref().unwrap().shared(-dx, -dy) };
-            length = self.depth_share * depth + self.area * nofit / self.scale[pair];
-        }
-        (if self.root { (length * self.scale[pair]).sqrt() } else { length }) * self.scale[pair]
+    fn penalty(&self, depth: f64, pair: usize) -> f64 {
+        depth * self.scale[pair]
     }
 }
 
@@ -301,7 +279,7 @@ impl Search<'_> {
             let depth = self.depth(shape, layout.shape[j], dx, dy);
             if depth > 0.0 {
                 let pair = i * self.n + j;
-                sum += self.penalty(depth, pair, shape, layout.shape[j], dx, dy) * state.weight[pair];
+                sum += self.penalty(depth, pair) * state.weight[pair];
             }
             sum <= limit
         });
@@ -321,7 +299,7 @@ impl Search<'_> {
                 let layout = &state.layout;
                 let (a, b, dx, dy) = (layout.shape[i], layout.shape[j], layout.x[j] - layout.x[i], layout.y[j] - layout.y[i]);
                 let depth = self.depth(a, b, dx, dy);
-                let loss = if depth > 0.0 { self.penalty(depth, i * self.n + j, a, b, dx, dy) } else { 0.0 };
+                let loss = if depth > 0.0 { self.penalty(depth, i * self.n + j) } else { 0.0 };
                 state.loss[i * self.n + j] = loss;
                 state.loss[j * self.n + i] = loss;
             }
@@ -336,42 +314,6 @@ impl Search<'_> {
 
     fn total(&self, state: &State) -> f64 {
         state.loss.iter().sum::<f64>() / 2.0
-    }
-
-    /// Steps along the axes and diagonals from `spot` to lower cost, halving the step when none helps.
-    fn descend(&mut self, state: &State, i: usize, mut spot: Spot, len: f64, step: f64, least: f64, rng: &mut Rng) -> Spot {
-        let (mut step_x, mut step_y) = (step, step);
-        let (max_x, max_y) = (self.width - self.shapes[spot.shape].w, len - self.shapes[spot.shape].h);
-        while (step_x > least || step_y > least) && spot.cost > 0.0 {
-            let axis = rng.below(4);
-            let (dx, dy) = match axis {
-                0 => (step_x, 0.0),
-                1 => (0.0, step_y),
-                2 => (step_x, step_y),
-                _ => (step_x, -step_y),
-            };
-            let mut better = None;
-            for sign in [1.0, -1.0] {
-                let (x, y) = ((spot.x + sign * dx).clamp(0.0, max_x), (spot.y + sign * dy).clamp(0.0, max_y));
-                let limit = better.map_or(spot.cost, |s: Spot| s.cost);
-                let cost = self.cost(state, i, spot.shape, x, y, limit);
-                if cost < limit {
-                    better = Some(Spot { cost, x, y, ..spot });
-                }
-            }
-            let factor = if better.is_some() { 1.1 } else { 0.5 };
-            let factor = if axis >= 2 && better.is_none() { std::f64::consts::FRAC_1_SQRT_2 } else { factor };
-            if axis != 1 {
-                step_x *= factor;
-            }
-            if axis != 0 {
-                step_y *= factor;
-            }
-            if let Some(spot_found) = better {
-                spot = spot_found;
-            }
-        }
-        spot
     }
 
     /// The cost at the spot, and the way out of every part that i overlaps there, as lines.
@@ -398,7 +340,7 @@ impl Search<'_> {
                 if depth > tables.tol {
                     let (nx, ny) = (mx / depth, my / depth);
                     let pair = i * tables.n + j;
-                    let cost = tables.penalty(depth, pair, one, two, dx, dy) * state.weight[pair];
+                    let cost = tables.penalty(depth, pair) * state.weight[pair];
                     sum += cost;
                     if pushes.len() == PUSHES {
                         pushes.remove(0);
@@ -521,10 +463,10 @@ impl Search<'_> {
             }
         }
         for spot in best.clone() {
-            let found = if cfg.press > 0 { self.press(state, i, spot, len, cfg.press, best[0].cost) } else { self.descend(state, i, spot, len, 0.25 * least_side, 0.02 * least_side, rng) };
+            let found = self.press(state, i, spot, len, cfg.press, best[0].cost);
             offer(&mut best, found);
         }
-        let last = if cfg.press > 0 { best[0] } else { self.descend(state, i, best[0], len, 0.01 * least_side, 0.001 * least_side, rng) };
+        let last = best[0];
         let last = if last.cost < here.cost { last } else { here };
         state.layout.shape[i] = last.shape;
         state.layout.x[i] = last.x;
@@ -785,38 +727,6 @@ impl<F: Fn(&SeparateReport) -> f64> Run<'_, F> {
 
     /// Two large parts of different kinds trade places, and small parts under where one lands go where it was.
     fn disrupt(&mut self, large: &[usize], len: f64) {
-        let kind = self.rng.unit();
-        let n = self.search.n;
-        if kind < self.cfg.trade {
-            let line = (0.15 + 0.7 * self.rng.unit()) * len;
-            let layout = self.state.layout.clone();
-            for i in 0..n {
-                let middle = layout.y[i] + self.search.shapes[layout.shape[i]].h / 2.0;
-                let y = if middle < line { layout.y[i] + len - line } else { layout.y[i] - line };
-                self.put(i, layout.shape[i], layout.x[i], y, len);
-            }
-            return;
-        }
-        if kind < self.cfg.trade + self.cfg.scatter {
-            let (x, y) = (self.rng.unit() * self.search.width, self.rng.unit() * len);
-            let layout = &self.state.layout;
-            let mut near: Vec<(f64, usize)> = (0..n)
-                .map(|i| {
-                    let shape = &self.search.shapes[layout.shape[i]];
-                    ((layout.x[i] + shape.w / 2.0 - x).powi(2) + (layout.y[i] + shape.h / 2.0 - y).powi(2), i)
-                })
-                .collect();
-            near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-            for &(_, i) in near.iter().take(2 + self.rng.below(4)) {
-                let options = &self.search.choices[i];
-                let shape = options[self.rng.below(options.len())];
-                let (x, y) = (self.rng.unit() * (self.search.width - self.search.shapes[shape].w), self.rng.unit() * (len - self.search.shapes[shape].h).max(0.0));
-                if self.search.shapes[shape].h <= len {
-                    self.put(i, shape, x, y, len);
-                }
-            }
-            return;
-        }
         if large.len() < 2 {
             return;
         }
@@ -1061,7 +971,7 @@ pub fn separate_strip<F: Fn(&SeparateReport) -> f64 + Sync>(ctx: &NestContext, r
     let mut nofit: Vec<Option<NoFit>> = Vec::with_capacity(count * count);
     for a in 0..count {
         for b in 0..count {
-            nofit.push((a <= b).then(|| NoFit::new(&shapes[a].pieces, &shapes[b].pieces, cfg.grid, tol, cfg.area > 0.0)));
+            nofit.push((a <= b).then(|| NoFit::new(&shapes[a].pieces, &shapes[b].pieces, cfg.grid, tol)));
         }
     }
     let mut scale = vec![0.0; n * n];
@@ -1089,7 +999,7 @@ pub fn separate_strip<F: Fn(&SeparateReport) -> f64 + Sync>(ctx: &NestContext, r
     let area: f64 = result.placements.iter().map(|pl| ctx.parts.iter().find(|p| p.id == pl.part_id).unwrap().area).sum();
     let floor_len = floor_len.max(area / width);
 
-    let tables = Tables { n, shapes, choices, nofit, scale, width, tol, root: cfg.root, area: cfg.area, depth_share: cfg.depth, large, floor_len };
+    let tables = Tables { n, shapes, choices, nofit, scale, width, tol, large, floor_len };
     let start_len = (0..n).map(|i| layout.y[i] + tables.shapes[layout.shape[i]].h).fold(0.0, f64::max);
     let configs: Vec<SeparateConfig> = (0..runs.max(1) as u64).map(|k| SeparateConfig { seed: cfg.seed.wrapping_mul(1000).wrapping_add(k), ..cfg.clone() }).collect();
     let mut walkers: Vec<Run<F>> = configs
