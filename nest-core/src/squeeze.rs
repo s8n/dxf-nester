@@ -652,7 +652,7 @@ fn exact_layout(ctx: &NestContext, shapes: &[Shape], state: &State, ids: &[i32],
     (compact.placements, compact.extents)
 }
 
-fn result_of(ctx: &NestContext, input: &NestResult, placements: Vec<Placement>, extents: &[(f64, f64)]) -> NestResult {
+pub(crate) fn result_of(ctx: &NestContext, input: &NestResult, placements: Vec<Placement>, extents: &[(f64, f64)]) -> NestResult {
     let margin = ctx.margin;
     let (extent_w, extent_h) = extents.first().copied().unwrap_or((0.0, 0.0));
     let sheets = vec![SheetInfo { used_w: extent_w + margin, used_h: extent_h + margin, placed: placements.len() as u32 }];

@@ -48,6 +48,8 @@ pub mod driver;
 pub mod grid;
 pub mod leftover;
 pub mod nest;
+pub mod separate;
+pub mod nfp;
 pub mod squeeze;
 pub mod trig;
 
