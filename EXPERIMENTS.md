@@ -11,7 +11,9 @@ geometric mean over jobs. Unless it says otherwise a comparison is at the app's
 default of 200 extra layouts. Results are deterministic, so a difference in stock is
 real; times are rough, most were taken with other work on the machine. "Academic" is
 the 16 ESICUP strip instances, "real" the 23 jobs on fixed sheets from open-hardware
-projects and the repository's fixtures.
+projects and the repository's fixtures. Academic figures from before 2026-12-24 were
+measured with some instances laid the wrong way round in the strip; see "Exact shapes:
+our own search on no-fit regions".
 
 ## Adopted
 
@@ -1042,6 +1044,73 @@ web worker. Not adopted as the engine: the real jobs, which are what the app is 
 come out worse without holes. Left open: sparrow as an extra run on strip jobs
 started from our nest, keeping the shorter, which only pays where holes do not matter.
 
+### Exact shapes: our own search on no-fit regions (academic strips, branch experiment)
+
+`nest-core/src/separate.rs`, with `nfp.rs` and `together.rs`; measured with
+`nest-core/examples/separate.rs`. Not used by the app or the WebAssembly module. It takes
+strips at spacing 0 whose parts have a single outline (no holes), which the academic
+instances are and most real jobs are not.
+
+**The benchmark was wrong first.** The ESICUP files fix the strip's height (y) and leave
+its length (x) open. The loader took that height as our strip width (x) without turning
+the pieces, so pieces that may not turn by 90 degrees lay the wrong way in the strip:
+another problem than the published one, on albano, blaz, dagli, dighe1, dighe2, han,
+shapes0, shapes1, shirts, swim and trousers. It came out because every variant of the new
+search stalled at 86 % on trousers, where sparrow (given the original files) passed 88 %
+in three seconds. Fixed in `bench/lib.ts` with a quarter turn. **Academic densities and
+stock elsewhere in this file, from before the fix, compare our versions with each other
+but not with published figures or with sparrow.**
+
+How it works:
+
+- **No-fit regions as a lookup** (`nfp.rs`). How much two parts overlap is how deep one
+  sits in the other: the shortest shift that parts them. Outlines are cut into convex
+  pieces; the region's border is what is left of the pieces' Minkowski differences after
+  taking away what lies inside another one, so no polygon union is needed, and slots and
+  single points of an exact fit survive. A 32 x 32 grid per pair of shapes says which few
+  half-planes and border stretches matter.
+- **The outer search is sparrow's**: shorten, move overlapping parts one at a time, raise
+  the weight of pairs that go on overlapping, swap two large parts after a failure.
+- **The best place is solved for** (`Search::press`). Near a position each overlap is a
+  straight line the part should be beyond, so the least weighted overlap is at a crossing
+  of two such lines; go there, add the lines found there, repeat. Replaces random steps
+  along the axes.
+- **All parts at once** (`together.rs`). Every pair is held apart by straight lines and a
+  linear program finds the shifts that make the strip shortest (Li & Milenkovic; Gomes &
+  Oliveira). A small interior point solver, about 0.2 ms a program. It is run on every
+  resolved layout and also *during* separation: a layout with small overlaps left often
+  comes out free of them and shorter than the best, though not at the length aimed at.
+- Several runs on threads share the tables; at four points the half that is behind goes
+  on from the layouts of the half that is ahead. With a budget in evaluations a result is
+  the same every time (byte for byte, tested), whatever the threads do.
+
+Density in %, 4 threads, one job at a time on the same 4-core machine, every one of our
+layouts checked with `check.rs`, no faults. "Before" is best of 8 tightening runs at the
+default budget, about 84 s of CPU time a job; ours and sparrow (0.3.0, 4 workers) had
+60 s of wall time, 240 s of CPU time; two seeds each, their mean, and our better one.
+"Paper" is sparrow's mean over its published runs of 1200 s on a faster machine.
+
+(Table to follow: the final runs are still being made.)
+
+What was tried on the way (8 to 30 s a run, 2 to 4 seeds, corrected instances unless
+said otherwise). Two sets of runs with the same settings differed by up to 0.3 points
+on the mean of the 16 jobs, so less than that says nothing:
+
+| Idea | Result |
+|---|---|
+| Overlap costs the square root of its depth (sparrow's root) | Worse than plain depth on 6 hard jobs, 80.3 against 80.8; without press() too (before the fix: 84.2 against 84.8) |
+| Without the linear program | Worst of 8 variants on swim and shirts, 80.6 against 81.0 |
+| Shared area added to the depth, so that long overlaps cost more | Nothing (81.28 with, 81.28 without); removed |
+| Starting from random positions in a loose strip | Worse, 80.8 against 81.3 |
+| Giving a length up after 1 attempt without progress, not 3 | Better on swim and shirts, 81.5 against 81.0; adopted |
+| Patience 50, 100 or 200 sweeps; steps of 0.2, 0.5 or 1 %; 3, 6 or 10 spots refined | All within the noise |
+| Other ways to disturb a stuck layout: the strip's halves trade places; a few parts scattered | Nothing that held up with 3 seeds; removed |
+| Swapping parts drawn by how hard they press in the linear program (its dual values), so that swaps hit what holds the length | 80.7 against 81.1; removed |
+| Runs sharing their best 0, 3 or 11 times on the way | 81.8, 82.1, 81.7; 4 rounds kept |
+
+Not done: spacing (the outlines would have to grow by half of it, with round corners),
+holes, wiring into the app (threads there are web workers), a WebAssembly timing.
+
 ## Not tried
 
 - **Several strip widths in Auto mode**, keeping the smallest bounding area. The
@@ -1110,6 +1179,7 @@ code follows it; the main ones used are also listed in [`README.md`](README.md#p
 | Umetani, Murakami (2022). *Coordinate descent heuristics for the irregular strip packing problem of rasterized shapes.* arXiv:2104.04525 | Formulation and method sections | Overlap minimisation on a pixel grid, the closest of that family to this engine's representation. Time limits of 1200 s and up. Relevant only for a slow mode. |
 | Sato, Martins, Gomes, Tsuzuki (2019). *Raster penetration map applied to the irregular packing problem.* EJOR 279. doi:10.1016/j.ejor.2019.06.008 | The penetration map and the performance discussion | The same family: penetration depths precomputed per pair of parts on a grid. About 480 s per instance. Relevant only for a slow mode; with Umetani & Murakami the one to read for a raster version. Not reread for push-apart; its idea of a table per pair of orientations by offset was the first representation in push-apart (cell counts, not depths) and was dropped for memory and the cost of filling it. |
 | Elkeran (2013). *A new approach for sheet nesting problem using guided cuckoo search and pairwise clustering.* EJOR 231. doi:10.1016/j.ejor.2013.06.020 | The clustering section and the results summary | Pairwise clustering was tested and not adopted (above). The rest is overlap minimisation again. No need to return to the clustering part. |
+| Li, Milenkovic (1995). *Compaction and separation algorithms for non-convex polygons and their applications.* EJOR 84. | From knowledge of the method, not reread | **Used** in `together.rs` (branch experiment): hold each pair apart by half-planes near where they are, solve a linear program for all shifts, repeat. |
 | Dowsland, Dowsland, Bennell (1998). *Jostling for position: local improvement for irregular cutting patterns.* JORS 49. doi:10.1057/palgrave.jors.2600563 | Method and conclusions | Jostling was tested and not adopted (above). Done with. |
 | Bennell, Song (2010). *A beam search implementation for the irregular shape packing problem.* J. Heuristics 16. doi:10.1007/s10732-008-9095-x | The revised TOPOS section | Untested here. Its placement criteria (strip length, overlap of bounding rectangles, rectangle enclosure, each in an "incentive" and a "balance" form) are the place to start if dynamic choice of the next part is ever tried. |
 | Duin, Voß (1999). *The pilot method: a strategy for heuristic repetition with application to the Steiner problem in graphs.* Networks 34(3). doi:10.1002/(SICI)1097-0037(199910)34:3<181::AID-NET2>3.0.CO;2-Y | Abstract, introduction and the general formulation (read on `idea/pilot-lookahead`) | Tested as the look-ahead for big parts (above): a small, consistent gain on fixed sheets at 200 layouts and more, none at 100. Its ideas for cutting the cost (look ahead only for some decisions, filter candidates first) are what the test used. Nothing more needed from it. |
@@ -1118,7 +1188,7 @@ code follows it; the main ones used are also listed in [`README.md`](README.md#p
 | Egeblad, Nielsen, Odgaard (2007). *Fast neighborhood search for two- and three-dimensional nesting problems.* EJOR 183. doi:10.1016/j.ejor.2005.11.063 | Method outline, local search, guided local search, results | The simplest statement of overlap minimisation: shorten the strip, then repeatedly slide ONE part along x or along y to the position of least overlap with the others (overlap measured as area), with penalties on pairs that keep overlapping to escape local minima. 10 minutes per run in the paper. The move is the natural one for a pixel grid (overlap along a line is a count of shared cells per offset), so this is the paper to start from for a push-apart step. **Used** in push-apart (`squeeze.rs`): its move, and its line search as sums of trapezoids over runs of cells. Its penalty scheme as written did not escape the single-cell overlaps of a grid. |
 | Umetani, Yagiura, Imahori, Imamichi, Nonobe, Ibaraki (2009). *Solving the irregular strip packing problem via guided local search for overlap minimization.* Int. Trans. Oper. Res. 16. doi:10.1111/j.1475-3995.2009.00707.x | Outline of the whole algorithm | The outer loop the later papers reuse: if the layout is feasible shorten the strip by a rate and drop the protruding parts at random places, else lengthen it a little; resolve overlap in between. 1200 s per instance. Read with Egeblad. Tried in push-apart with its parameters (2 % / 0.5 %, weights raised by overlap over the largest): nothing gained on a grid; sparrow's schedule replaced it. |
 | Imamichi, Yagiura, Nagamochi (2009). *An iterated local search algorithm based on nonlinear programming for the irregular strip packing problem.* Discrete Optim. 6. doi:10.1016/j.disopt.2009.04.002 | The overlap-minimisation and separation sections | Swaps two parts, then moves ALL parts at once to reduce overlap, by a quasi-Newton method on penetration depths from no-fit polygons. Needs no-fit polygons and a continuous optimiser; far from this engine. Low priority. |
-| Gomes, Oliveira (2006). *Solving irregular strip packing problems by hybridising simulated annealing and linear programming.* EJOR 171(3). doi:10.1016/j.ejor.2004.09.008 | The hybrid algorithm section | Never accepts an overlapping layout: a move swaps two parts in the layout, then compaction and separation (linear programs over no-fit polygons) repair it, under simulated annealing. In spirit a ruin-and-recreate of two parts with a worse-result-now-and-then acceptance rule, which supports trying that here. 22 s to 173 minutes per run. The linear programs themselves need no-fit polygons. |
+| Gomes, Oliveira (2006). *Solving irregular strip packing problems by hybridising simulated annealing and linear programming.* EJOR 171(3). doi:10.1016/j.ejor.2004.09.008 | The hybrid algorithm section | Never accepts an overlapping layout: a move swaps two parts in the layout, then compaction and separation (linear programs over no-fit polygons) repair it, under simulated annealing. In spirit a ruin-and-recreate of two parts with a worse-result-now-and-then acceptance rule, which supports trying that here. 22 s to 173 minutes per run. The linear programs themselves need no-fit polygons; with those (`nfp.rs`) they turned out cheap and useful, see "our own search on no-fit regions". |
 | Liu, Fu, Zhou, Mao, Fu (2026). *MergeDJD: a fast constructive algorithm with piece merging for the two-dimensional irregular bin packing problem.* arXiv:2603.00484 | Not read | Found in the search, title only. Bin packing (fixed sheets) with piece merging, so possibly relevant to multi-sheet jobs; given how clustering fared, expectations are low. |
 | Andrade, Birgin, Morabito (2013). *Two-stage two-dimensional guillotine cutting stock problems with usable leftover.* | Not read | Found in the search. Rectangles and guillotine cuts; of interest only for how usable leftover is defined. |
 | Schrimpf, Schneider, Stamm-Wilbrandt, Dueck (2000). *Record breaking optimization results using the ruin and recreate principle.* J. Comput. Phys. 159(2). doi:10.1006/jcph.1999.6413 | Sections I to III (read on `idea/ruin-and-recreate`) | Tested as ruin and recreate on multi-sheet jobs (above): a small gain that depends on the random stream and adds little to the pilot's. Its point that large ruins suit problems with "discontinuous" objectives did not hold on strips here: greedy refilling of holes lost to new orders. |
