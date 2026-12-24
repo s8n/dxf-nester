@@ -1090,7 +1090,36 @@ default budget, about 84 s of CPU time a job; ours and sparrow (0.3.0, 4 workers
 60 s of wall time, 240 s of CPU time; two seeds each, their mean, and our better one.
 "Paper" is sparrow's mean over its published runs of 1200 s on a faster machine.
 
-(Table to follow: the final runs are still being made.)
+| job | before | sparrow 60 s | ours 60 s | ours, better seed | paper, 1200 s | best published |
+|---|---|---|---|---|---|---|
+| albano | 87.82 | 88.51 | 89.07 | 89.24 | 89.46 | 89.82 |
+| blaz | 81.10 | 83.04 | 84.22 | 84.49 | 84.67 | 86.23 |
+| dagli | 87.04 | 86.64 | 89.54 | 89.78 | 89.23 | 90.17 |
+| dighe1 | 98.71 | 99.91 | 100.00 | 100.00 | – | 100.00 |
+| dighe2 | 98.82 | 99.95 | 100.00 | 100.00 | – | 100.00 |
+| fu | 89.59 | 90.44 | 92.17 | 92.40 | 92.25 | 92.41 |
+| han | 78.67 | 80.66 | 82.36 | 82.42 | – | – |
+| jakobs1 | 88.05 | 89.08 | 89.09 | 89.09 | 89.08 | 89.26 |
+| jakobs2 | 80.42 | 83.91 | 85.18 | 85.57 | 84.89 | 87.73 |
+| mao | 83.39 | 84.19 | 85.54 | 86.60 | 86.09 | 86.87 |
+| marques | 89.18 | 89.40 | 90.78 | 90.81 | 90.91 | 92.02 |
+| shapes0 | 66.26 | 67.18 | 68.79 | 68.79 | 68.58 | 69.98 |
+| shapes1 | 71.25 | 73.86 | 75.28 | 75.28 | 75.74 | 76.73 |
+| shirts | 86.59 | 88.61 | 88.17 | 88.23 | 89.72 | 90.92 |
+| swim | 74.15 | 77.02 | 76.73 | 76.78 | 78.30 | 79.83 |
+| trousers | 90.09 | 90.67 | 91.36 | 91.53 | 91.79 | 92.62 |
+| **average** | 84.45 | 85.82 | 86.77 | 86.94 | | |
+
+- Against sparrow at equal time: ahead on 14 of 16 by the mean of two seeds (jakobs1 by
+  next to nothing), behind on shirts and swim, the jobs with the most evaluations to do.
+- Against sparrow's published 1200 s, on the 13 jobs with a figure: 85.07 against 85.44.
+- Only the jigsaws reach the best published figure. In single runs while tuning, jakobs2
+  (87.73) and shapes1 (76.73) equalled it and one shapes0 run printed 70.00 (69.98
+  published), but those layouts were not saved, so they are not claimed.
+- "Before" had about a third of the CPU time. On one core for 8 s a job, an early version
+  of the new search already averaged 85.26.
+- The first version run at 60 s averaged 86.98 (one seed), no worse than the final one
+  here: the tuning after it, chosen on 15 to 20 s runs, shows no gain at 60 s.
 
 What was tried on the way (8 to 30 s a run, 2 to 4 seeds, corrected instances unless
 said otherwise). Two sets of runs with the same settings differed by up to 0.3 points

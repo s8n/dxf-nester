@@ -3,41 +3,41 @@
     "placed": 24,
     "pieces": 24,
     "sheets": 1,
-    "consumed": 10591.746752334015,
+    "consumed": 10918.289230769231,
     "ideal": 8705.466326530612,
-    "seconds": 0.057773747000000014
+    "seconds": 0.028774951999999986
   },
   "esicup-blaz": {
     "placed": 28,
     "pieces": 28,
     "sheets": 1,
-    "consumed": 30.566666666666663,
+    "consumed": 29.58888888888889,
     "ideal": 21.6,
-    "seconds": 0.16919942599999996
+    "seconds": 0.036669447999999986
   },
   "esicup-dagli": {
     "placed": 30,
     "pieces": 30,
     "sheets": 1,
-    "consumed": 62.03333333333333,
+    "consumed": 63.327126436781604,
     "ideal": 50.575,
-    "seconds": 0.170408528
+    "seconds": 0.03540219400000001
   },
   "esicup-dighe1": {
     "placed": 16,
     "pieces": 16,
     "sheets": 1,
-    "consumed": 155.52797385620917,
+    "consumed": 144.7252611019233,
     "ideal": 100,
-    "seconds": 0.20162285900000002
+    "seconds": 0.037192025999999996
   },
   "esicup-dighe2": {
     "placed": 10,
     "pieces": 10,
     "sheets": 1,
-    "consumed": 141.54615384615386,
+    "consumed": 143.7222222222222,
     "ideal": 100,
-    "seconds": 0.13179388999999997
+    "seconds": 0.024896979999999985
   },
   "esicup-fu": {
     "placed": 12,
@@ -45,15 +45,15 @@
     "sheets": 1,
     "consumed": 38,
     "ideal": 28.5,
-    "seconds": 0.190532255
+    "seconds": 0.05306080800000006
   },
   "esicup-han": {
     "placed": 23,
     "pieces": 23,
     "sheets": 1,
-    "consumed": 51,
+    "consumed": 54,
     "ideal": 33.793103448275865,
-    "seconds": 0.14291172499999993
+    "seconds": 0.03510446999999999
   },
   "esicup-jakobs1": {
     "placed": 25,
@@ -61,7 +61,7 @@
     "sheets": 1,
     "consumed": 13,
     "ideal": 9.8,
-    "seconds": 0.05343264800000003
+    "seconds": 0.021353341999999997
   },
   "esicup-jakobs2": {
     "placed": 25,
@@ -69,63 +69,63 @@
     "sheets": 1,
     "consumed": 28,
     "ideal": 19.3,
-    "seconds": 0.06642620800000003
+    "seconds": 0.029314942999999972
   },
   "esicup-mao": {
     "placed": 20,
     "pieces": 20,
     "sheets": 1,
-    "consumed": 1934.9404705863287,
+    "consumed": 1924.550742567351,
     "ideal": 1473.9674509803922,
-    "seconds": 0.045966154000000016
+    "seconds": 0.019808414999999968
   },
   "esicup-marques": {
     "placed": 24,
     "pieces": 24,
     "sheets": 1,
-    "consumed": 83.7042612942613,
+    "consumed": 82.8529049382716,
     "ideal": 69.17307692307692,
-    "seconds": 0.159177729
+    "seconds": 0.03742377399999987
   },
   "esicup-shapes0": {
     "placed": 43,
     "pieces": 43,
     "sheets": 1,
-    "consumed": 68.53333333333333,
+    "consumed": 69.53333333333333,
     "ideal": 39.9,
-    "seconds": 0.11072762599999998
+    "seconds": 0.033519080999999916
   },
   "esicup-shapes1": {
     "placed": 43,
     "pieces": 43,
     "sheets": 1,
-    "consumed": 61.022222222222226,
+    "consumed": 65.53333333333333,
     "ideal": 39.9,
-    "seconds": 0.135040735
+    "seconds": 0.04067276700000002
   },
   "esicup-shirts": {
     "placed": 99,
     "pieces": 99,
     "sheets": 1,
-    "consumed": 65.75555555555556,
+    "consumed": 66.34444444444442,
     "ideal": 54,
-    "seconds": 0.13906510300000008
+    "seconds": 0.04952051099999994
   },
   "esicup-swim": {
     "placed": 48,
     "pieces": 48,
     "sheets": 1,
-    "consumed": 6596.357727970277,
+    "consumed": 6909.4364201636745,
     "ideal": 4423.03633518776,
-    "seconds": 0.20689120500000002
+    "seconds": 0.08574257199999988
   },
   "esicup-trousers": {
     "placed": 64,
     "pieces": 64,
     "sheets": 1,
-    "consumed": 264.2394444444444,
+    "consumed": 254,
     "ideal": 217.80379746835442,
-    "seconds": 0.137469378
+    "seconds": 0.05659031899999991
   },
   "voron0-panels": {
     "placed": 11,
