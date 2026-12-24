@@ -64,8 +64,8 @@ impl Default for SeparateConfig {
             seed: 0,
             explore: 0.8,
             shrink: 0.005,
-            max_stall: 60,
-            strikes: 3,
+            max_stall: 100,
+            strikes: 1,
             compress_from: 0.003,
             compress_to: 0.0003,
             compress_stall: 40,
@@ -77,7 +77,7 @@ impl Default for SeparateConfig {
             trade: 0.0,
             scatter: 0.0,
             root: false,
-            area: 3.0,
+            area: 0.0,
             depth: 1.0,
             together: true,
             every: 10,
@@ -151,10 +151,55 @@ struct Layout {
     y: Vec<f64>,
 }
 
+/// How many boxes Boxes::meeting() tests at a time.
+const LANES: usize = 16;
+
+/// The parts' boxes, in single precision and a hair too large, so that a box
+/// that meets another is never missed (one that just does not may be reported).
+#[derive(Clone)]
+struct Boxes {
+    lanes: Vec<[[f32; LANES]; 4]>,
+    hair: f64,
+}
+
+impl Boxes {
+    fn new(n: usize, hair: f64) -> Boxes {
+        let nowhere = [[f32::INFINITY; LANES], [f32::INFINITY; LANES], [f32::NEG_INFINITY; LANES], [f32::NEG_INFINITY; LANES]];
+        Boxes { lanes: vec![nowhere; n.div_ceil(LANES)], hair }
+    }
+
+    fn set(&mut self, i: usize, x0: f64, y0: f64, x1: f64, y1: f64) {
+        let lane = &mut self.lanes[i / LANES];
+        for (side, value) in [x0 - self.hair, y0 - self.hair, x1 + self.hair, y1 + self.hair].into_iter().enumerate() {
+            lane[side][i % LANES] = value as f32;
+        }
+    }
+
+    /// Calls `each` with every part whose box meets this one, until it returns false.
+    #[inline(always)]
+    fn meeting(&self, x0: f64, y0: f64, x1: f64, y1: f64, mut each: impl FnMut(usize) -> bool) {
+        let (x0, y0, x1, y1) = (x0 as f32, y0 as f32, x1 as f32, y1 as f32);
+        for (index, lane) in self.lanes.iter().enumerate() {
+            let mut meets = [0u8; LANES];
+            for k in 0..LANES {
+                meets[k] = ((lane[0][k] < x1) & (lane[1][k] < y1) & (lane[2][k] > x0) & (lane[3][k] > y0)) as u8;
+            }
+            let mut left = u128::from_le_bytes(meets);
+            while left != 0 {
+                let k = left.trailing_zeros() as usize / 8;
+                left &= left - 1;
+                if !each(index * LANES + k) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
 struct State {
     layout: Layout,
-    /// Per part x, y, x + w, y + h, as the layout has it (kept by Search::refresh).
-    boxes: Vec<[f64; 4]>,
+    /// The boxes of the layout's parts (kept by Search::refresh).
+    boxes: Boxes,
     /// Cost of each pair's overlap before weighting, n x n.
     loss: Vec<f64>,
     weight: Vec<f64>,
@@ -206,15 +251,7 @@ struct Search<'a> {
     evals: u64,
 }
 
-impl std::ops::Deref for Search<'_> {
-    type Target = Tables;
-    #[inline(always)]
-    fn deref(&self) -> &Tables {
-        self.tables
-    }
-}
-
-impl Search<'_> {
+impl Tables {
     #[inline(always)]
     fn depth(&self, a: usize, b: usize, dx: f64, dy: f64) -> f64 {
         let count = self.shapes.len();
@@ -238,40 +275,47 @@ impl Search<'_> {
         }
         (if self.root { (length * self.scale[pair]).sqrt() } else { length }) * self.scale[pair]
     }
+}
 
+impl std::ops::Deref for Search<'_> {
+    type Target = Tables;
+    #[inline(always)]
+    fn deref(&self) -> &Tables {
+        self.tables
+    }
+}
+
+impl Search<'_> {
     /// The weighted overlap of part i as `shape` at (x, y); some number above `limit` once it is known to be above.
     #[inline]
     fn cost(&mut self, state: &State, i: usize, shape: usize, x: f64, y: f64, limit: f64) -> f64 {
         self.evals += 1;
         let (w, h) = (self.shapes[shape].w, self.shapes[shape].h);
         let layout = &state.layout;
-        let (x1, y1) = (x + w, y + h);
         let mut sum = 0.0;
-        for (j, b) in state.boxes.iter().enumerate() {
-            // One branch, rarely taken, instead of four that cannot be predicted.
-            if !((b[0] < x1) & (b[1] < y1) & (b[2] > x) & (b[3] > y)) || j == i {
-                continue;
+        state.boxes.meeting(x, y, x + w, y + h, |j| {
+            if j == i {
+                return true;
             }
-            let (dx, dy) = (b[0] - x, b[1] - y);
+            let (dx, dy) = (layout.x[j] - x, layout.y[j] - y);
             let depth = self.depth(shape, layout.shape[j], dx, dy);
             if depth > 0.0 {
                 let pair = i * self.n + j;
                 sum += self.penalty(depth, pair, shape, layout.shape[j], dx, dy) * state.weight[pair];
-                if sum > limit {
-                    return sum;
-                }
             }
-        }
+            sum <= limit
+        });
         sum
     }
 
-    fn box_of(&self, layout: &Layout, i: usize) -> [f64; 4] {
+    fn set_box(&self, state: &mut State, i: usize) {
+        let layout = &state.layout;
         let shape = &self.shapes[layout.shape[i]];
-        [layout.x[i], layout.y[i], layout.x[i] + shape.w, layout.y[i] + shape.h]
+        state.boxes.set(i, layout.x[i], layout.y[i], layout.x[i] + shape.w, layout.y[i] + shape.h);
     }
 
     fn refresh(&self, state: &mut State, i: usize) {
-        state.boxes[i] = self.box_of(&state.layout, i);
+        self.set_box(state, i);
         for j in 0..self.n {
             if j != i {
                 let layout = &state.layout;
@@ -336,31 +380,34 @@ impl Search<'_> {
         let (w, h) = (self.shapes[spot.shape].w, self.shapes[spot.shape].h);
         let count = self.shapes.len();
         let mut sum = 0.0;
-        for (j, b) in state.boxes.iter().enumerate() {
-            if !((b[0] < spot.x + w) & (b[1] < spot.y + h) & (b[2] > spot.x) & (b[3] > spot.y)) || j == i {
-                continue;
+        let tables = self.tables;
+        let pushes = &mut self.pushes;
+        state.boxes.meeting(spot.x, spot.y, spot.x + w, spot.y + h, |j| {
+            if j == i {
+                return true;
             }
-            let (dx, dy) = (b[0] - spot.x, b[1] - spot.y);
+            let (dx, dy) = (state.layout.x[j] - spot.x, state.layout.y[j] - spot.y);
             let (one, two) = (spot.shape, state.layout.shape[j]);
             // The shift of i that parts them.
             let found = if one <= two {
-                self.nofit[one * count + two].as_ref().unwrap().exit(dx, dy).map(|(depth, to)| (depth, dx - to.0, dy - to.1))
+                tables.nofit[one * count + two].as_ref().unwrap().exit(dx, dy).map(|(depth, to)| (depth, dx - to.0, dy - to.1))
             } else {
-                self.nofit[two * count + one].as_ref().unwrap().exit(-dx, -dy).map(|(depth, to)| (depth, to.0 + dx, to.1 + dy))
+                tables.nofit[two * count + one].as_ref().unwrap().exit(-dx, -dy).map(|(depth, to)| (depth, to.0 + dx, to.1 + dy))
             };
             if let Some((depth, mx, my)) = found {
-                if depth > self.tol {
+                if depth > tables.tol {
                     let (nx, ny) = (mx / depth, my / depth);
-                    let pair = i * self.n + j;
-                    let cost = self.penalty(depth, pair, one, two, dx, dy) * state.weight[pair];
+                    let pair = i * tables.n + j;
+                    let cost = tables.penalty(depth, pair, one, two, dx, dy) * state.weight[pair];
                     sum += cost;
-                    if self.pushes.len() == PUSHES {
-                        self.pushes.remove(0);
+                    if pushes.len() == PUSHES {
+                        pushes.remove(0);
                     }
-                    self.pushes.push(Push { nx, ny, c: nx * spot.x + ny * spot.y + depth, price: cost / depth });
+                    pushes.push(Push { nx, ny, c: nx * spot.x + ny * spot.y + depth, price: cost / depth });
                 }
             }
-        }
+            true
+        });
         sum
     }
 
@@ -696,7 +743,7 @@ impl<F: Fn(&SeparateReport) -> f64> Run<'_, F> {
             struck = if least > 0.98 * at_start { struck + 1 } else { 0 };
             self.state.layout.clone_from(&best.0);
             for i in 0..n {
-                self.state.boxes[i] = self.search.box_of(&self.state.layout, i);
+                self.search.set_box(&mut self.state, i);
             }
             self.state.loss.clone_from(&best.1);
         }
@@ -1014,7 +1061,7 @@ pub fn separate_strip<F: Fn(&SeparateReport) -> f64 + Sync>(ctx: &NestContext, r
     let mut nofit: Vec<Option<NoFit>> = Vec::with_capacity(count * count);
     for a in 0..count {
         for b in 0..count {
-            nofit.push((a <= b).then(|| NoFit::new(&shapes[a].pieces, &shapes[b].pieces, cfg.grid, tol)));
+            nofit.push((a <= b).then(|| NoFit::new(&shapes[a].pieces, &shapes[b].pieces, cfg.grid, tol, cfg.area > 0.0)));
         }
     }
     let mut scale = vec![0.0; n * n];
@@ -1049,7 +1096,7 @@ pub fn separate_strip<F: Fn(&SeparateReport) -> f64 + Sync>(ctx: &NestContext, r
         .iter()
         .map(|cfg| Run {
             search: Search { tables: &tables, pushes: Vec::new(), evals: 0 },
-            state: State { layout: layout.clone(), boxes: vec![[0.0; 4]; n], loss: vec![0.0; n * n], weight: vec![1.0; n * n] },
+            state: State { layout: layout.clone(), boxes: Boxes::new(n, 1e-6 * width.max(start_len)), loss: vec![0.0; n * n], weight: vec![1.0; n * n] },
             rng: Rng::new(cfg.seed),
             cfg,
             report: SeparateReport::default(),

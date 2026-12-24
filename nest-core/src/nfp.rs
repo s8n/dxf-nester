@@ -208,11 +208,14 @@ pub struct NoFit {
     across: usize,
     down: usize,
     cells: Vec<Cell>,
-    /// Border stretches that can be nearest, cell after cell.
-    near: Vec<Stretch>,
+    /// Border stretches that can be nearest, cell after cell, as places in
+    /// `border`: small, so that the lookups of a job stay in the cache.
+    near: Vec<u16>,
     /// Per undecided piece of a cell where its planes are in `planes`.
     piece_planes: Vec<(u32, u32)>,
-    planes: Vec<Plane>,
+    /// Places in `all_planes`.
+    planes: Vec<u16>,
+    all_planes: Vec<Plane>,
     /// Area the parts share, at the cells' corners ((across + 1) x (down + 1)).
     shared: Vec<f32>,
     /// The convex differences' half-planes and boxes, for holding two parts
@@ -223,8 +226,9 @@ pub struct NoFit {
 }
 
 impl NoFit {
-    /// `pieces_*`: convex_pieces of the outlines; `tol`: a length that counts as nothing.
-    pub fn new(pieces_a: &[Vec<P2>], pieces_b: &[Vec<P2>], grid: usize, tol: f64) -> NoFit {
+    /// `pieces_*`: convex_pieces of the outlines; `tol`: a length that counts as nothing;
+    /// `areas`: also work out the areas shared (shared()).
+    pub fn new(pieces_a: &[Vec<P2>], pieces_b: &[Vec<P2>], grid: usize, tol: f64, areas: bool) -> NoFit {
         let mut polys: Vec<Vec<P2>> = Vec::new();
         for a in pieces_a {
             for b in pieces_b {
@@ -321,6 +325,7 @@ impl NoFit {
             }
         }
         let border = kept;
+        assert!(border.len() <= 1 << 16 && poly_planes.iter().map(|p| p.len()).sum::<usize>() <= 1 << 16, "outlines with too many corners");
 
         let (w, h) = (x1 - x0, y1 - y0);
         let (across, down) = (grid, grid);
@@ -339,6 +344,7 @@ impl NoFit {
             near: Vec::new(),
             piece_planes: Vec::new(),
             planes: Vec::new(),
+            all_planes: poly_planes.iter().flatten().copied().collect(),
             shared: Vec::new(),
             pieces: Vec::new(),
             border: Vec::new(),
@@ -348,10 +354,13 @@ impl NoFit {
             for col in 0..across {
                 let (cx, cy) = (x0 + (col as f64 + 0.5) * cell_w, y0 + (row as f64 + 0.5) * cell_h);
                 let mut cell = Cell { kind: OUTSIDE, piece_start: nofit.piece_planes.len() as u32, stretch_start: nofit.near.len() as u32, ..Cell::default() };
+                let mut place = 0;
                 for planes in &poly_planes {
                     let first = nofit.planes.len();
+                    let from = place;
+                    place += planes.len();
                     let mut apart = false;
-                    for plane in planes {
+                    for (k, plane) in planes.iter().enumerate() {
                         let at = plane.nx * cx + plane.ny * cy - plane.c;
                         let reach = (plane.nx.abs() * cell_w + plane.ny.abs() * cell_h) * 0.5 + tol;
                         if at - reach >= 0.0 {
@@ -359,7 +368,7 @@ impl NoFit {
                             break;
                         }
                         if at + reach >= 0.0 {
-                            nofit.planes.push(*plane);
+                            nofit.planes.push((from + k) as u16);
                         }
                     }
                     if apart {
@@ -380,9 +389,9 @@ impl NoFit {
                     distances.clear();
                     distances.extend(border.iter().map(|s| dist_sq(s, cx, cy).0.sqrt()));
                     let least = distances.iter().copied().fold(f64::INFINITY, f64::min);
-                    for (stretch, &distance) in border.iter().zip(&distances) {
+                    for (k, &distance) in distances.iter().enumerate() {
                         if distance <= least + 2.0 * radius + tol {
-                            nofit.near.push(*stretch);
+                            nofit.near.push(k as u16);
                         }
                     }
                     cell.stretches = (nofit.near.len() - cell.stretch_start as usize) as u16;
@@ -395,7 +404,7 @@ impl NoFit {
         let boxes_b: Vec<_> = pieces_b.iter().map(box_of).collect();
         let mut scratch = (Vec::new(), Vec::new());
         nofit.shared = vec![0.0; (across + 1) * (down + 1)];
-        for row in 1..down {
+        for row in if areas { 1..down } else { 0..0 } {
             for col in 1..across {
                 let (dx, dy) = (x0 + col as f64 * cell_w, y0 + row as f64 * cell_h);
                 let mut sum = 0.0;
@@ -429,7 +438,10 @@ impl NoFit {
             _ => {
                 let start = cell.piece_start as usize;
                 for &(from, to) in &self.piece_planes[start..start + cell.pieces as usize] {
-                    if self.planes[from as usize..to as usize].iter().all(|p| p.nx * x + p.ny * y < p.c) {
+                    if self.planes[from as usize..to as usize].iter().all(|&k| {
+                        let p = &self.all_planes[k as usize];
+                        p.nx * x + p.ny * y < p.c
+                    }) {
                         return Some(cell);
                     }
                 }
@@ -444,8 +456,8 @@ impl NoFit {
         let Some(cell) = self.hit(x, y) else { return 0.0 };
         let start = cell.stretch_start as usize;
         let mut least = f64::INFINITY;
-        for stretch in &self.near[start..start + cell.stretches as usize] {
-            least = least.min(dist_sq(stretch, x, y).0);
+        for &k in &self.near[start..start + cell.stretches as usize] {
+            least = least.min(dist_sq(&self.border[k as usize], x, y).0);
         }
         least.sqrt()
     }
@@ -471,8 +483,8 @@ impl NoFit {
         let cell = self.hit(x, y)?;
         let start = cell.stretch_start as usize;
         let mut best = (f64::INFINITY, (0.0, 0.0));
-        for stretch in &self.near[start..start + cell.stretches as usize] {
-            let found = dist_sq(stretch, x, y);
+        for &k in &self.near[start..start + cell.stretches as usize] {
+            let found = dist_sq(&self.border[k as usize], x, y);
             if found.0 < best.0 {
                 best = found;
             }
@@ -581,7 +593,7 @@ mod tests {
         };
         for a in 0..rings.len() {
             for b in 0..rings.len() {
-                let nofit = NoFit::new(&pieces[a], &pieces[b], 32, 1e-9);
+                let nofit = NoFit::new(&pieces[a], &pieces[b], 32, 1e-9, true);
                 for _ in 0..150 {
                     let (x, y) = (unit() * 20.0 - 10.0, unit() * 20.0 - 10.0);
                     let depth = nofit.depth(x, y);
@@ -599,11 +611,11 @@ mod tests {
                     }
                 }
             }
-            let own = NoFit::new(&pieces[a], &pieces[a], 32, 1e-9);
+            let own = NoFit::new(&pieces[a], &pieces[a], 32, 1e-9, true);
             assert!(own.depth(0.0, 0.0) > 0.5, "a part on itself: {}", own.depth(0.0, 0.0));
         }
         // The bar fits the C's mouth exactly: free along a crack of no width.
-        let nofit = NoFit::new(&pieces[0], &pieces[2], 32, 1e-9);
+        let nofit = NoFit::new(&pieces[0], &pieces[2], 32, 1e-9, true);
         assert_eq!(nofit.depth(4.0, 3.0), 0.0);
         assert!((nofit.depth(4.0, 3.01) - 0.01).abs() < 1e-9);
     }
