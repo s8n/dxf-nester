@@ -56,6 +56,8 @@ pub struct SeparateConfig {
     pub walk_stall: usize,
     /// How often the walk's steps are of each kind: shorten only, swap two parts of like size, swap two large ones, shake a spot, turn a section, trade sections.
     pub kinds: [f64; KINDS],
+    /// Shorten each new layout until that fails this many times in a row (0: at random, as `kinds` says).
+    pub polish: usize,
     pub walk_from: f64,
     pub walk_to: f64,
     pub trace: bool,
@@ -83,6 +85,7 @@ impl Default for SeparateConfig {
             walk: 0.0,
             walk_stall: 40,
             kinds: [1.0; KINDS],
+            polish: 0,
             walk_from: 0.006,
             walk_to: 0.0005,
             trace: false,
@@ -637,13 +640,12 @@ impl<F: Fn(&SeparateReport) -> f64> Run<'_, F> {
 
     fn walk(&mut self) {
         let (mut here, mut here_len) = (self.best.clone(), self.best_len);
+        let mut failed_cuts = 0;
         while !self.over() && self.best_len > self.search.floor_len {
             let share = (self.spent)(&self.report) / self.cfg.explore;
             let slack = self.cfg.walk * (1.0 - share).max(0.0);
             let step = self.cfg.walk_from * (self.cfg.walk_to / self.cfg.walk_from).powf(self.rng.unit());
-            let shorter = (here_len * (1.0 - step)).max(self.search.floor_len);
             self.load(&here);
-            let line = self.rng.unit() * here_len;
             let all: f64 = self.cfg.kinds.iter().sum();
             let mut draw = self.rng.unit() * all;
             let mut kind = 0;
@@ -651,7 +653,18 @@ impl<F: Fn(&SeparateReport) -> f64> Run<'_, F> {
                 draw -= self.cfg.kinds[kind];
                 kind += 1;
             }
+            if self.cfg.polish > 0 {
+                if failed_cuts < self.cfg.polish {
+                    kind = 0;
+                } else if here_len > self.best_len * (1.0 + slack) {
+                    here.clone_from(&self.best);
+                    here_len = self.best_len;
+                    self.load(&here);
+                }
+            }
             let mark = if kind == 0 { here_len } else { self.best_len * (1.0 + slack) };
+            let shorter = (here_len * (1.0 - step)).max(self.search.floor_len);
+            let line = self.rng.unit() * here_len;
             match kind {
                 4 => self.turn_section(here_len),
                 5 => self.trade_sections(here_len),
@@ -673,6 +686,7 @@ impl<F: Fn(&SeparateReport) -> f64> Run<'_, F> {
             let tally = &mut self.report.kinds[kind];
             tally[0] += 1;
             tally[1] += self.search.evals - evals;
+            failed_cuts = if settled.is_some() { 0 } else if kind == 0 { failed_cuts + 1 } else { failed_cuts };
             if let Some(len) = settled {
                 tally[2] += 1;
                 here.clone_from(&self.state.layout);

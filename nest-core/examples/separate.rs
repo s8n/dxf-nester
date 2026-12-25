@@ -45,6 +45,7 @@ fn main() {
                 "walk" => cfg.walk = v,
                 "walk_stall" => cfg.walk_stall = v as usize,
                 "k0" | "k1" | "k2" | "k3" | "k4" | "k5" => cfg.kinds[name[1..].parse::<usize>().unwrap()] = v,
+                "polish" => cfg.polish = v as usize,
                 "walk_from" => cfg.walk_from = v,
                 "walk_to" => cfg.walk_to = v,
                 "grid" => cfg.grid = v as usize,
