@@ -85,11 +85,12 @@ export interface Manifest {
  * What a job's result depends on, besides the nester itself: its definition, the
  * files' repository and commit, and how it is run. A saved result whose
  * fingerprint differs from the job's now is out of date. (The license is left out:
- * correcting it changes no nest.)
+ * correcting it changes no nest.) ESICUP jobs also carry how their files are read:
+ * results from before the pieces were turned with the strip are out of date.
  */
 export function jobFingerprint(job: Job, manifest: Manifest, run: { improve: number; tighten: boolean }): string {
   const source = manifest.sources[job.source]
-  const what = JSON.stringify({ job, repo: source?.repo ?? null, commit: source?.commit ?? null, paths: source?.paths ?? [], run })
+  const what = JSON.stringify({ job, repo: source?.repo ?? null, commit: source?.commit ?? null, paths: source?.paths ?? [], run, ...(job.format === 'esicup' ? { reading: 'turned with the strip' } : {}) })
   return createHash('sha256').update(what).digest('hex').slice(0, 16)
 }
 

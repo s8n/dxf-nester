@@ -104,6 +104,7 @@ const groups = [
     blurb: [
       'ESICUP strip-packing benchmarks: a strip of fixed width, made as short as possible.',
       '<b>Best published</b> is the highest density reported for the instance, measured the same way as material used. It comes from Gardeyn, Vanden Berghe &amp; Wauters (2025, arXiv:2509.13329), whose solver sparrow ran 20 minutes per instance; each job also lists the best figure from before sparrow and PackingSolver’s (Fontan 2023) in the same 20 minutes. These are long searches, a ceiling to measure against: the nests here take seconds.',
+      'Runs from before 24 December 2026 laid 11 of the 16 instances the wrong way round in the strip (all but Fu, Jakobs, Mao and Marques), so their figures for those do not compare with the published ones or with later runs.',
     ],
     pick: academic,
   },

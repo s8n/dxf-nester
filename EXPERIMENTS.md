@@ -13,6 +13,16 @@ real; times are rough, most were taken with other work on the machine. "Academic
 the 16 ESICUP strip instances, "real" the 23 jobs on fixed sheets from open-hardware
 projects and the repository's fixtures.
 
+**Academic figures from before 2026-12-24 do not compare with published ones.** The
+ESICUP files fix the strip's height (y) and leave its length (x) open; the benchmark's
+loader took that height as our strip width (x) without turning the pieces. Pieces that
+may not turn by 90 degrees so lay the wrong way in the strip, another problem than the
+published one, on 11 of the 16 instances: albano, blaz, dagli, dighe1, dighe2, han,
+shapes0, shapes1, shirts, swim and trousers. Fixed in `bench/lib.ts` (`parseEsicup`).
+Older academic figures in this file still compare our versions with each other, but not
+with published densities or with sparrow. The search that brought it to light is on the
+branch `academic`.
+
 ## Adopted
 
 | What | Effect | Where |
