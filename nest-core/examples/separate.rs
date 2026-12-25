@@ -42,6 +42,11 @@ fn main() {
                 "together" => cfg.together = v != 0.0,
                 "every" => cfg.every = v as usize,
                 "press" => cfg.press = v as usize,
+                "walk" => cfg.walk = v,
+                "walk_stall" => cfg.walk_stall = v as usize,
+                "k0" | "k1" | "k2" | "k3" | "k4" | "k5" => cfg.kinds[name[1..].parse::<usize>().unwrap()] = v,
+                "walk_from" => cfg.walk_from = v,
+                "walk_to" => cfg.walk_to = v,
                 "grid" => cfg.grid = v as usize,
                 _ => panic!("unknown setting {name}"),
             }
@@ -72,7 +77,7 @@ fn main() {
             "job": job.id, "seed": cfg.seed, "start": density(start.sheets[0].used_h), "density": density(best.sheets[0].used_h),
             "nestSecs": nest_secs, "secs": took, "evals": report.evals, "evalsPerSec": report.evals as f64 / took, "moves": report.moves,
             "sweeps": report.sweeps, "tried": report.lengths_tried, "resolved": report.lengths_resolved,
-            "programs": report.programs, "rescuesTried": report.rescues_tried, "rescues": report.rescues,
+            "programs": report.programs, "rescuesTried": report.rescues_tried, "rescues": report.rescues, "kinds": report.kinds,
             "faults": layout_faults(&ctx, &best, 4000.0),
         })
     );

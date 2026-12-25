@@ -157,18 +157,8 @@ pub struct Stretch {
     inv: f64,
 }
 
-#[derive(Clone, Copy, Default)]
-struct Cell {
-    kind: u8,
-    stretches: u16,
-    pieces: u16,
-    stretch_start: u32,
-    piece_start: u32,
-}
-
-const OUTSIDE: u8 = 0;
-const INSIDE: u8 = 1;
-const MIXED: u8 = 2;
+/// A cell all outside the region.
+const OUTSIDE: u32 = u32::MAX;
 
 pub struct NoFit {
     x0: f64,
@@ -179,14 +169,13 @@ pub struct NoFit {
     inv_h: f64,
     across: usize,
     down: usize,
-    cells: Vec<Cell>,
-    /// Border stretches that can be nearest, cell after cell, as places in
-    /// `border`: small, so that the lookups of a job stay in the cache.
-    near: Vec<u16>,
-    /// Per undecided piece of a cell where its planes are in `planes`.
-    piece_planes: Vec<(u32, u32)>,
-    /// Places in `all_planes`.
-    planes: Vec<u16>,
+    /// Per cell where its part of `lists` starts, or OUTSIDE.
+    cells: Vec<u32>,
+    /// Cell after cell, in one piece so that a lookup touches little memory:
+    /// how many undecided convex differences (0: all of the cell is inside);
+    /// for each, how many planes, and those, as places in `all_planes`; how
+    /// many border stretches can be nearest, and those, as places in `border`.
+    lists: Vec<u16>,
     all_planes: Vec<Plane>,
     /// The convex differences' half-planes and boxes, for holding two parts
     /// apart by straight lines (hold_apart()).
@@ -310,9 +299,7 @@ impl NoFit {
             across,
             down,
             cells: Vec::with_capacity(across * down),
-            near: Vec::new(),
-            piece_planes: Vec::new(),
-            planes: Vec::new(),
+            lists: Vec::new(),
             all_planes: poly_planes.iter().flatten().copied().collect(),
             pieces: Vec::new(),
             border: Vec::new(),
@@ -321,10 +308,13 @@ impl NoFit {
         for row in 0..down {
             for col in 0..across {
                 let (cx, cy) = (x0 + (col as f64 + 0.5) * cell_w, y0 + (row as f64 + 0.5) * cell_h);
-                let mut cell = Cell { kind: OUTSIDE, piece_start: nofit.piece_planes.len() as u32, stretch_start: nofit.near.len() as u32, ..Cell::default() };
+                let start = nofit.lists.len();
+                nofit.lists.push(0);
+                let (mut inside, mut undecided) = (false, 0);
                 let mut place = 0;
                 for planes in &poly_planes {
-                    let first = nofit.planes.len();
+                    let head = nofit.lists.len();
+                    nofit.lists.push(0);
                     let from = place;
                     place += planes.len();
                     let mut apart = false;
@@ -336,35 +326,42 @@ impl NoFit {
                             break;
                         }
                         if at + reach >= 0.0 {
-                            nofit.planes.push((from + k) as u16);
+                            nofit.lists.push((from + k) as u16);
                         }
                     }
+                    let found = nofit.lists.len() - head - 1;
                     if apart {
-                        nofit.planes.truncate(first);
-                    } else if nofit.planes.len() == first {
-                        cell.kind = INSIDE;
+                        nofit.lists.truncate(head);
+                    } else if found == 0 {
+                        inside = true;
                         break;
                     } else {
-                        cell.kind = MIXED;
-                        nofit.piece_planes.push((first as u32, nofit.planes.len() as u32));
+                        nofit.lists[head] = found as u16;
+                        undecided += 1;
                     }
                 }
-                if cell.kind == INSIDE {
-                    nofit.piece_planes.truncate(cell.piece_start as usize);
+                if !inside && undecided == 0 {
+                    nofit.lists.truncate(start);
+                    nofit.cells.push(OUTSIDE);
+                    continue;
                 }
-                cell.pieces = (nofit.piece_planes.len() - cell.piece_start as usize) as u16;
-                if cell.kind != OUTSIDE {
-                    distances.clear();
-                    distances.extend(border.iter().map(|s| dist_sq(s, cx, cy).0.sqrt()));
-                    let least = distances.iter().copied().fold(f64::INFINITY, f64::min);
-                    for (k, &distance) in distances.iter().enumerate() {
-                        if distance <= least + 2.0 * radius + tol {
-                            nofit.near.push(k as u16);
-                        }
+                if inside {
+                    nofit.lists.truncate(start + 1);
+                } else {
+                    nofit.lists[start] = undecided;
+                }
+                distances.clear();
+                distances.extend(border.iter().map(|s| dist_sq(s, cx, cy).0.sqrt()));
+                let least = distances.iter().copied().fold(f64::INFINITY, f64::min);
+                let head = nofit.lists.len();
+                nofit.lists.push(0);
+                for (k, &distance) in distances.iter().enumerate() {
+                    if distance <= least + 2.0 * radius + tol {
+                        nofit.lists.push(k as u16);
                     }
-                    cell.stretches = (nofit.near.len() - cell.stretch_start as usize) as u16;
                 }
-                nofit.cells.push(cell);
+                nofit.lists[head] = (nofit.lists.len() - head - 1) as u16;
+                nofit.cells.push(start as u32);
             }
         }
         nofit.border = border;
@@ -372,40 +369,40 @@ impl NoFit {
         nofit
     }
 
-    /// The cell v is in, if v is inside the region.
+    /// The border stretches that can be nearest to v, if v is inside the region.
     #[inline(always)]
-    fn hit(&self, x: f64, y: f64) -> Option<&Cell> {
+    fn hit(&self, x: f64, y: f64) -> Option<&[u16]> {
         if !(x > self.x0 && x < self.x1 && y > self.y0 && y < self.y1) {
             return None;
         }
         let col = (((x - self.x0) * self.inv_w) as usize).min(self.across - 1);
         let row = (((y - self.y0) * self.inv_h) as usize).min(self.down - 1);
-        let cell = &self.cells[row * self.across + col];
-        match cell.kind {
-            OUTSIDE => None,
-            INSIDE => Some(cell),
-            _ => {
-                let start = cell.piece_start as usize;
-                for &(from, to) in &self.piece_planes[start..start + cell.pieces as usize] {
-                    if self.planes[from as usize..to as usize].iter().all(|&k| {
-                        let p = &self.all_planes[k as usize];
-                        p.nx * x + p.ny * y < p.c
-                    }) {
-                        return Some(cell);
-                    }
-                }
-                None
-            }
+        let start = self.cells[row * self.across + col];
+        if start == OUTSIDE {
+            return None;
         }
+        let list = &self.lists[start as usize..];
+        let undecided = list[0];
+        let mut at = 1;
+        let mut inside = undecided == 0;
+        for _ in 0..undecided {
+            let next = at + 1 + list[at] as usize;
+            inside = inside
+                || list[at + 1..next].iter().all(|&k| {
+                    let p = &self.all_planes[k as usize];
+                    p.nx * x + p.ny * y < p.c
+                });
+            at = next;
+        }
+        inside.then(|| &list[at + 1..at + 1 + list[at] as usize])
     }
 
     /// How deep B at offset (x, y) sits in A.
     #[inline]
     pub fn depth(&self, x: f64, y: f64) -> f64 {
-        let Some(cell) = self.hit(x, y) else { return 0.0 };
-        let start = cell.stretch_start as usize;
+        let Some(near) = self.hit(x, y) else { return 0.0 };
         let mut least = f64::INFINITY;
-        for &k in &self.near[start..start + cell.stretches as usize] {
+        for &k in near {
             least = least.min(dist_sq(&self.border[k as usize], x, y).0);
         }
         least.sqrt()
@@ -414,10 +411,8 @@ impl NoFit {
     /// The nearest free offset to (x, y), if B overlaps A there, and the depth.
     #[inline]
     pub fn exit(&self, x: f64, y: f64) -> Option<(f64, P2)> {
-        let cell = self.hit(x, y)?;
-        let start = cell.stretch_start as usize;
         let mut best = (f64::INFINITY, (0.0, 0.0));
-        for &k in &self.near[start..start + cell.stretches as usize] {
+        for &k in self.hit(x, y)? {
             let found = dist_sq(&self.border[k as usize], x, y);
             if found.0 < best.0 {
                 best = found;

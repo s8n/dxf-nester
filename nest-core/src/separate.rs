@@ -20,6 +20,8 @@ use crate::squeeze::{can_squeeze, result_of};
 use crate::together::{least_last, Row};
 use std::f64::consts::PI;
 
+pub const KINDS: usize = 6;
+
 #[derive(Clone, Debug)]
 pub struct SeparateConfig {
     pub seed: u64,
@@ -48,6 +50,14 @@ pub struct SeparateConfig {
     pub every: usize,
     /// Cells per side of each no-fit lookup.
     pub grid: usize,
+    /// Explore by walking from one layout without overlap to the next: how much
+    /// longer than the best one may be, at first (0: explore as sparrow does).
+    pub walk: f64,
+    pub walk_stall: usize,
+    /// How often the walk's steps are of each kind: shorten only, swap two parts of like size, swap two large ones, shake a spot, turn a section, trade sections.
+    pub kinds: [f64; KINDS],
+    pub walk_from: f64,
+    pub walk_to: f64,
     pub trace: bool,
 }
 
@@ -70,6 +80,11 @@ impl Default for SeparateConfig {
             together: true,
             every: 10,
             grid: 32,
+            walk: 0.0,
+            walk_stall: 40,
+            kinds: [1.0; KINDS],
+            walk_from: 0.006,
+            walk_to: 0.0005,
             trace: false,
         }
     }
@@ -86,6 +101,8 @@ pub struct SeparateReport {
     pub programs: u64,
     pub rescues_tried: u64,
     pub rescues: u64,
+    /// Per kind of walk step: tried, evals, accepted, shorter than the best.
+    pub kinds: [[u64; 4]; KINDS],
     /// (evals, strip length) at each shorter layout.
     pub history: Vec<(u64, f64)>,
 }
@@ -218,6 +235,8 @@ struct Tables {
     n: usize,
     shapes: Vec<Shape>,
     choices: Vec<Vec<usize>>,
+    /// Each shape turned by 180 degrees, if the part may be (itself if that is the same).
+    half_turn: Vec<Option<usize>>,
     /// nofit[a * shapes + b], for a <= b.
     nofit: Vec<Option<NoFit>>,
     /// Per pair of parts: the geometric mean of their sizes.
@@ -295,18 +314,30 @@ impl Search<'_> {
     fn refresh(&self, state: &mut State, i: usize) {
         self.set_box(state, i);
         for j in 0..self.n {
-            if j != i {
-                let layout = &state.layout;
-                let (a, b, dx, dy) = (layout.shape[i], layout.shape[j], layout.x[j] - layout.x[i], layout.y[j] - layout.y[i]);
-                let depth = self.depth(a, b, dx, dy);
-                let loss = if depth > 0.0 { self.penalty(depth, i * self.n + j) } else { 0.0 };
-                state.loss[i * self.n + j] = loss;
-                state.loss[j * self.n + i] = loss;
+            if state.loss[i * self.n + j] != 0.0 {
+                state.loss[i * self.n + j] = 0.0;
+                state.loss[j * self.n + i] = 0.0;
             }
         }
+        let State { layout, boxes, loss, .. } = state;
+        let (x, y, shape) = (layout.x[i], layout.y[i], layout.shape[i]);
+        boxes.meeting(x, y, x + self.shapes[shape].w, y + self.shapes[shape].h, |j| {
+            if j != i {
+                let depth = self.depth(shape, layout.shape[j], layout.x[j] - x, layout.y[j] - y);
+                if depth > 0.0 {
+                    let found = self.penalty(depth, i * self.n + j);
+                    loss[i * self.n + j] = found;
+                    loss[j * self.n + i] = found;
+                }
+            }
+            true
+        });
     }
 
     fn refresh_all(&self, state: &mut State) {
+        for i in 0..self.n {
+            self.set_box(state, i);
+        }
         for i in 0..self.n {
             self.refresh(state, i);
         }
@@ -604,6 +635,123 @@ impl<F: Fn(&SeparateReport) -> f64> Run<'_, F> {
         }
     }
 
+    fn walk(&mut self) {
+        let (mut here, mut here_len) = (self.best.clone(), self.best_len);
+        while !self.over() && self.best_len > self.search.floor_len {
+            let share = (self.spent)(&self.report) / self.cfg.explore;
+            let slack = self.cfg.walk * (1.0 - share).max(0.0);
+            let step = self.cfg.walk_from * (self.cfg.walk_to / self.cfg.walk_from).powf(self.rng.unit());
+            let shorter = (here_len * (1.0 - step)).max(self.search.floor_len);
+            self.load(&here);
+            let line = self.rng.unit() * here_len;
+            let all: f64 = self.cfg.kinds.iter().sum();
+            let mut draw = self.rng.unit() * all;
+            let mut kind = 0;
+            while kind + 1 < KINDS && draw >= self.cfg.kinds[kind] {
+                draw -= self.cfg.kinds[kind];
+                kind += 1;
+            }
+            let mark = if kind == 0 { here_len } else { self.best_len * (1.0 + slack) };
+            match kind {
+                4 => self.turn_section(here_len),
+                5 => self.trade_sections(here_len),
+                _ => {}
+            }
+            self.cut(shorter, line, here_len - shorter);
+            match kind {
+                1 => self.swap_like(shorter),
+                2 => {
+                    let large = &self.search.tables.large;
+                    self.disrupt(large, shorter);
+                }
+                3 => self.shake(shorter),
+                _ => {}
+            }
+            let evals = self.search.evals;
+            let least = self.separate(shorter, mark, self.cfg.walk_stall, 1);
+            let settled = self.settle(least, mark);
+            let tally = &mut self.report.kinds[kind];
+            tally[0] += 1;
+            tally[1] += self.search.evals - evals;
+            if let Some(len) = settled {
+                tally[2] += 1;
+                here.clone_from(&self.state.layout);
+                here_len = len;
+                if len < self.best_len {
+                    self.report.kinds[kind][3] += 1;
+                    self.found(len);
+                }
+            }
+        }
+    }
+
+    fn middle(&self, i: usize) -> f64 {
+        self.state.layout.y[i] + self.search.shapes[self.state.layout.shape[i]].h / 2.0
+    }
+
+    /// A stretch of the strip turns by half a turn, with what has its middle in it.
+    fn turn_section(&mut self, len: f64) {
+        let size = len * (0.15 + 0.35 * self.rng.unit());
+        let from = self.rng.unit() * (len - size);
+        for i in 0..self.search.n {
+            let middle = self.middle(i);
+            if middle < from || middle > from + size {
+                continue;
+            }
+            let shape = self.state.layout.shape[i];
+            let Some(turned) = self.search.half_turn[shape] else { continue };
+            let (w, h) = (self.search.shapes[shape].w, self.search.shapes[shape].h);
+            let layout = &mut self.state.layout;
+            layout.shape[i] = turned;
+            layout.x[i] = self.search.tables.width - layout.x[i] - w;
+            layout.y[i] = (2.0 * from + size - layout.y[i] - h).max(0.0);
+        }
+    }
+
+    /// Two neighbouring stretches of the strip trade places.
+    fn trade_sections(&mut self, len: f64) {
+        let mut at = [self.rng.unit() * len, self.rng.unit() * len, self.rng.unit() * len];
+        at.sort_by(|a, b| a.total_cmp(b));
+        for i in 0..self.search.n {
+            let middle = self.middle(i);
+            let layout = &mut self.state.layout;
+            if middle >= at[0] && middle < at[1] {
+                layout.y[i] += at[2] - at[1];
+            } else if middle >= at[1] && middle < at[2] {
+                layout.y[i] = (layout.y[i] - (at[1] - at[0])).max(0.0);
+            }
+        }
+    }
+
+    /// The parts around a point change places among themselves.
+    fn shake(&mut self, len: f64) {
+        let n = self.search.n;
+        let centre = |run: &Self, i: usize| {
+            let shape = &run.search.shapes[run.state.layout.shape[i]];
+            (run.state.layout.x[i] + shape.w / 2.0, run.state.layout.y[i] + shape.h / 2.0)
+        };
+        let middle = self.rng.below(n);
+        let first = centre(self, middle);
+        let mut near: Vec<(f64, usize)> = (0..n)
+            .map(|i| {
+                let at = centre(self, i);
+                ((at.0 - first.0).powi(2) + (at.1 - first.1).powi(2), i)
+            })
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        near.truncate(3 + self.rng.below(5));
+        let places: Vec<P2> = near.iter().map(|&(_, i)| centre(self, i)).collect();
+        for k in (1..near.len()).rev() {
+            near.swap(k, self.rng.below(k + 1));
+        }
+        for (&(_, i), at) in near.iter().zip(places) {
+            let choice = self.search.choices[i][self.rng.below(self.search.choices[i].len())];
+            let shape = if self.search.shapes[choice].h <= len { choice } else { self.state.layout.shape[i] };
+            let (w, h) = (self.search.shapes[shape].w, self.search.shapes[shape].h);
+            self.put(i, shape, at.0 - w / 2.0, at.1 - h / 2.0, len);
+        }
+    }
+
     fn compress(&mut self) {
         let begun = (self.spent)(&self.report);
         while !self.over() && self.best_len > self.search.floor_len {
@@ -742,6 +890,32 @@ impl<F: Fn(&SeparateReport) -> f64> Run<'_, F> {
         } else {
             others[self.rng.below(others.len())]
         };
+        self.trade(first, second, len);
+    }
+
+    /// Two parts of different kinds trade places, more likely ones of like size.
+    fn swap_like(&mut self, len: f64) {
+        let n = self.search.n;
+        let first = self.rng.below(n);
+        let mut second = first;
+        for _ in 0..200 {
+            let other = self.rng.below(n);
+            let (a, b) = (self.search.choices[first][0], self.search.choices[other][0]);
+            if a == b {
+                continue;
+            }
+            let (a, b) = (self.search.shapes[a].size, self.search.shapes[b].size);
+            if self.rng.unit() < (a.min(b) / a.max(b)).powi(4) {
+                second = other;
+                break;
+            }
+        }
+        if second != first {
+            self.trade(first, second, len);
+        }
+    }
+
+    fn trade(&mut self, first: usize, second: usize, len: f64) {
         let old = self.state.layout.clone();
         let centre = |search: &Search, i: usize| (old.x[i] + search.shapes[old.shape[i]].w / 2.0, old.y[i] + search.shapes[old.shape[i]].h / 2.0);
         let (ca, cb) = (centre(&self.search, first), centre(&self.search, second));
@@ -811,7 +985,7 @@ impl<F: Fn(&SeparateReport) -> f64> Run<'_, F> {
             }
             let mut z = vec![0.0; 2 * n + 1];
             z[2 * n] = self.used() / unit;
-            let Some(z) = least_last(&rows, z) else { break };
+            let Some(z) = least_last(&rows, z, r, 1.01 * below / unit) else { break };
             for i in 0..n {
                 let shape = &self.search.shapes[self.state.layout.shape[i]];
                 let layout = &mut self.state.layout;
@@ -999,7 +1173,18 @@ pub fn separate_strip<F: Fn(&SeparateReport) -> f64 + Sync>(ctx: &NestContext, r
     let area: f64 = result.placements.iter().map(|pl| ctx.parts.iter().find(|p| p.id == pl.part_id).unwrap().area).sum();
     let floor_len = floor_len.max(area / width);
 
-    let tables = Tables { n, shapes, choices, nofit, scale, width, tol, large, floor_len };
+    let half_turn = (0..count)
+        .map(|s| {
+            let mine = of_part.iter().find(|mine| mine.contains(&s)).unwrap();
+            let shape = &shapes[s];
+            let turned: Vec<P2> = shape.ring.iter().map(|p| (shape.w - p.0, shape.h - p.1)).collect();
+            mine.iter().copied().find(|&t| {
+                let ring = &shapes[t].ring;
+                ring.len() == turned.len() && ring.iter().all(|a| turned.iter().any(|b| (a.0 - b.0).abs() + (a.1 - b.1).abs() < 1e-6 * width))
+            })
+        })
+        .collect();
+    let tables = Tables { n, shapes, choices, half_turn, nofit, scale, width, tol, large, floor_len };
     let start_len = (0..n).map(|i| layout.y[i] + tables.shapes[layout.shape[i]].h).fold(0.0, f64::max);
     let configs: Vec<SeparateConfig> = (0..runs.max(1) as u64).map(|k| SeparateConfig { seed: cfg.seed.wrapping_mul(1000).wrapping_add(k), ..cfg.clone() }).collect();
     let mut walkers: Vec<Run<F>> = configs
@@ -1026,6 +1211,8 @@ pub fn separate_strip<F: Fn(&SeparateReport) -> f64 + Sync>(ctx: &NestContext, r
             run.until = until;
             if last {
                 run.compress();
+            } else if cfg.walk > 0.0 {
+                run.walk();
             } else {
                 run.explore();
             }
@@ -1061,6 +1248,11 @@ pub fn separate_strip<F: Fn(&SeparateReport) -> f64 + Sync>(ctx: &NestContext, r
         report.programs += part.programs;
         report.rescues_tried += part.rescues_tried;
         report.rescues += part.rescues;
+        for (sum, tally) in report.kinds.iter_mut().zip(&part.kinds) {
+            for (a, b) in sum.iter_mut().zip(tally) {
+                *a += b;
+            }
+        }
     }
     let (best, best_len) = (walkers[0].best.clone(), walkers[0].best_len);
     let shapes = &tables.shapes;

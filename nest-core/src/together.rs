@@ -102,8 +102,10 @@ impl Banded {
 
 /// The z that respects every row and makes its last entry least, from `z` as a
 /// first guess (it need not respect them). Lengths should be around 1.
-/// None if there is none, or none was found.
-pub fn least_last(rows: &[Row], mut z: Vec<f64>) -> Option<Vec<f64>> {
+/// None if there is none, or none was found, or as soon as it is certain that
+/// the last entry would be above `limit`; for that the rows must keep the other
+/// entries within `reach` of 0.
+pub fn least_last(rows: &[Row], mut z: Vec<f64>, reach: f64, limit: f64) -> Option<Vec<f64>> {
     let (n, m) = (z.len(), rows.len());
     let mut matrix = Banded::new(rows, n);
     let mut slack: Vec<f64> = rows.iter().map(|r| (r.dot(&z) - r.bound).max(0.01)).collect();
@@ -129,6 +131,14 @@ pub fn least_last(rows: &[Row], mut z: Vec<f64>) -> Option<Vec<f64>> {
         let worst_dual = dual.iter().fold(0.0f64, |a, v| a.max(v.abs()));
         if mu * (m as f64) < 1e-8 && worst_miss < 1e-12 && worst_dual < 1e-6 {
             return Some(z);
+        }
+        // Any forces that are not negative say how low the last entry can go:
+        // bound . force, less what the forces out of balance could still win.
+        let floor = rows.iter().zip(&force).map(|(r, l)| r.bound * l).sum::<f64>()
+            - dual[..n - 1].iter().map(|v| v.abs()).sum::<f64>() * reach
+            - dual[n - 1].abs() * limit;
+        if floor > limit * (1.0 + 1e-9) {
+            return None;
         }
         // By then a program with a solution has all but met its rows.
         if !mu.is_finite() || mu > 1e12 || (round == 14 && worst_miss > 1e-4) {
@@ -210,10 +220,12 @@ mod tests {
     fn finds_the_least() {
         // x >= 1, y >= x + 2, last >= y + 0.5, last >= 3 - x.
         let rows = [Row::new(&[(0, 1.0)], 1.0), Row::new(&[(1, 1.0), (0, -1.0)], 2.0), Row::new(&[(2, 1.0), (1, -1.0)], 0.5), Row::new(&[(2, 1.0), (0, 1.0)], 3.0), Row::new(&[(0, -1.0)], -5.0), Row::new(&[(1, -1.0)], -9.0)];
-        let z = least_last(&rows, vec![0.0, 0.0, 0.0]).unwrap();
+        let z = least_last(&rows, vec![0.0, 0.0, 0.0], 9.0, 9.0).unwrap();
         assert!((z[2] - 3.5).abs() < 1e-6, "{z:?}");
+        assert!(least_last(&rows, vec![0.0, 0.0, 0.0], 9.0, 3.6).is_some());
+        assert!(least_last(&rows, vec![0.0, 0.0, 0.0], 9.0, 3.4).is_none());
         // x >= 1 and x <= 0.5: nothing does.
         let rows = [Row::new(&[(0, 1.0)], 1.0), Row::new(&[(0, -1.0)], -0.5), Row::new(&[(1, 1.0), (0, -1.0)], 0.0)];
-        assert!(least_last(&rows, vec![0.0, 0.0]).is_none());
+        assert!(least_last(&rows, vec![0.0, 0.0], 9.0, 9.0).is_none());
     }
 }
