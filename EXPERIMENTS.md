@@ -1137,6 +1137,64 @@ on the mean of the 16 jobs, so less than that says nothing:
 | Swapping parts drawn by how hard they press in the linear program (its dual values), so that swaps hit what holds the length | 80.7 against 81.1; removed |
 | Runs sharing their best 0, 3 or 11 times on the way | 81.8, 82.1, 81.7; 4 rounds kept |
 
+#### Second version: walking between valid layouts
+
+Aimed at shirts and swim, the two jobs behind sparrow. The old exploration sat on one
+length for most of its budget (shirts at 88.04 from 20 % to 80 % of a 240 s run), while
+the short compression after it still gained 0.7 points. Now (`Run::walk`) every step
+starts from a layout without overlap: shorten it until that fails twice in a row, then
+disturb it, and accept a result up to 0.3 % longer than the best (falling to 0).
+
+60 s on 4 threads, two seeds, as in the table above; no faults:
+
+| job | before | sparrow 60 s | ours 60 s | ours, better seed | paper, 1200 s | best published |
+|---|---|---|---|---|---|---|
+| albano | 87.82 | 88.51 | 89.08 | 89.60 | 89.46 | 89.82 |
+| blaz | 81.10 | 83.04 | 84.45 | 84.52 | 84.67 | 86.23 |
+| dagli | 87.04 | 86.64 | 88.82 | 88.87 | 89.23 | 90.17 |
+| dighe1 | 98.71 | 99.91 | 100.00 | 100.00 | – | 100.00 |
+| dighe2 | 98.82 | 99.95 | 100.00 | 100.00 | – | 100.00 |
+| fu | 89.59 | 90.44 | 92.17 | 92.40 | 92.25 | 92.41 |
+| han | 78.67 | 80.66 | 82.96 | 83.50 | – | – |
+| jakobs1 | 88.05 | 89.08 | 89.09 | 89.09 | 89.08 | 89.26 |
+| jakobs2 | 80.42 | 83.91 | 85.71 | 86.94 | 84.89 | 87.73 |
+| mao | 83.39 | 84.19 | 85.73 | 86.88 | 86.09 | 86.87 |
+| marques | 89.18 | 89.40 | 90.81 | 91.02 | 90.91 | 92.02 |
+| shapes0 | 66.26 | 67.18 | 68.79 | 68.79 | 68.58 | 69.98 |
+| shapes1 | 71.25 | 73.86 | 76.73 | 76.73 | 75.74 | 76.73 |
+| shirts | 86.59 | 88.61 | 88.22 | 88.48 | 89.72 | 90.92 |
+| swim | 74.15 | 77.02 | 76.39 | 76.85 | 78.30 | 79.83 |
+| trousers | 90.09 | 90.67 | 91.12 | 91.29 | 91.79 | 92.62 |
+| **average** | 84.45 | 85.82 | 86.88 | 87.19 | | |
+
+- Mean 86.77 → 86.88: within the noise of two seeds. shapes1 +1.45, han +0.60 and
+  jakobs2 +0.53; dagli -0.72, swim -0.34, trousers -0.24.
+- **The aim was missed:** shirts (88.22) and swim (76.39) are still behind sparrow (88.61
+  and 77.02). Earlier 60 s runs of the walk without the repeated shortening gave 88.13 and
+  77.72 with 3 seeds (best swim 78.76), the old exploration 87.76 and 76.96 beside it.
+- shapes1 equals the best published figure in both runs, mao in one (86.878 against a
+  published 86.87).
+
+Tried on shirts and swim only, mean of both, one thread a run, 4 to 12 seeds. The same
+settings gave 81.68, 81.78 and 81.74 with 4 runs each, but single runs differ by 1 to 2
+points:
+
+| Idea | Result |
+|---|---|
+| One search of 240 s instead of four of 60 s | shirts 88.5, swim 76.7, against 88.2 and 76.7: depth is not what lacks |
+| Share of the budget spent exploring 0.8, 0.5, 0.2, 0.05 | 81.97, 81.96, 81.70, 81.34; 0.8 kept |
+| Walk, accepting 0.2, 0.5, 1 % longer | 82.09, 82.18, 81.77, against 81.97 without |
+| Kinds of step, new bests per 10^9 evaluations (shirts / swim) | shorten 6336 / 12787, shake a spot 771 / 670, swap two of like size 476 / 657, swap two large 156 / 209, trade sections 87 / 346, turn a section by 180 degrees 87 / 231; the local ones now come most often |
+| Shorten until 1 or 2 failures in a row, instead of at random | 81.84, 81.88, against 81.51; 2 adopted |
+| Fewer random positions, programs less often, less patience, on the walk | 81.2 to 81.7 against 81.7: nothing |
+| 12 exchanges between threads instead of 4 | shirts 88.69, swim 76.84 with 2 seeds: undecided |
+| Compiling for the machine's own CPU (AVX2, AVX-512) | Same results, no faster |
+
+Speed, same results at a fixed number of evaluations: linear programs are given up once
+their dual shows they cannot beat the best length (only 1 in 150 did), overlaps are
+refreshed only for parts whose boxes meet, and each lookup cell is one run of memory.
+Together shirts 11.3 → about 8.6 s and swim 17.4 → about 14 s.
+
 Not done: spacing (the outlines would have to grow by half of it, with round corners),
 holes, wiring into the app (threads there are web workers), a WebAssembly timing.
 
